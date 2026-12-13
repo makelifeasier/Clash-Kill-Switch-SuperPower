@@ -17,6 +17,13 @@
 <body>
 <main>
 <h1>Mihomo Kill Switch for Windows</h1><p>为使用 TUN 的 Clash Verge Rev 提供断流保护。提供全局保护、规则保护及可选的应用保护。</p>
-<h2>下载与升级</h2><p><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.2.0">下载 v1.2.0 安装器、SHA-256 清单和对应源码</a></p>
-<p>安装器未签名，请先校验。RC7 用户升级前请按照发布说明处理旧规则。首次使用规则保护，请先阅读随附的接管与恢复指南。</p>
+<h2>Clash Kill Switch v1.3.0</h2>
+<p><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.3.0/Clash-Kill-Switch-v1.3.0-win-x64-Setup.exe">下载 Windows 11 x64 安装包</a> · <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.3.0">校验值与源码</a> · <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/v1.3.0/installer/使用与应急恢复.md">升级与恢复</a></p>
+<p>升级前请备份配置、退出受保护应用。旧版用户请先按迁移说明处理原有规则和默认浏览器关联。</p>
+<h2>Claude Desktop Protection v1.0.0</h2>
+<p>独立保护 Claude Desktop、辅助进程和可选的专用浏览器。两个项目可以单独安装，也可按需联动。</p>
+<p><a href="https://github.com/makelifeasier/claude-desktop-protection/releases/download/v1.0.0/Claude-Desktop-Protection-v1.0.0-win-x64-Setup.exe">下载 Windows 11 x64 安装包</a> · <a href="https://github.com/makelifeasier/claude-desktop-protection/releases/tag/v1.0.0">校验值与源码</a> · <a href="https://github.com/makelifeasier/claude-desktop-protection/blob/v1.0.0/docs/setup.md">安装指南</a></p>
+<h2>下载后如何校验？</h2>
+<p>两个正式版均永久免费，按 GPLv3 发布，暂未附 Windows 数字签名。请在 PowerShell 运行 <code>Get-FileHash .\安装包文件名.exe</code>，将结果与对应发布页的 SHA-256 比对。不一致时请勿运行。</p>
+<p lang="en">Code signing policy · <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/SIGNING.md">Clash Kill Switch</a> · <a href="https://github.com/makelifeasier/claude-desktop-protection/blob/main/SIGNING.md">Claude Desktop Protection</a></p>
 <h2>退出后保护还在吗？</h2><p>应用保护可在托盘退出和重启后继续生效。请核对实际状态，确认保护就绪后再启动相关应用。隔离环境测试未覆盖公网 IPv6 或公网 QUIC。</p><p lang="en">Windows x64 tray utility for Clash Verge Rev with TUN. Use the release assets for the current source and upgrade notes. Optional app protection can persist after exit. Public IPv6 and QUIC coverage remains unverified.</p><p><a href="https://makelifeasier.github.io/">← Make Life Easier · 全部工具</a></p></main></body></html>
