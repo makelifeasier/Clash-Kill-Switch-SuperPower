@@ -55,6 +55,8 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 ## Claude 专项保护联动
 
+[下载 Claude Desktop Protection v1.0.0](https://github.com/makelifeasier/claude-desktop-protection/releases/tag/v1.0.0)
+
 主页始终显示「Claude 保护」。查看状态无需下载。未安装时点击“前往 GitHub 下载”才会查询独立仓库的正式发布信息，确认存在安装包后打开 GitHub，不会自动安装。旧 NativeClaudeGuard 仍使用原桌面入口。安装新版后可以打开专项面板，或在状态就绪时请求它以普通桌面身份安全启动 Claude。启用联动需两端满足条件，过期、冲突或无法确认时拒绝启动。独立运行不要求对方存在。
 
 程序不会分发、安装或卸载 Firefox。启用过旧的外链分派、Claude 域名拦截或应用策略时，请先按[迁移说明](installer/使用与应急恢复.md)处理，不能直接把旧有规则视为已经移交。
