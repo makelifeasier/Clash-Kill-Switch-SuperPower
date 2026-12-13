@@ -1,6 +1,6 @@
 # Code signing policy
 
-This preview is unsigned. There is no Windows publisher certificate or SignPath endorsement. Verify the release checksum before running an installer. Git signatures and GitHub build provenance cover separate objects. Only trust an attestation that matches the exact file digest.
+This release is unsigned. There is no Windows publisher certificate or SignPath endorsement. Verify the release checksum before running an installer. Git signatures and GitHub build provenance cover separate objects. Only trust an attestation that matches the exact file digest.
 
 [makelifeasier](https://github.com/makelifeasier) maintains the repository, reviews changes and approves releases. The Windows workflow builds and tests source and can create a draft from a version tag. Public release requires manual review. Signed builds will be published separately with new checksums.
 

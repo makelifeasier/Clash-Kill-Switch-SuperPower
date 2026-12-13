@@ -2,9 +2,9 @@
 
 官方永久免费。允许依照 GPLv3 收费再分发，第三方收费不代表官方。另一个独立项目见 [claude-desktop-protection](https://github.com/makelifeasier/claude-desktop-protection)。
 
-[下载 v1.3.0-rc.5](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.3.0-rc.5) · [Code signing policy](SIGNING.md) · [GPLv3](LICENSE)
+[下载安装包 v1.3.0](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.3.0/Clash-Kill-Switch-v1.3.0-win-x64-Setup.exe) · [校验值和源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.3.0) · [Code signing policy](SIGNING.md) · [GPLv3](LICENSE)
 
-预览版 **v1.3.0-rc.5**，适用于 Windows 11 x64 和 Windows PowerShell 5.1。正式发布历史见 [GitHub Releases](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)。本开发版未签名。
+正式版 **v1.3.0**，适用于 Windows 11 x64 和 Windows PowerShell 5.1。正式发布历史见 [GitHub Releases](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)。本版本未签名。
 
 Clash Kill Switch 负责网络保护。它可以限制全局直连、保持 Rule 模式边界、限制所选应用的联网路径，并在严格模式下持续核验出口。Claude Desktop Protection 是独立可选程序，负责自己的代理、专用浏览器和应用启动。
 

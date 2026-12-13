@@ -43,7 +43,7 @@ jobs:
           & powershell.exe -NoProfile -File ./tests/Verify-Offline.ps1 -OutputDirectory $out -ManagedCoreDirectory $core
           if ($LASTEXITCODE) { throw 'Verification failed' }
           $exe = Get-Item "$out/setup-check.exe"
-          $exe = Rename-Item $exe.FullName 'Clash-Kill-Switch-v1.3.0-rc.5-win-x64-Setup.exe' -PassThru
+          $exe = Rename-Item $exe.FullName 'Clash-Kill-Switch-v1.3.0-win-x64-Setup.exe' -PassThru
           New-Item -ItemType Directory dist
           Copy-Item $exe.FullName dist
           $hash = (Get-FileHash $exe.FullName).Hash
@@ -73,5 +73,5 @@ jobs:
         run: |
           set -eu
           test -f "dist/Clash-Kill-Switch-$GITHUB_REF_NAME-win-x64-Setup.exe"
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --notes "Unsigned preview. Review the checksums and Code signing policy before publishing."
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --notes "Unsigned build. Review the checksums and Code signing policy before publishing."
 
