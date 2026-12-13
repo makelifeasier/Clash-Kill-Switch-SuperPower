@@ -1,72 +1,57 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 param([Parameter(Mandatory)][string]$OutputDirectory)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-function T ($zh,$en) { if ($script:IsZh) { $zh } else { $en } }
-function Set-CardChrome($panel) {}
+function T ($zh,$en) { $en }
 function Set-SecondaryButtonStyle($button) {}
-function New-AppearanceFont { [Drawing.SystemFonts]::MessageBoxFont }
-$appearance=@{Font='system'}
-$errRed=[Drawing.Color]::Red
-$okGreen=[Drawing.Color]::Green
-$warnAmber=[Drawing.Color]::Orange
-$textPrimary=$textMuted=[Drawing.Color]::Black
-$homePage=[Windows.Forms.Panel]::new()
-$homePage.SetBounds(0,0,572,368)
+$networkPage=[Windows.Forms.Panel]::new()
+$networkPage.SetBounds(0,0,572,368)
+$optsGroup=[Windows.Forms.Panel]::new()
+$optsGroup.SetBounds(0,0,548,352)
+$script:saved=$false
+$script:opened=@()
+$script:state='Absent'
+$script:confirm=$false
 $script:count=0
 function Assert-Case($ok,$name) { if (!$ok) { throw "Failed $name" }; $script:count++ }
+
 . (Join-Path $root 'DesktopIntegration.ps1')
+function Get-DesktopPreference { $script:saved }
+function Save-DesktopPreference([bool]$enabled) { $script:saved=$enabled }
+function Get-DesktopInstallation { $script:state }
+function Confirm-DesktopDownload($installation) { $script:confirm }
+function Invoke-DesktopShell($path,$directory) { $script:opened+=,$path }
+function Set-ProtectionRow([bool]$show) { $script:row=$show }
 Initialize-DesktopIntegration
 $d=$script:companion
 try {
-    Assert-Case ($d.Entry.Visible -and $d.Entry.Right -lt $homePage.Width -and $d.Entry.Bottom -lt $homePage.Height) 'permanent entry'
-    $d.Panel.Visible=$true
-    $d.Exe=Join-Path $OutputDirectory 'fake\ClaudeDesktopProtection.exe'
-    $d.Legacy=Join-Path $OutputDirectory 'absent\ClaudeDesktopProtect.exe'
-    Request-DesktopStatus
-    Assert-Case ($d.Download.Visible -and !$d.Open.Visible -and !$d.Launch.Enabled -and !$d.Web) 'optional, no automatic downloads'
-    $d.Legacy=Join-Path $OutputDirectory 'MihomoAppGuard.exe'
-    Assert-Case ((Get-DesktopInstallation) -eq 'Legacy') 'legacy detection only'
-    $d.Exe=$d.Legacy
-    function Test-ProtectedExecutablePath([string]$path,[switch]$RequireTrustedAncestors) { $false }
-    Assert-Case ((Get-DesktopInstallation) -eq 'Untrusted') 'refuse untrusted install'
-    $now=[datetime]::UtcNow
-    $r=@{Product='ClaudeDesktopProtection';SchemaVersion=1;State='Ready';Ready=$true;Enabled=$true;Linked=$false;ClashCompatible=$false;CheckedUtc=$now.ToString('o');ValidUntilUtc=$now.AddSeconds(45).ToString('o')}
-    $json=$r|ConvertTo-Json -Compress|ConvertFrom-Json
-    Assert-Case ((ConvertTo-DesktopStatus $json $now) -ceq 'Ready') 'standalone status JSON'
-    $r.Linked=$true
-    Assert-Case ((ConvertTo-DesktopStatus $r $now) -ceq 'Fault') 'linked without network protection'
-    $r.ClashCompatible=$true
-    Assert-Case ((ConvertTo-DesktopStatus $r $now) -ceq 'Ready') 'linked ready'
-    foreach ($f in 'Product','SchemaVersion','Enabled','State','Ready','Linked','ClashCompatible','CheckedUtc','ValidUntilUtc') {
-        $bad=$r.Clone();$bad.Remove($f)
-        Assert-Case ((ConvertTo-DesktopStatus $bad $now) -cne 'Ready') "missing $f"
-        $bad[$f]='false'
-        Assert-Case ((ConvertTo-DesktopStatus $bad $now) -cne 'Ready') "invalid $f"
-    }
-    foreach ($offset in -10,31,90) {
-        Assert-Case ((ConvertTo-DesktopStatus $r $now.AddSeconds($offset)) -cne 'Ready') 'stale or future'
-    }
-    $bad=$r.Clone();$bad.ValidUntilUtc=$now.ToString('o')
-    Assert-Case ((ConvertTo-DesktopStatus $bad $now) -cne 'Ready') 'expired'
-    foreach ($script:IsZh in $true,$false) {
-        foreach ($mode in 'Disabled','NotRunning','Checking','Isolated','Fault','Unknown','Ready') {
-            $s=$r.Clone(); $s.State=$mode; $s.Ready=$mode -eq 'Ready'
-            $d.Snapshot=$s
-            Set-DesktopDisplay (ConvertTo-DesktopStatus $s $now)
-            Assert-Case ($d.Launch.Enabled -eq $s.Ready -and $d.Open.Visible -and !$d.Download.Visible -and $d.Caption.Text) "$mode visual state"
-        }
-    }
-    $d.Snapshot=$bad
-    Update-DesktopIntegration
-    Assert-Case (!$d.Launch.Enabled) 'expired snapshot disables button'
-    $src=Get-Content -LiteralPath (Join-Path $root 'installer\Build-Package.ps1') -Raw
-    Assert-Case ($src -notmatch 'Dispatcher|Firefox' -and $src -match 'DesktopIntegration.ps1') 'runtime whitelist'
-    $setup=Get-Content -LiteralPath (Join-Path $root 'installer\Installer.cs') -Raw
-    Assert-Case ($setup.Contains('@"UserChoiceLatest\ProgId"') -and $setup.Contains('"UserChoice"') -and $setup.Contains('WebLinks.registered')) 'Windows default handler migration guards'
-    "PASS $script:count optional desktop integration checks"
+    Assert-Case (!$d.Entry.Visible -and !$d.Option.Checked -and !$script:row) 'hidden by default'
+    Open-DesktopCompanion
+    Assert-Case (!$script:opened.Count) 'disabled option cannot launch'
+    $d.Option.Checked=$true
+    Assert-Case ($d.Entry.Visible -and $script:saved -and $script:row -and !$script:opened.Count) 'opt in shows shortcut without launching'
+    Assert-Case ($d.Entry.Right -le $networkPage.Width -and $d.Entry.Bottom -le $networkPage.Height) 'entry fits bottom row'
+    $d.Entry.PerformClick()
+    Assert-Case (!$script:opened.Count) 'download requires affirmative selection'
+    $script:confirm=$true
+    $d.Entry.PerformClick()
+    Assert-Case ($script:opened.Count -eq 1 -and $script:opened[0] -ceq $d.Downloads) 'missing installation opens only its release page'
+    $script:state='Untrusted'
+    $d.Entry.PerformClick()
+    Assert-Case ($script:opened.Count -eq 2 -and $script:opened[1] -ceq $d.Downloads) 'untrusted path never executes'
+    $script:state='Installed'
+    $d.Entry.PerformClick()
+    Assert-Case ($script:opened.Count -eq 3 -and $script:opened[2] -ceq $d.Exe) 'opens only standalone panel'
+    $d.Option.Checked=$false
+    Open-DesktopCompanion
+    Assert-Case (!$d.Entry.Visible -and !$script:saved -and !$script:row -and $script:opened.Count -eq 3) 'opt out hides only shortcut'
+    $source=Get-Content (Join-Path $root 'DesktopIntegration.ps1') -Raw
+    Assert-Case ($source -notmatch '--relay|--safe-launch|--integration-status|Invoke-RestMethod|Windows.Forms.Timer') 'no relay, launch or polling from network tray'
+    $pack=Get-Content (Join-Path $root 'installer\Build-Package.ps1') -Raw
+    Assert-Case ($pack -notmatch 'Dispatcher|Firefox' -and $pack -match 'DesktopIntegration.ps1') 'standalone installation remains separate'
+    "PASS $script:count standalone shortcut checks"
 } finally {
-    Stop-DesktopIntegration
-    $homePage.Dispose()
+    $networkPage.Dispose()
+    $optsGroup.Dispose()
 }

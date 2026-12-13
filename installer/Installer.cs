@@ -16,9 +16,9 @@ using System.Windows.Forms;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
-[assembly: AssemblyInformationalVersion("1.3.0")]
+[assembly: AssemblyVersion("1.4.3.0")]
+[assembly: AssemblyFileVersion("1.4.3.0")]
+[assembly: AssemblyInformationalVersion("1.4.3")]
 
 namespace MihomoKillSwitchSetup
 {
@@ -34,13 +34,13 @@ namespace MihomoKillSwitchSetup
 
         internal static string AppTitle { get { return IsZh ? "Mihomo 断线保护" : "Mihomo Kill Switch"; } }
         internal static string SetupTitle { get { return IsZh ? "Mihomo 断线保护 安装向导" : "Mihomo Kill Switch Setup"; } }
-        internal static string Subtitle { get { return IsZh ? "Windows WFP 内核级防直连保护 · v1.3.0" : "Windows WFP Kernel-Level Leak Protection · v1.3.0"; } }
+        internal static string Subtitle { get { return IsZh ? "Windows WFP 内核级防直连保护 · v1.4.3" : "Windows WFP Kernel-Level Leak Protection · v1.4.3"; } }
         internal static string Desc { get { return IsZh ? "为 Clash Verge Rev / Mihomo Party / FlClash / Nyanpasu 提供断网不直连、策略组防回落及开机自启托盘。" : "Prevents direct traffic leaks on TUN drop or node fallback for Clash Verge Rev, Mihomo Party, FlClash, and Nyanpasu."; } }
         internal static string PathLabel { get { return IsZh ? "安装位置（受保护目录）" : "Install Location (Protected Directory)"; } }
         internal static string Browse { get { return IsZh ? "浏览..." : "Browse..."; } }
         internal static string OptionsLabel { get { return IsZh ? "安装选项" : "Options"; } }
         internal static string ChkDesktop { get { return IsZh ? "创建桌面快捷方式（管理员启动）" : "Create Desktop shortcut (runs as Admin)"; } }
-        internal static string ChkStartMenu { get { return IsZh ? "创建开始菜单快捷方式" : "Create Start Menu shortcut"; } }
+        internal static string ChkStartMenu { get { return IsZh ? "创建开始菜单快捷方式（含常驻保护应急解除）" : "Create Start Menu shortcuts, including emergency recovery"; } }
         internal static string ChkLaunch { get { return IsZh ? "安装完成后立即启动托盘" : "Launch tray after setup"; } }
         internal static string BtnInstall { get { return IsZh ? "立即安装" : "Install"; } }
         internal static string BtnCancel { get { return IsZh ? "取消" : "Cancel"; } }
@@ -50,6 +50,7 @@ namespace MihomoKillSwitchSetup
         internal static string InstallSubOk { get { return IsZh ? "已登记到 Windows「已安装的应用」。如需保护，请打开托盘手动开启并确认状态。" : "Registered in Windows Installed Apps. If needed, open the tray, turn on protection and verify the status."; } }
         internal static string ErrTitle { get { return IsZh ? "安装出错" : "Setup Error"; } }
         internal static string UninstallTitle { get { return IsZh ? "卸载 Mihomo 断线保护" : "Uninstall Mihomo Kill Switch"; } }
+        internal static string RecoveryTitle { get { return IsZh ? "解除常驻严格保护" : "Release Resident Strict Protection"; } }
         internal static string UninstallAsk { get { return IsZh ? "确定要卸载 Mihomo 断线保护吗？\n仅清理本安装归属的文件、快捷方式和计划任务，保留第三方文件。" : "Uninstall Mihomo Kill Switch?\nOnly files, shortcuts, and tasks owned by this install will be removed."; } }
         internal static string UninstallNoReceipt { get { return IsZh ? "未找到有效的安装登记收据（HKLM 卸载项或 install-manifest.txt），已拒绝卸载以防止误删文件。" : "No valid installation receipt (HKLM entry or install-manifest.txt) found. Uninstall aborted safely."; } }
         internal static string UninstallDone { get { return IsZh ? "Mihomo 断线保护已卸载完成。" : "Mihomo Kill Switch has been uninstalled."; } }
@@ -332,7 +333,7 @@ namespace MihomoKillSwitchSetup
             try
             {
                 Program.CheckProtectionOffBeforeInstall();
-                if (Directory.Exists(Path.Combine(ValidateProtectedTarget(targetDir), "protected", "ClaudeFirefox")) &&
+                if (Program.RequiresLegacyBrowserNotice(ValidateProtectedTarget(targetDir)) &&
                     MessageBox.Show(this, L10n.IsZh
                         ? "升级会移除旧外链组件，保留旧专用 Firefox 和资料。迁移完成前请勿启动该浏览器。是否继续？"
                         : "Upgrade retires the old dispatcher and preserves Firefox and its data. Do not use that browser before migration. Continue?",
@@ -510,6 +511,10 @@ namespace MihomoKillSwitchSetup
                     }
                 }
 
+                // Resident standby is independent of Global and Rule sessions. Leave both boot and
+                // persistent filters in place throughout staging, service replacement and rollback.
+                bool preserveResident = Program.ReadResidentForUpgrade();
+
                 // Recheck after staging and immediately before any change to the existing tray.
                 Program.CheckProtectionOffBeforeInstall();
                 Program.CheckAppGuardServiceLocation(targetDir);
@@ -556,6 +561,11 @@ namespace MihomoKillSwitchSetup
                         Program.RegisterAppGuardService(Path.Combine(targetDir, Program.AppGuardExeName));
                     }
 
+                    if (preserveResident && !Program.ReadResidentForUpgrade())
+                        throw new InvalidOperationException(L10n.IsZh
+                            ? "升级后未能确认常驻严格保护。请停止敏感传输并检查保护状态。"
+                            : "Resident strict protection was not confirmed after upgrade. Stop sensitive transfers and check protection.");
+
                     string trayEntry = Path.Combine(targetDir, "TrayEntry.ps1");
                     string icoPath = Path.Combine(targetDir, "MihomoGuard.ico");
                     string psArgs = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"" + trayEntry + "\"";
@@ -579,13 +589,16 @@ namespace MihomoKillSwitchSetup
                         CreateShortcut(startLink, Program.SystemPsExe, psArgs, targetDir, icoPath, true);
                         SaveShortcutForRollback(uninstallLink, undoPublication);
                         CreateShortcut(uninstallLink, uninstallExe, "--uninstall", targetDir, icoPath, true);
+                        string recoveryLink = Path.Combine(smDir, L10n.RecoveryTitle + ".lnk");
+                        SaveShortcutForRollback(recoveryLink, undoPublication);
+                        CreateShortcut(recoveryLink, uninstallExe, Program.ResidentRecoveryArg, targetDir, icoPath, true);
                     }
 
                     SaveReceiptForRollback(undoPublication);
                     using (RegistryKey key = Registry.LocalMachine.CreateSubKey(Program.UninstallRegPath))
                     {
                         key.SetValue("DisplayName", L10n.AppTitle);
-                        key.SetValue("DisplayVersion", "1.3.0");
+                        key.SetValue("DisplayVersion", "1.4.3");
                         key.SetValue("Publisher", "Mihomo Kill Switch");
                         key.SetValue("InstallLocation", targetDir);
                         key.SetValue("DisplayIcon", icoPath);
@@ -761,6 +774,7 @@ namespace MihomoKillSwitchSetup
 
     internal static class Program
     {
+        internal const string ResidentRecoveryArg = "--emergency-release-resident";
         internal const string UninstallRegPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MihomoKillSwitch";
         internal static string SystemPsExe { get { return Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"); } }
         internal static string SchtasksExe { get { return Path.Combine(Environment.SystemDirectory, "schtasks.exe"); } }
@@ -777,6 +791,12 @@ namespace MihomoKillSwitchSetup
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
+            if (args.Length == 1 && args[0] == ResidentRecoveryArg)
+            {
+                Environment.ExitCode = RunResidentRecovery();
+                return;
+            }
+
             // Explicit unattended operations are restricted to the default protected target.
             if (args.Length == 2 && args[1] == "--quiet" && (args[0] == "--install" || args[0] == "--uninstall"))
             {
@@ -791,7 +811,7 @@ namespace MihomoKillSwitchSetup
                     }
                     if (args[0] == "--install")
                     {
-                        if (Directory.Exists(Path.Combine(dir, "protected", "ClaudeFirefox"))) return; // requires user migration notice
+                        if (RequiresLegacyBrowserNotice(dir)) return; // explicitly confirm retirement of legacy components
                         CheckProtectionOffBeforeInstall();
                         SetupForm.PerformInstall(dir, false, false);
                     }
@@ -821,6 +841,14 @@ namespace MihomoKillSwitchSetup
 
         // An older release may own a web dispatcher. Never orphan a registered handler.
         // Only retire flat files explicitly listed in that install's receipt. Never touch a browser or a profile.
+        internal static bool RequiresLegacyBrowserNotice(string directory)
+        {
+            // A retained personal browser folder by itself does not mean there are
+            // still components to migrate on every subsequent upgrade.
+            return Directory.Exists(Path.Combine(directory, "protected", "ClaudeFirefox")) &&
+                   LegacyFiles(directory).Length != 0;
+        }
+
         internal static string[] LegacyFiles(string directory)
         {
             string manifest = Path.Combine(directory, "install-manifest.txt");
@@ -850,9 +878,65 @@ namespace MihomoKillSwitchSetup
             if (readProtectionActive())
             {
                 throw new InvalidOperationException(L10n.IsZh
-                    ? "断线保护当前已开启，安装已暂停，当前托盘会继续运行。请先关闭需要防直连的应用，再在托盘中手动关闭保护，然后重试。升级完成后，请手动开启保护并确认状态，再恢复使用。也可以取消并保留当前版本。"
-                    : "Kill switch protection is active. Setup has paused and left the tray running. Close apps that must not connect directly, then turn off protection in the tray and retry. After upgrading, turn protection back on and verify it before reopening those apps. Cancel to keep the current version.");
+                    ? "升级已暂停。请先关闭敏感应用，再在托盘中停止全局、规则或会话保护。若已启用常驻严格保护，请保留它并转入待命。升级后请恢复全局保护并确认就绪。"
+                    : "Setup paused. Close sensitive apps, then stop Global, Rule or session protection. Keep resident strict protection enabled in standby. Restore and verify Global protection after the upgrade.");
             }
+        }
+
+        internal static bool ReadResidentForUpgrade()
+        {
+            if (!ClashKillSwitch.ResidentHasObjects()) return false;
+            if (!ClashKillSwitch.ResidentVerified())
+                throw new InvalidOperationException(L10n.IsZh
+                    ? "常驻严格保护规则不完整。升级已暂停，请先修复常驻保护。"
+                    : "Resident strict protection is incomplete. Repair resident protection before upgrading.");
+            return true;
+        }
+
+        private static int RunResidentRecovery()
+        {
+            try
+            {
+                using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
+                    if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+                        throw new UnauthorizedAccessException(L10n.IsZh ? "请以管理员身份运行。" : "Run as administrator.");
+
+                if (!ReleaseResidentAfterConfirmation(() => MessageBox.Show(L10n.IsZh
+                    ? "解除后整机可能立即恢复直连，重启后也不会自动恢复常驻保护。请先关闭敏感应用。\n\n只解除常驻严格保护，保留其他保护和安装文件。确定继续吗？"
+                    : "Direct connections may resume immediately. Resident protection will stay off after restart. Close sensitive apps first.\n\nOnly resident strict protection will be removed. Other protections and installed files will stay in place. Continue?",
+                    L10n.RecoveryTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes))
+                    return 2;
+                MessageBox.Show(L10n.IsZh
+                    ? "常驻严格保护已关闭。其他保护可能仍在阻断网络。"
+                    : "Resident strict protection is off. Other protections may still block traffic.",
+                    L10n.RecoveryTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show((L10n.IsZh ? "未确认解除，请检查保护状态。\n" : "Release was not confirmed. Check protection status.\n") + ex.Message,
+                    L10n.RecoveryTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return 1;
+            }
+        }
+
+        // Compiled into setup and its installed copy. Works without the tray, service or installed scripts.
+        internal static bool ReleaseResidentAfterConfirmation(Func<bool> confirm)
+        {
+            if (!confirm()) return false;
+            ClashKillSwitch.SetResident(false);
+            ClashKillSwitch.PruneResidentSublayer();
+            if (ClashKillSwitch.ResidentHasObjects())
+                throw new InvalidOperationException(L10n.IsZh ? "仍有常驻规则。" : "Resident filters remain.");
+            return true;
+        }
+
+        internal static void CheckResidentBeforeUninstall()
+        {
+            if (ClashKillSwitch.ResidentHasObjects())
+                throw new InvalidOperationException(L10n.IsZh
+                    ? "检测到常驻严格保护规则，卸载已暂停。请先关闭敏感应用，再在托盘中关闭常驻严格保护。托盘不可用时，请在开始菜单运行「解除常驻严格保护」，或以管理员身份运行安装包并附加 --emergency-release-resident，确认后重试。"
+                    : "Resident strict protection filters detected. Uninstall paused. Close sensitive apps and disable resident strict protection in the tray. If the tray is unavailable, choose Release Resident Strict Protection from Start or run the installer with --emergency-release-resident as administrator, confirm and retry.");
         }
 
         internal static void VerifyManagedCorePayload(string directory)
@@ -1172,11 +1256,30 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
         }
 
         /// <summary>Returns null on success, or a failure line. Only touches the service if it points into installDir.</summary>
-        internal static string RemoveAppGuardService(string installDir)
+        internal static string RemoveAppGuardService(string installDir, bool uninstall = false)
         {
-            if (!AppGuardServiceOwnedBy(installDir)) return null;
-            try { StopAppGuardService(installDir); }
-            catch (Exception ex) { return "Service: " + AppGuardServiceName + " (" + ex.Message + ")"; }
+            bool owned = AppGuardServiceOwnedBy(installDir);
+            bool stopped = false;
+            try
+            {
+                if (owned) stopped = StopAppGuardService(installDir);
+                if (uninstall)
+                {
+                    // Close a race with an enable request accepted after the initial preflight.
+                    CheckResidentBeforeUninstall();
+                    ClashKillSwitch.PruneResidentSublayer();
+                }
+                if (!owned) return null;
+            }
+            catch (Exception ex)
+            {
+                if (stopped)
+                {
+                    try { StartAppGuardService(); }
+                    catch (Exception restart) { return ex.Message + "\n" + restart.Message; }
+                }
+                return "Service: " + AppGuardServiceName + " (" + ex.Message + ")";
+            }
             string output;
             if (RunSc("delete " + AppGuardServiceName, out output) != 0)
                 return "Service: " + AppGuardServiceName + " (" + output.Trim() + ")";
@@ -1441,6 +1544,7 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
                 {
                     throw new InvalidOperationException("Windows web link registrations could not be checked. No files were removed.", ex);
                 }
+                CheckResidentBeforeUninstall();
                 globalRulesPresent = ReadWfpSublayerActive() || ReadModeProtectionPolicyActive();
                 appRulesPresent = ReadAppProtectionObjectsPresent() || ReadPackageTagPoliciesPresent() || ReadOwnedDnsRoutePresent();
             }
@@ -1466,7 +1570,7 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
                 return;
             }
             StopRunningTrayForInstallDir(installDir);
-            string serviceFailure = RemoveAppGuardService(installDir);
+            string serviceFailure = RemoveAppGuardService(installDir, true);
             if (serviceFailure != null)
             {
                 UninstallNotice(quiet, serviceFailure, L10n.UninstallTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);

@@ -452,7 +452,15 @@ function Get-ModeReadback([bool]$Managed) {
                 $policy.RuleBoundary -isnot [bool] -or $policy.ProtectionReady -isnot [bool]) { throw 'Incomplete protection status.' }
         } catch { $failed = $true; $policy = $null }
     }
-    return [pscustomobject]@{ Client=$client; Policy=$policy; Unavailable=$failed }
+    $compatibility = $null
+    if ($Managed -and (Get-Command Get-ManagedCoreCompatibility -ErrorAction SilentlyContinue)) {
+        if (!$script:LastManagedCoreCheck -or ([datetime]::UtcNow - $script:LastManagedCoreCheck).TotalSeconds -ge 9) {
+            $script:LastManagedCoreCheck = [datetime]::UtcNow
+            $script:ManagedCoreCompatibility = Get-ManagedCoreCompatibility
+        }
+        $compatibility = $script:ManagedCoreCompatibility
+    }
+    return [pscustomobject]@{ Client=$client; Policy=$policy; Unavailable=$failed; CoreCompatibility=$compatibility }
 }
 
 function Get-InstalledModeProtectionCore {
@@ -481,7 +489,7 @@ function Get-ModeProtectionController {
 }
 
 function Invoke-ModeProtectionBroker(
-    [ValidateSet('status','stage','off','hold')][string]$Action,
+    [ValidateSet('status','stage','off','hold','resident-on','resident-off')][string]$Action,
     [ValidateSet('global','rule')][string]$Mode
 ) {
     $root = Split-Path -Parent $script:SettingsPath
@@ -498,6 +506,13 @@ function Invoke-ModeProtectionBroker(
     $exit = $LASTEXITCODE
     if ($exit -ne 0) { throw "The ClashKill mode protection service rejected the request ($exit)." }
     $reply = ($output -join [Environment]::NewLine) | ConvertFrom-Json
+    if ($Action -in 'resident-on','resident-off') {
+        $on = $Action -eq 'resident-on'
+        if ($reply.Ok -isnot [bool] -or !$reply.Ok -or $reply.Resident -isnot [bool] -or
+            $reply.ResidentVerified -isnot [bool] -or $reply.Resident -ne $on -or $reply.ResidentVerified -ne $on) {
+            throw 'Resident strict protection was not confirmed. Check the service and retry.'
+        }
+    }
     if ($reply.Ok -ne $true -or (($Action -in 'stage','hold') -and $reply.Held -ne $true) -or
         ($Action -eq 'off' -and ($reply.Held -ne $false -or $reply.Mode -ne 'off'))) {
         throw 'The ClashKill service did not verify the requested network state.'
@@ -1078,19 +1093,65 @@ if ($Probe) {
     return
 }
 
+function Test-InteractiveProtectionConsole {
+    # The long-running CLI owns a dynamic WFP session. Refuse unattended starts
+    # before changing WFP. -Tray, -Probe, -Validate and read-only modes return above.
+    if ($Host.Name -ne 'ConsoleHost' -or ![Environment]::UserInteractive -or
+        [Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return $false }
+    $argv = [Environment]::GetCommandLineArgs()
+    for ($n = 1; $n -lt $argv.Length; $n++) {
+        if ($argv[$n] -match '^[-/](f(ile)?|c(ommand)?|e(ncodedcommand)?)$') { break }
+        if ($argv[$n] -match '^[-/]noni') { return $false }
+        if ($argv[$n] -match '^[-/]w' -and
+            $argv[$n+1] -eq 'Hidden') { return $false }
+    }
+    return $true
+}
+
+function Wait-ConsoleHoldRelease([string]$Reason) {
+    Write-Host "Activation failed: $Reason" -ForegroundColor Red
+    Write-Host 'External traffic is still temporarily blocked. Stop sensitive apps before restoring direct access.' -ForegroundColor Yellow
+    Write-Host 'Closing this console or pressing Ctrl+C also ends this temporary block.'
+    do {
+        $answer = Read-Host 'Type RELEASE to remove the temporary block'
+        if ($null -eq $answer) {
+            Write-Host 'Console input ended. The temporary block will be removed.' -ForegroundColor Yellow
+            return
+        }
+    } until ($answer.Trim() -ceq 'RELEASE')
+}
+
 $activeMutex = Enter-NamedMutex 'Global\ClashManualKillSwitch' 'The kill switch is already running.'
 try {
     $effective = Resolve-EffectiveSettings
-    $started = Start-Protection $false $effective -1
-    $audit = Get-SublayerAuditSummary
+    $activation = $null
+    $started = $null
     try {
+        if ($effective.PinUpstreamIps -and $effective.PacketLayerLock) {
+            if (!(Test-InteractiveProtectionConsole)) {
+                throw 'Strong console protection requires an interactive PowerShell console with attached input and output. No temporary block was installed. Use -Tray for background operation.'
+            }
+            $activation = [ClashKillSwitch]::HoldForModeTransition($false)
+        }
+        try {
+            $started = Start-Protection $false $effective -1
+        } catch {
+            if ($activation) { Wait-ConsoleHoldRelease $_.Exception.Message }
+            throw
+        }
+        if ($activation) { $activation.Dispose(); $activation = $null }
+        $audit = Get-SublayerAuditSummary
         Write-Host "ACTIVE: TUN $TunAlias (if=$($started.TunIfIndex)) | $($started.UpstreamSummary)"
         Write-Host "Audit: $($audit.Summary)"
         Write-Host 'Keep this window open. Press Enter or close the window to disable.'
         [void](Read-Host)
     } finally {
-        $started.Session.Dispose()
-        Write-Host 'OFF: The temporary WFP session has ended.'
+        try {
+            if ($started) { $started.Session.Dispose() }
+        } finally {
+            if ($activation) { $activation.Dispose() }
+        }
+        if ($started) { Write-Host 'OFF: The temporary WFP session has ended.' }
     }
 } finally {
     Exit-NamedMutex $activeMutex

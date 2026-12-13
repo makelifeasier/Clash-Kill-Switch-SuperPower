@@ -2,11 +2,31 @@
 
 官方永久免费。允许依照 GPLv3 收费再分发，第三方收费不代表官方。另一个独立项目见 [claude-desktop-protection](https://github.com/makelifeasier/claude-desktop-protection)。
 
-[下载安装包 v1.3.0](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.3.0/Clash-Kill-Switch-v1.3.0-win-x64-Setup.exe) · [校验值和源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.3.0) · [Code signing policy](SIGNING.md) · [GPLv3](LICENSE)
+[下载安装包 v1.3.0](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.3/Clash-Kill-Switch-v1.4.3-win-x64-Setup.exe) · [校验值和源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.3) · [Code signing policy](SIGNING.md) · [GPLv3](LICENSE)
 
 正式版 **v1.3.0**，适用于 Windows 11 x64 和 Windows PowerShell 5.1。正式发布历史见 [GitHub Releases](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)。本版本未签名。
 
 Clash Kill Switch 负责网络保护。它可以限制全局直连、保持 Rule 模式边界、限制所选应用的联网路径，并在严格模式下持续核验出口。Claude Desktop Protection 是独立可选程序，负责自己的代理、专用浏览器和应用启动。
+
+## 一键启用配套核心（v1.4.3 本地候选）
+
+在「防护选项」选择「一键启用配套核心」。需要规则保护，或经常切换 Clash 模式时建议开启。首次支持 Windows x64 的 Clash Verge Rev 2.5.10 稳定服务核心及 Mihomo v1.19.33。请在电脑前操作，先退出敏感应用并关闭全局、规则和常驻保护。
+
+切换时会短暂阻断联网并重启 Clash Verge。程序保存原核心，通过 Clash Verge 自带的服务安装器更新服务核心，启动后确认核心身份、联锁、模式和 TUN。失败会尝试恢复原核心，并在恢复失败时保留临时阻断。成功后可从同一按钮恢复原核心。
+
+托盘定时检查核心兼容性。Clash 更新后如果更换了核心，界面会提示检查配套版本。程序不会自动重装，也不会拿旧配套核心覆盖较新的官方核心。Clash Verge 的订阅和用户配置由 Clash Verge 管理。
+
+## 常驻严格保护（默认关闭）
+
+适合希望电脑在 Clash 尚未启动、托盘退出或 Windows 重启时保持断网的用户。原有使用方式默认不变。上面的公开下载仍指向已发布的版本。
+
+1. 在本机操作。先停止敏感传输，确保可以在本地恢复网络。不要只依赖手机远程连接来操作此开关。
+2. 打开「保护」首页，点击右上角的「常驻保护说明」。确认已启用上游 IP 固定、包层锁定且没有允许局域网直连，再点击下方的「常驻严格保护」。规则保护期间需要先退出规则保护。
+3. 确认后会立即限制整机外网。等待「常驻严格保护 · 断网待命」或全局保护已开启的状态。若出现「未确认」，请先停止传输并检查服务。待命期间 DNS 和自动获取地址可能受限，节点请使用缓存或明确指定的 IP。
+4. 将 Clash 切到 Global 并启动 TUN，再开启全局保护。关闭全局或退出托盘后，常驻规则仍将限制外网。重新启动系统后需要重新建立可用的全局会话。
+5. 要取消常驻，再次点击下方的常驻按钮并确认关闭。托盘异常时可在开始菜单使用「解除常驻严格保护」，或以管理员身份运行此版本安装程序并附加 --emergency-release-resident 参数。应用保护、临时阻断与模式保护独立管理，详见[应急恢复](installer/使用与应急恢复.md)。
+
+首次从可直连状态开启时，规则生效前已发送的数据无法收回。常驻规则只在用户选择后建立。仅需当前托盘会话内断网的用户可选[断网待命](tests/Activation-Standby.md)。
 
 ## 开始使用
 
@@ -53,11 +73,16 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 目标每 2 秒发起一次出口检查，单次网络操作超时设为最多 3 秒。观测有效期为 6 秒。首次超时或不匹配时撤销临时许可并停止旧代理连接，过期后同样隔离。服务重启需重新核验。运行中出口可能在两次观测之间发生变化，周期检测不能承诺瞬时断流。观测 IP 匹配仅代表对应请求，不能证明每个应用、每条路径均使用该出口。详情见[服务说明](service/README.md)。
 
+## 全局保护的本地检查
+
+未确认核心同步联锁时，托盘会提示正在用定时检查核对状态。全局会话运行时，托盘约每 3 秒检查 TUN，每 3 轮核对本地控制器的模式及节点设置。切换或刷新期间可能推迟，无法保证立即发现变化。这里不定时查询公网出口 IP。
+
 ## Claude 专项保护联动
 
 [下载 Claude Desktop Protection v1.0.0](https://github.com/makelifeasier/claude-desktop-protection/releases/tag/v1.0.0)
 
-主页始终显示「Claude 保护」。查看状态无需下载。未安装时点击“前往 GitHub 下载”才会查询独立仓库的正式发布信息，确认存在安装包后打开 GitHub，不会自动安装。旧 NativeClaudeGuard 仍使用原桌面入口。安装新版后可以打开专项面板，或在状态就绪时请求它以普通桌面身份安全启动 Claude。启用联动需两端满足条件，过期、冲突或无法确认时拒绝启动。独立运行不要求对方存在。
+「防护选项」里的 Claude 专项入口默认关闭。勾选后可从主页打开独立的 Claude Desktop Protection 面板。没有安装时可确认打开独立项目的 GitHub 下载页。配置、启用保护和打开 Claude 或专用 Firefox均在专项面板操作。
+
 
 程序不会分发、安装或卸载 Firefox。启用过旧的外链分派、Claude 域名拦截或应用策略时，请先按[迁移说明](installer/使用与应急恢复.md)处理，不能直接把旧有规则视为已经移交。
 

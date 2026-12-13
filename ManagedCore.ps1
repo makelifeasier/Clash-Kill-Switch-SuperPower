@@ -1,0 +1,306 @@
+# Windows Clash Verge service-mode core switching. Loaded by the elevated tray.
+function Get-ManagedCorePaths {
+    $product = Split-Path -Parent $script:SettingsPath
+    $verge = Join-Path $env:ProgramFiles 'Clash Verge'
+    $service = Join-Path $env:ProgramData 'clash-verge-service'
+    $records = Join-Path $product 'CoreSwitch'
+    @{
+        Gui = Join-Path $verge 'clash-verge.exe'
+        Installer = Join-Path $verge 'resources\clash-verge-service-install.exe'
+        ServiceImage = Join-Path $service 'bin\clash-verge-service.exe'
+        Live = Join-Path $service 'cores\verge-mihomo.exe'
+        Original = Join-Path $verge 'verge-mihomo.exe'
+        Package = Join-Path $product 'verge-mihomo.exe'
+        Store = $records
+        Record = Join-Path $records 'switch.json'
+    }
+}
+
+function Set-ManagedCoreBackupOwner([string]$path) {
+    $acl = Get-Acl -LiteralPath $path
+    $owner = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+    $acl.SetOwner($owner)
+    Set-Acl -LiteralPath $path -AclObject $acl
+    if (!(Test-ProtectedExecutablePath $path -RequireTrustedAncestors)) { throw 'Core recovery file permissions are not protected.' }
+}
+
+function New-ManagedCoreBackupDirectory([string]$path) {
+    if (!(Test-Path -LiteralPath $path)) {
+        if (!(Test-ProtectedExecutablePath (Split-Path -Parent $path) -RequireTrustedAncestors)) { throw 'Untrusted recovery parent.' }
+        [void](New-Item -ItemType Directory -Path $path)
+        Set-ManagedCoreBackupOwner $path
+    }
+    if (!(Test-Path -LiteralPath $path -PathType Container) -or !(Test-ProtectedExecutablePath $path -RequireTrustedAncestors)) {
+        throw 'Untrusted core recovery directory.'
+    }
+}
+
+function Get-ManagedCoreRecord($paths) {
+    if (!(Test-Path -LiteralPath $paths.Record)) { return $null }
+    if (!(Test-ProtectedExecutablePath $paths.Record -RequireTrustedAncestors) -or
+        (Get-Item -LiteralPath $paths.Record).Length -gt 4096) { throw 'Untrusted core recovery record.' }
+    $record = [IO.File]::ReadAllText($paths.Record) | ConvertFrom-Json
+    if ($record.Schema -ne 1 -or $record.Original -cnotmatch '^[A-F0-9]{64}$' -or
+        $record.Managed -cnotmatch '^[A-F0-9]{64}$' -or $record.Phase -notin 'Pending','Enabled','Restored' -or
+        $record.Mode -notin 'global','rule','direct' -or $record.Tun -isnot [bool] -or
+        $record.Verge -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid core recovery record.' }
+    return $record
+}
+
+function Save-ManagedCoreRecord($paths, $record) {
+    $temp = Join-Path $paths.Store ([guid]::NewGuid().ToString('N') + '.tmp')
+    $previous = $temp + '.previous'
+    try {
+        [IO.File]::WriteAllText($temp, ($record | ConvertTo-Json -Compress))
+        Set-ManagedCoreBackupOwner $temp
+        if (Test-Path -LiteralPath $paths.Record) {
+            if (!(Test-ProtectedExecutablePath $paths.Record -RequireTrustedAncestors)) { throw 'Untrusted core recovery record.' }
+            [IO.File]::Replace($temp, $paths.Record, $previous)
+        } else { [IO.File]::Move($temp, $paths.Record) }
+    } finally {
+        foreach ($scratch in @($temp,$previous)) {
+            if (Test-Path -LiteralPath $scratch) { [IO.File]::Delete($scratch) }
+        }
+    }
+}
+
+function Get-ManagedCorePipeOwner([string]$pipeName) {
+    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', $pipeName, [IO.Pipes.PipeDirection]::InOut)
+    try {
+        $pipe.Connect(1200)
+        Get-Process -Id ([ClashKillSwitch]::NamedPipeServerProcessId($pipe))
+    } finally { $pipe.Dispose() }
+}
+
+function Get-ManagedCoreIdentity($paths) {
+    $client = Get-MihomoClientContext
+    if (!$client.Pipe) { throw 'A local Clash Verge controller pipe is required.' }
+    $owner = Get-ManagedCorePipeOwner $client.Pipe
+    if ($owner.Path -ine $paths.Live -or !(Test-ProtectedExecutablePath $paths.Live -RequireTrustedAncestors)) {
+        throw 'The active core is not the protected Clash Verge stable service core.'
+    }
+    @{
+        Pipe = $client.Pipe
+        Id = $owner.Id
+        Started = $owner.StartTime.ToUniversalTime().Ticks
+        Hash = (Get-FileHash -LiteralPath $paths.Live).Hash
+    }
+}
+
+function Get-ManagedCoreCompatibility {
+    $paths = Get-ManagedCorePaths
+    try {
+        $record = Get-ManagedCoreRecord $paths
+        if ($record -and $record.Phase -eq 'Pending') { return 'RecoveryPending' }
+        $package = Get-InstalledModeProtectionCore
+        $identity = Get-ManagedCoreIdentity $paths
+        if ($identity.Hash -eq $package.Hash) {
+            $null = Get-ModeProtectionController
+            return 'Ready'
+        }
+        if ($record -and $record.Phase -eq 'Enabled') { return 'Changed' }
+        return 'Stock'
+    } catch { return 'Unavailable' }
+}
+
+function Get-ManagedCoreBaseline($paths) {
+    foreach ($path in @($paths.Gui,$paths.Installer,$paths.ServiceImage,$paths.Live,$paths.Original,$paths.Package)) {
+        if (!(Test-ProtectedExecutablePath $path -RequireTrustedAncestors)) { throw 'Clash Verge or the managed core is not in its protected install directory.' }
+    }
+    $vergeVersion = (Get-Item -LiteralPath $paths.Gui).VersionInfo.ProductVersion
+    if ($vergeVersion -ne '2.5.10') { throw 'Automatic switching is validated for Clash Verge Rev 2.5.10 only.' }
+    $registered = Get-CimInstance Win32_Service -Filter "Name='clash_verge_service'"
+    if (!$registered -or $registered.State -ne 'Running' -or $registered.StartName -ne 'LocalSystem' -or
+        $registered.PathName.Trim('"') -ine $paths.ServiceImage) { throw 'The supported Clash Verge service is not running.' }
+    $gui = @(Get-Process -Name 'clash-verge' -ErrorAction SilentlyContinue)
+    if ($gui.Count -ne 1 -or $gui[0].Path -ine $paths.Gui -or
+        $gui[0].SessionId -ne (Get-Process -Id $PID).SessionId) { throw 'Open the installed Clash Verge in this Windows session first.' }
+    $identity = Get-ManagedCoreIdentity $paths
+    $cfg = (Invoke-MihomoPipeRequest $identity.Pipe '/configs' -ExpectedCoreHash $identity.Hash) | ConvertFrom-Json
+    if ($cfg.mode -notin 'global','rule','direct' -or $cfg.tun.enable -isnot [bool]) { throw 'Cannot verify the current mode and TUN status.' }
+    @{
+        Version = $vergeVersion
+        Gui = $gui[0]
+        Identity = $identity
+        Mode = [string]$cfg.mode
+        Tun = [bool]$cfg.tun.enable
+    }
+}
+
+function Wait-ManagedCoreReady($paths, [string]$hash, [string]$mode, [bool]$tun, [bool]$managed) {
+    $deadline = [datetime]::UtcNow.AddSeconds(24)
+    $observed = $null
+    $healthy = 0
+    do {
+        Start-Sleep -Milliseconds 700
+        try {
+            $active = Get-ManagedCoreIdentity $paths
+            if ($active.Hash -cne $hash) { throw 'Another core still answers the controller.' }
+            $cfg = (Invoke-MihomoPipeRequest $active.Pipe '/configs' -ExpectedCoreHash $hash) | ConvertFrom-Json
+            if ($cfg.mode -ine $mode -or $cfg.tun.enable -isnot [bool] -or $cfg.tun.enable -ne $tun) { throw 'Mode or TUN changed.' }
+            if ($tun -and !(Test-TunReady)) { throw 'TUN is still starting.' }
+            if ($managed) { $null = Get-ModeProtectionController }
+            $key = '{0}:{1}' -f $active.Id,$active.Started
+            if ($key -ne $observed) { $observed = $key; $healthy = 0 }
+            if ((++$healthy) -ge 3) { return }
+        } catch { $observed = $null; $healthy = 0 }
+    } while ([datetime]::UtcNow -lt $deadline)
+    throw 'Clash Verge did not return with the expected core, mode and TUN.'
+}
+
+function Stop-ManagedVerge($paths) {
+    $gui = @(Get-Process -Name 'clash-verge' -ErrorAction SilentlyContinue)
+    foreach ($item in $gui) {
+        if ($item.Path -ine $paths.Gui -or $item.SessionId -ne (Get-Process -Id $PID).SessionId) {
+            throw 'An unrelated Clash Verge process is running.'
+        }
+    }
+    $svc = Get-CimInstance Win32_Service -Filter "Name='clash_verge_service'"
+    if (!$svc -or $svc.PathName.Trim('"') -ine $paths.ServiceImage -or
+        !(Test-ProtectedExecutablePath $paths.ServiceImage -RequireTrustedAncestors)) { throw 'The Clash Verge service changed.' }
+    foreach ($item in $gui) {
+        Stop-Process -InputObject $item -ErrorAction Stop
+        if (!$item.WaitForExit(5000)) { throw 'Clash Verge is still running.' }
+    }
+    $control = Get-Service -Name 'clash_verge_service'
+    if ($control.Status -ne 'Stopped') {
+        Stop-Service -InputObject $control -ErrorAction Stop
+        $control.WaitForStatus('Stopped',[timespan]::FromSeconds(10))
+    }
+    foreach ($item in @(Get-Process -Name 'verge-mihomo' -ErrorAction SilentlyContinue)) {
+        if ($item.Path -ine $paths.Live) { throw 'An unrelated stable core is running.' }
+        Stop-Process -InputObject $item -ErrorAction Stop
+        if (!$item.WaitForExit(5000)) { throw 'The old stable core is still running.' }
+    }
+}
+
+function Start-ManagedVerge($paths) {
+    $control = Get-Service -Name 'clash_verge_service'
+    if ($control.Status -ne 'Running') {
+        Start-Service -InputObject $control -ErrorAction Stop
+        $control.WaitForStatus('Running',[timespan]::FromSeconds(10))
+    }
+    $shell = New-Object -ComObject Shell.Application
+    $desktop = $shell.Windows().FindWindowSW([ref]0, [ref]$null, 8, [ref]0, 1)
+    $desktop.Document.Application.ShellExecute($paths.Gui, '', (Split-Path -Parent $paths.Gui), 'open', 1)
+}
+
+function Publish-ManagedVergeCore($paths, [string]$source, [string]$hash, [string]$expectedLiveHash) {
+    if (!(Test-ProtectedExecutablePath $paths.Installer -RequireTrustedAncestors) -or
+        !(Test-ProtectedExecutablePath $source -RequireTrustedAncestors) -or
+        !(Test-ProtectedExecutablePath $paths.Live -RequireTrustedAncestors) -or
+        (Get-FileHash -LiteralPath $source).Hash -cne $hash -or
+        (Get-FileHash -LiteralPath $paths.Live).Hash -cne $expectedLiveHash) { throw 'Core files changed before publication.' }
+    $args = '--install-core "{0}" --sha256 {1}' -f $source,$hash
+    $proc = Start-Process -FilePath $paths.Installer -ArgumentList $args -WindowStyle Hidden -PassThru
+    try {
+        if (!$proc.WaitForExit(15000)) { $proc.Kill(); $proc.WaitForExit(); throw 'Clash Verge core installer timed out.' }
+        if ($proc.ExitCode -ne 0 -or (Get-FileHash -LiteralPath $paths.Live).Hash -cne $hash) {
+            throw 'Clash Verge did not publish the expected core.'
+        }
+    } finally { $proc.Dispose() }
+}
+
+function Invoke-ManagedCoreChange([bool]$enable) {
+    $paths = Get-ManagedCorePaths
+    $lock = [Threading.Mutex]::new($false,'Global\MihomoKillSwitch.ManagedCore')
+    $held = $false
+    $barrier = $null
+    try {
+        try { $held = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
+        if (!$held) { throw 'Another core switch is in progress.' }
+        $modeState = Invoke-ModeProtectionBroker status
+        if (!$modeState.Ok -or $modeState.Mode -ne 'off' -or $modeState.Held -or $modeState.Resident -or [ClashKillSwitch]::IsActive()) {
+            throw 'Stop Global, Rule and always-on protection before changing cores. Existing rules were left in place.'
+        }
+        $prior = Get-ManagedCoreRecord $paths
+        $approved = Get-InstalledModeProtectionCore
+        try { $base = Get-ManagedCoreBaseline $paths }
+        catch {
+            if ($enable -or !$prior -or $prior.Phase -ne 'Pending') { throw }
+            foreach ($path in @($paths.Gui,$paths.Installer,$paths.ServiceImage,$paths.Live,$paths.Original)) {
+                if (!(Test-ProtectedExecutablePath $path -RequireTrustedAncestors)) { throw 'The recovery paths could not be verified.' }
+            }
+            $base = @{
+                Version = (Get-Item -LiteralPath $paths.Gui).VersionInfo.ProductVersion
+                Identity = @{Hash=(Get-FileHash -LiteralPath $paths.Live).Hash}
+                Mode = $prior.Mode
+                Tun = $prior.Tun
+            }
+        }
+        $live = $base.Identity.Hash
+        if ($enable -and $live -eq $approved.Hash -and (!$prior -or $prior.Phase -ne 'Pending')) {
+            $null = Get-ModeProtectionController
+            return @{ Outcome='Enabled'; Hold=$null }
+        }
+        $vendor = (Get-FileHash -LiteralPath $paths.Original).Hash
+        if ($enable) {
+            if (($prior -and $prior.Phase -eq 'Pending') -or $live -ne $vendor) { throw 'Restore the known service core before enabling a new build.' }
+            $versionText = & $paths.Original -v
+            if ($LASTEXITCODE -ne 0 -or ($versionText -join ' ') -notmatch '\bv1\.19\.33(?=\s|$)') {
+                throw 'The current stable core needs a matching managed build. No downgrade was performed.'
+            }
+            $record = [pscustomobject]@{ Schema=1; Original=$live; Managed=$approved.Hash.ToUpperInvariant(); Verge=$base.Version; Mode=$base.Mode; Tun=$base.Tun; Phase='Pending' }
+        } else {
+            if (!$prior -or $prior.Verge -ne $base.Version -or $vendor -cne $prior.Original -or
+                $live -cnotin @($prior.Managed,$prior.Original) -or ($live -eq $prior.Original -and $prior.Phase -ne 'Pending')) {
+                throw 'No matching original core to restore. A core replaced by an update will not be overwritten.'
+            }
+            $record = $prior
+            $record.Phase = 'Pending'
+            $record.Mode = $base.Mode
+            $record.Tun = $base.Tun
+        }
+        New-ManagedCoreBackupDirectory $paths.Store
+        $backupDir = Join-Path $paths.Store $record.Original
+        New-ManagedCoreBackupDirectory $backupDir
+        $backup = Join-Path $backupDir 'verge-mihomo.exe'
+        if (!(Test-Path -LiteralPath $backup)) {
+            [IO.File]::Copy($paths.Original,$backup,$false)
+            Set-ManagedCoreBackupOwner $backup
+        }
+        if (!(Test-ProtectedExecutablePath $backup -RequireTrustedAncestors) -or (Get-FileHash -LiteralPath $backup).Hash -cne $record.Original) {
+            throw 'The original stable core backup could not be verified.'
+        }
+        $barrier = [ClashKillSwitch]::HoldForModeTransition($false)
+        if (!$barrier.IsActivationHoldVerified()) { throw 'Could not establish a temporary network block.' }
+        Save-ManagedCoreRecord $paths $record
+        try {
+            Stop-ManagedVerge $paths
+            $source = if ($enable) {$approved.Path} else {$backup}
+            $wanted = if ($enable) {$record.Managed} else {$record.Original}
+            if ($wanted -cne $live) { Publish-ManagedVergeCore $paths $source $wanted $live }
+            Start-ManagedVerge $paths
+            Wait-ManagedCoreReady $paths $wanted $base.Mode $base.Tun $enable
+            $record.Phase = if ($enable) {'Enabled'} else {'Restored'}
+            Save-ManagedCoreRecord $paths $record
+            return @{ Outcome=$record.Phase; Hold=$null }
+        } catch {
+            $reason = $_.Exception.Message
+            try {
+                Stop-ManagedVerge $paths
+                $actual = (Get-FileHash -LiteralPath $paths.Live).Hash
+                if ((Get-FileHash -LiteralPath $paths.Original).Hash -cne $record.Original) {
+                    throw 'Clash Verge was updated during the operation.'
+                }
+                if ($actual -cne $record.Original) {
+                    if ($actual -cne $record.Managed) { throw 'The approved core was replaced by another operation.' }
+                    Publish-ManagedVergeCore $paths $backup $record.Original $actual
+                }
+                Start-ManagedVerge $paths
+                Wait-ManagedCoreReady $paths $record.Original $base.Mode $base.Tun $false
+                $record.Phase = 'Restored'
+                Save-ManagedCoreRecord $paths $record
+                return @{ Outcome='RolledBack'; Hold=$null; Reason=$reason }
+            } catch {
+                $failure = @{ Outcome='RecoveryPending'; Hold=$barrier; Reason=$reason; RecoveryReason=$_.Exception.Message }
+                $barrier = $null
+                return $failure
+            }
+        }
+    } finally {
+        if ($barrier) { $barrier.Dispose() }
+        if ($held) { $lock.ReleaseMutex() }
+        $lock.Dispose()
+    }
+}

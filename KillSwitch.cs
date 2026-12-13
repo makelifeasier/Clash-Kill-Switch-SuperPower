@@ -76,7 +76,7 @@ public sealed partial class ClashKillSwitch : IDisposable
 
     private const uint Permit = 0x1002;
     private const uint Block = 0x1001;
-    // FWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT. 0x2 is FWPM_FILTER_FLAG_BOOTTIME and must not be used here.
+    // Boot-time and persistent objects use separate lifetimes. Never hard-permit traffic.
     private const uint ClearActionRightFlag = 0x00000008;
     private const uint BootTimeFilterFlag = 0x00000002;
     private const uint MatchEqual = 0;
@@ -279,6 +279,18 @@ public sealed partial class ClashKillSwitch : IDisposable
 
     public static bool HasGlobalPacketPolicy()
     {
+        return HasGlobalPacketPolicy(Guid.Empty);
+    }
+
+    public bool OwnsGlobalPacketPolicy()
+    {
+        return engine != IntPtr.Zero &&
+               (ActiveSublayerKey == SublayerKeyA || ActiveSublayerKey == SublayerKeyB) &&
+               HasGlobalPacketPolicy(ActiveSublayerKey);
+    }
+
+    private static bool HasGlobalPacketPolicy(Guid required)
+    {
         IntPtr engine;
         Check(FwpmEngineOpen0(null, 10, IntPtr.Zero, IntPtr.Zero, out engine), "Open WFP engine for Global protection");
         try
@@ -301,7 +313,9 @@ public sealed partial class ClashKillSwitch : IDisposable
                             IntPtr item = Marshal.ReadIntPtr(entries, i * IntPtr.Size);
                             if (item == IntPtr.Zero) continue;
                             var filter = (Filter)Marshal.PtrToStructure(item, typeof(Filter));
-                            if (filter.Action.Type != Block || filter.ConditionCount != 0) continue;
+                            if (filter.Action.Type != Block || filter.ConditionCount != 0 ||
+                                (filter.Flags & FilterDisabledFlag) != 0 ||
+                                (required != Guid.Empty && filter.Sublayer != required)) continue;
                             if (filter.Sublayer == SublayerKeyA) first.Add(filter.Layer);
                             if (filter.Sublayer == SublayerKeyB) second.Add(filter.Layer);
                         }
@@ -431,32 +445,178 @@ public sealed partial class ClashKillSwitch : IDisposable
 
     public static bool PersistentModeHoldVerified()
     {
+        return VerifyHold(PersistentModeHold, true, PersistentModeFilterKey);
+    }
+
+    private Guid[] activationFilterKeys;
+    public bool IsActivationHoldVerified()
+    {
+        return engine != IntPtr.Zero && ActiveSublayerKey != Guid.Empty && activationFilterKeys != null &&
+               VerifyHold(ActiveSublayerKey, false, i => activationFilterKeys[i]);
+    }
+
+    private static bool VerifyHold(Guid sublayer, bool persistent, Func<int, Guid> filterKey)
+    {
         IntPtr engine;
         Check(FwpmEngineOpen0(null, 10, IntPtr.Zero, IntPtr.Zero, out engine), "Read mode interlock engine");
         try
         {
-            if (!SublayerExists(engine, PersistentModeHold)) return false;
-            for (int i = 0; i < ModeHoldLayers.Length * 2; i++)
-            {
-                Guid key = PersistentModeFilterKey(i);
-                IntPtr pointer;
-                uint result = FwpmFilterGetByKey0(engine, ref key, out pointer);
-                if (result == 0x80320003) return false;
-                Check(result, "Read mode interlock filter");
-                try
-                {
-                    var filter = (Filter)Marshal.PtrToStructure(pointer, typeof(Filter));
-                    bool block = (i % 2) != 0;
-                    if (filter.Layer != ModeHoldLayers[i / 2] || filter.Sublayer != PersistentModeHold ||
-                        (filter.Flags & 1) == 0 || filter.Action.Type != (block ? Block : Permit) ||
-                        (block && (filter.ConditionCount != 0 || (filter.Flags & ClearActionRightFlag) == 0)))
-                        return false;
-                }
-                finally { FwpmFreeMemory0(ref pointer); }
-            }
-            return true;
+            return VerifyHold(engine, sublayer, persistent ? 1u : 0u, filterKey, ModeHoldLayers);
         }
         finally { FwpmEngineClose0(engine); }
+    }
+
+    private static bool VerifyHold(IntPtr engine, Guid sublayer, uint lifetime, Func<int, Guid> filterKey, Guid[] layers)
+    {
+        if (!SublayerExists(engine, sublayer)) return false;
+        for (int i = 0; i < layers.Length * 2; i++)
+        {
+            Guid key = filterKey(i);
+            IntPtr pointer;
+            uint result = FwpmFilterGetByKey0(engine, ref key, out pointer);
+            if (result == 0x80320003) return false;
+            Check(result, "Read mode interlock filter");
+            try
+            {
+                var filter = (Filter)Marshal.PtrToStructure(pointer, typeof(Filter));
+                bool block = (i % 2) != 0;
+                if (!block)
+                {
+                    if (filter.ConditionCount != 1 || filter.Conditions == IntPtr.Zero) return false;
+                    var condition = (Condition)Marshal.PtrToStructure(filter.Conditions, typeof(Condition));
+                    if (condition.Key != FlagsCondition || condition.Match != MatchFlagsAllSet ||
+                        condition.Value.Type != TypeUint32 || unchecked((uint)condition.Value.Data.ToInt64()) != 1) return false;
+                }
+                if (filter.Layer != layers[i / 2] || filter.Sublayer != sublayer ||
+                    (filter.Flags & FilterDisabledFlag) != 0 || (filter.Flags & (1u | BootTimeFilterFlag)) != lifetime ||
+                    filter.Action.Type != (block ? Block : Permit) ||
+                    (block && (filter.ConditionCount != 0 || (filter.Flags & ClearActionRightFlag) == 0)))
+                    return false;
+            }
+            finally { FwpmFreeMemory0(ref pointer); }
+        }
+        return true;
+    }
+
+    // Distinct from the mode interlock: turning off a mode can never remove the user-selected floor.
+    // The floor and the boot-time rules never contain an upstream, an app identity or a TUN LUID.
+    private static readonly Guid ResidentLayer = new Guid("ed7db380-25af-4d76-b671-0219ebcd1500");
+    private static readonly Guid[] ResidentBootLayers = { IpPacketV4, IpPacketV6 };
+    private static Guid ResidentKey(int index)
+    {
+        byte[] bytes = ResidentLayer.ToByteArray();
+        bytes[15] = checked((byte)(index + 1));
+        return new Guid(bytes);
+    }
+    private static Guid ResidentBootKey(int index) { return ResidentKey(32 + index); }
+    private static Guid ResidentTunKey(int slot) { return ResidentKey(64 + slot); }
+
+    private static bool ResidentHasObjects(IntPtr engine)
+    {
+        if (!SublayerExists(engine, ResidentLayer)) return false;
+        for (int i = 0; i < 2 * ModeHoldLayers.Length; ++i)
+            if (FilterExists(engine, ResidentKey(i))) return true;
+        for (int i = 0; i < 2 * ResidentBootLayers.Length; ++i)
+            if (FilterExists(engine, ResidentBootKey(i))) return true;
+        return false; // An empty sublayer or session-only mirrors do not enable the feature.
+    }
+
+    private static bool ResidentVerified(IntPtr engine)
+    {
+        return VerifyHold(engine, ResidentLayer, 1u, ResidentKey, ModeHoldLayers) &&
+               VerifyHold(engine, ResidentLayer, BootTimeFilterFlag, ResidentBootKey, ResidentBootLayers);
+    }
+
+    private static bool ResidentTunPresent(IntPtr engine, int slot)
+    {
+        Guid key = ResidentTunKey(slot);
+        IntPtr item;
+        uint result = FwpmFilterGetByKey0(engine, ref key, out item);
+        if (result == 0x80320003) return false;
+        Check(result, "Read resident TUN exception");
+        try
+        {
+            var f = (Filter)Marshal.PtrToStructure(item, typeof(Filter));
+            if (f.Layer != ConnectV4 || f.Sublayer != ResidentLayer || f.Action.Type != Permit ||
+                (f.Flags & (1u | BootTimeFilterFlag | ClearActionRightFlag | FilterDisabledFlag)) != 0 ||
+                f.ConditionCount != 1 || f.Conditions == IntPtr.Zero) return false;
+            var c = (Condition)Marshal.PtrToStructure(f.Conditions, typeof(Condition));
+            return c.Key == LocalInterface && c.Match == MatchEqual && c.Value.Type == TypeUint64 &&
+                   c.Value.Data != IntPtr.Zero && Marshal.ReadInt64(c.Value.Data) != 0;
+        }
+        finally { FwpmFreeMemory0(ref item); }
+    }
+
+    private static bool ReadResident(Func<IntPtr, bool> query)
+    {
+        IntPtr engine;
+        Check(FwpmEngineOpen0(null, 10, IntPtr.Zero, IntPtr.Zero, out engine), "Read resident protection");
+        try { return query(engine); }
+        finally { FwpmEngineClose0(engine); }
+    }
+
+    public static bool ResidentHasObjects() { return ReadResident(ResidentHasObjects); }
+    public static bool ResidentVerified() { return ReadResident(ResidentVerified); }
+    public static bool ResidentActive()
+    {
+        return ReadResident(delegate(IntPtr engine) {
+            return ResidentVerified(engine) &&
+                ((ResidentTunPresent(engine, 0) && HasGlobalPacketPolicy(SublayerKeyA)) ||
+                 (ResidentTunPresent(engine, 1) && HasGlobalPacketPolicy(SublayerKeyB)));
+        });
+    }
+
+    internal static void RepairResidentIfPresent() { ChangeResident(true, true); }
+    public static void SetResident(bool enabled) { ChangeResident(enabled); }
+    public static void PruneResidentSublayer() { ChangeResident(null); }
+
+    // null only prunes an empty namespace at uninstall. No other operation owns these keys.
+    private static void ChangeResident(bool? enabled, bool onlyIfPresent = false)
+    {
+        IntPtr engine;
+        Check(FwpmEngineOpen0(null, 10, IntPtr.Zero, IntPtr.Zero, out engine), "Open resident protection");
+        try
+        {
+            Check(FwpmTransactionBegin0(engine, 0), "Begin resident protection change");
+            bool committed = false;
+            try
+            {
+                Guid key = ResidentLayer;
+                bool exists = SublayerExists(engine, key);
+                if (onlyIfPresent && !ResidentHasObjects(engine)) return;
+                if (!enabled.HasValue && ResidentHasObjects(engine)) return;
+                if (enabled == true && ResidentVerified(engine)) return;
+                if (enabled.HasValue && exists)
+                {
+                    for (int i = 0; i < 2 * (ModeHoldLayers.Length + ResidentBootLayers.Length); ++i)
+                    {
+                        Guid id = i < 2 * ModeHoldLayers.Length ? ResidentKey(i) : ResidentBootKey(i - 2 * ModeHoldLayers.Length);
+                        uint result = FwpmFilterDeleteByKey0(engine, ref id);
+                        if (result != 0x80320003) Check(result, "Delete resident rule");
+                    }
+                }
+                if (enabled == true)
+                {
+                    if (!exists)
+                    {
+                        var layer = new Sublayer { Key = key, Flags = 1, Weight = UInt16.MaxValue,
+                            Display = new Display { Name = "Clash Kill Switch resident strict protection" } };
+                        Check(FwpmSubLayerAdd0(engine, ref layer, IntPtr.Zero), "Add resident sublayer");
+                    }
+                    AddModeHoldFilters(engine, key, 1u, ResidentKey);
+                    AddModeHoldFilters(engine, key, BootTimeFilterFlag, ResidentBootKey, ResidentBootLayers);
+                    if (!ResidentVerified(engine)) throw new InvalidOperationException("Incomplete resident protection.");
+                }
+                else if (exists && !FilterExists(engine, ResidentTunKey(0)) && !FilterExists(engine, ResidentTunKey(1)))
+                    Check(FwpmSubLayerDeleteByKey0(engine, ref key), "Remove resident sublayer");
+                Check(FwpmTransactionCommit0(engine), "Commit resident protection change");
+                committed = true;
+            }
+            finally { if (!committed) FwpmTransactionAbort0(engine); }
+        }
+        finally { FwpmEngineClose0(engine); }
+        if (!onlyIfPresent && enabled.HasValue && (enabled.Value ? !ResidentVerified() : ResidentHasObjects()))
+            throw new InvalidOperationException("Cannot confirm resident protection state.");
     }
 
     // The fixed objects survive a stopped service. Only an explicit release removes them.
@@ -522,25 +682,25 @@ public sealed partial class ClashKillSwitch : IDisposable
         return RuleBoundaryFilter(32 + slot + (dynamic ? RuleAppGuardHopSlots : 0));
     }
 
-    private static bool RuleFilterExists(IntPtr engine, Guid key)
+    private static bool FilterExists(IntPtr engine, Guid key)
     {
         IntPtr filter;
         uint result = FwpmFilterGetByKey0(engine, ref key, out filter);
         if (result == 0x80320003) return false;
-        Check(result, "Read Rule boundary filter key");
+        Check(result, "Read WFP filter key");
         FwpmFreeMemory0(ref filter);
         return true;
     }
 
     internal static bool RuleBoundaryEnabled(IntPtr engine)
     {
-        return RuleFilterExists(engine, RuleBoundaryFilter(RuleFiltersPerLayer - 1));
+        return FilterExists(engine, RuleBoundaryFilter(RuleFiltersPerLayer - 1));
     }
 
     private static bool SessionRuleHopsPresent(IntPtr engine)
     {
         for (int i = 0; i < RuleAppGuardHopSlots; i++)
-            if (RuleFilterExists(engine, RuleAppGuardHopKey(i, true))) return true;
+            if (FilterExists(engine, RuleAppGuardHopKey(i, true))) return true;
         return false;
     }
 
@@ -548,9 +708,9 @@ public sealed partial class ClashKillSwitch : IDisposable
     {
         if (!SublayerExists(engine, RuleBoundary)) return false;
         for (int i = 0; i < RuleBoundaryLayers.Length * (RuleFiltersPerLayer + 1); i++)
-            if (RuleFilterExists(engine, RuleBoundaryFilter(i))) return true;
+            if (FilterExists(engine, RuleBoundaryFilter(i))) return true;
         for (int i = 0; i < RuleAppGuardHopSlots; i++)
-            if (RuleFilterExists(engine, RuleAppGuardHopKey(i))) return true;
+            if (FilterExists(engine, RuleAppGuardHopKey(i))) return true;
         return false;
     }
 
@@ -738,16 +898,18 @@ public sealed partial class ClashKillSwitch : IDisposable
         }
     }
 
-    private static void AddModeHoldFilters(IntPtr engine, Guid key, uint flags, Func<int, Guid> filterKey)
+    private static void AddModeHoldFilters(IntPtr engine, Guid key, uint flags, Func<int, Guid> filterKey, Guid[] layers = null)
     {
+        if (layers == null) layers = ModeHoldLayers;
         // Preserve the local controller. Close both new connections and established egress.
         var loopback = Match(FlagsCondition, MatchFlagsAllSet, TypeUint32, new IntPtr(1));
-        for (int i = 0; i < ModeHoldLayers.Length; i++)
+        string title = key == ResidentLayer ? (flags == BootTimeFilterFlag ? "Resident boot" : "Resident") : "Mode transition";
+        for (int i = 0; i < layers.Length; i++)
         {
-            Guid layer = ModeHoldLayers[i];
-            AddFilter(engine, layer, key, Permit, 15, "Clash switch - Mode transition loopback",
+            Guid layer = layers[i];
+            AddFilter(engine, layer, key, Permit, 15, "Clash switch - " + title + " loopback",
                 filterKey(i * 2), flags, loopback);
-            AddFilter(engine, layer, key, Block, 0, "Clash switch - Mode transition block",
+            AddFilter(engine, layer, key, Block, 0, "Clash switch - " + title + " block",
                 filterKey(i * 2 + 1), flags | ClearActionRightFlag);
         }
     }
@@ -762,25 +924,8 @@ public sealed partial class ClashKillSwitch : IDisposable
         {
             Marshal.StructureToPtr(session, memory, false);
             Check(FwpmEngineOpen0(null, 10, IntPtr.Zero, memory, out hold.engine), "Open mode transition session");
-            IntPtr engine = hold.engine;
-            Guid key = Guid.NewGuid();
-            var sublayer = new Sublayer {
-                Key = key,
-                Display = new Display { Name = "Clash Kill Switch mode transition" },
-                Weight = UInt16.MaxValue
-            };
-
-            Check(FwpmTransactionBegin0(engine, 0), "Begin mode transition hold");
-            Check(FwpmSubLayerAdd0(engine, ref sublayer, IntPtr.Zero), "Add mode transition sublayer");
-
-            AddModeHoldFilters(engine, key, 0, index => Guid.NewGuid());
-
-            if (validate) Check(FwpmTransactionAbort0(engine), "Roll back mode transition validation");
-            else
-            {
-                Check(FwpmTransactionCommit0(engine), "Close network for mode transition");
-                hold.ActiveSublayerKey = key;
-            }
+            hold.ApplyHold(validate);
+            hold.preparedHold = validate;
             return hold;
         }
         catch
@@ -791,6 +936,40 @@ public sealed partial class ClashKillSwitch : IDisposable
         finally { Marshal.FreeHGlobal(memory); }
     }
 
+    // Only freshly validated, idle sessions can be armed. Validation leaves no transaction open.
+    private bool preparedHold;
+    public void ArmPreparedHold()
+    {
+        if (!preparedHold || engine == IntPtr.Zero)
+            throw new InvalidOperationException("Expected an unused activation session.");
+        preparedHold = false;
+        try { ApplyHold(false); }
+        catch { Dispose(); throw; }
+    }
+
+    private void ApplyHold(bool validate)
+    {
+        Guid key = Guid.NewGuid();
+        var sublayer = new Sublayer {
+            Key = key,
+            Display = new Display { Name = "Clash Kill Switch mode transition" },
+            Weight = UInt16.MaxValue
+        };
+
+        Check(FwpmTransactionBegin0(engine, 0), "Begin mode transition hold");
+        Check(FwpmSubLayerAdd0(engine, ref sublayer, IntPtr.Zero), "Add mode transition sublayer");
+
+        activationFilterKeys = new Guid[ModeHoldLayers.Length * 2];
+        AddModeHoldFilters(engine, key, 0, index => activationFilterKeys[index] = Guid.NewGuid());
+
+        if (validate) Check(FwpmTransactionAbort0(engine), "Roll back mode transition validation");
+        else
+        {
+            Check(FwpmTransactionCommit0(engine), "Close network for mode transition");
+            ActiveSublayerKey = key;
+        }
+    }
+
     public static ClashKillSwitch Start(uint index, string[] executables, string serviceHost, bool validate)
     {
         return Start(index, executables, serviceHost, validate, new KillSwitchOptions(), -1);
@@ -798,6 +977,29 @@ public sealed partial class ClashKillSwitch : IDisposable
 
     public static ClashKillSwitch Start(uint index, string[] executables, string serviceHost, bool validate,
         KillSwitchOptions options, int preferredSlot)
+    {
+        // Validation must never interrupt traffic. Refresh retains the previous slot.
+        // Direct callers also need an early barrier before the expensive policy build.
+        if (validate || preferredSlot >= 0 || options == null || !options.PacketLayerLock || !options.PinUpstreamIps)
+            return InstallPolicy(index, executables, serviceHost, validate, options, preferredSlot);
+
+        using (var barrier = HoldForModeTransition(false))
+        {
+            if (!barrier.IsActivationHoldVerified())
+                throw new InvalidOperationException("Cannot verify the activation barrier.");
+            var policy = InstallPolicy(index, executables, serviceHost, false, options, preferredSlot);
+            try
+            {
+                if (!policy.OwnsGlobalPacketPolicy())
+                    throw new InvalidOperationException("Global packet policy not confirmed.");
+                return policy;
+            }
+            catch { policy.Dispose(); throw; }
+        }
+    }
+
+    private static ClashKillSwitch InstallPolicy(uint index, string[] executables, string serviceHost,
+        bool validate, KillSwitchOptions options, int preferredSlot)
     {
         if (options == null) options = new KillSwitchOptions();
         ulong luid;
@@ -884,21 +1086,32 @@ public sealed partial class ClashKillSwitch : IDisposable
             };
             Check(FwpmSubLayerAdd0(engine, ref sublayer, IntPtr.Zero), "Add switch sublayer");
 
-            InstallConnectV4(engine, targetSublayer, luidMemory, applicationIds, dhcpApp, options, v4UpstreamPtrs, lanV4Ptrs);
-            InstallConnectV6(engine, targetSublayer, luidMemory, applicationIds, dhcpApp, options, v6UpstreamPtrs, v6LinkLocalPtr, v6UlaPtr);
-
             bool enforcePacketLock = options.PacketLayerLock && options.PinUpstreamIps;
-            if (enforcePacketLock)
-            {
-                InstallTransportV4(engine, targetSublayer, luidMemory, options, v4UpstreamPtrs, lanV4Ptrs);
-                InstallIpPacketV4(engine, targetSublayer, luidMemory, options, v4UpstreamPtrs, v4BroadcastPtr, dhcpV4Ptrs, lanV4Ptrs);
-            }
+            bool resident = ResidentHasObjects(engine);
+            if (resident && (!enforcePacketLock || options.AllowLan || !options.BlockPhysicalIpv6 || !ResidentVerified(engine)))
+                throw new InvalidOperationException("Resident protection requires verified filters, pinned upstreams, packet and IPv6 locks, and LAN bypass off.");
 
-            if (enforcePacketLock || options.BlockPhysicalIpv6)
+            // A soft permit in another sublayer cannot override a block. Mirror the same restricted
+            // policy into the resident sublayer in this transaction, never a broad allow-all.
+            // These mirrors and the Global policy disappear together when this dynamic session ends.
+            foreach (Guid destination in (resident && !validate ? new[] { targetSublayer, ResidentLayer } : new[] { targetSublayer }))
             {
-                InstallTransportV6(engine, targetSublayer, luidMemory, options, v6UpstreamPtrs, v6LinkLocalPtr, v6UlaPtr);
-                InstallIpPacketV6(engine, targetSublayer, luidMemory, options, v6UpstreamPtrs, v6LinkLocalPtr, v6UlaPtr,
-                    v6DhcpMcastPtr, v6RsMcastPtr, v6SolicitedNdpPtr);
+                InstallConnectV4(engine, destination, luidMemory, applicationIds, dhcpApp, options, v4UpstreamPtrs, lanV4Ptrs,
+                    destination == ResidentLayer ? ResidentTunKey(resolvedSlot) : Guid.NewGuid());
+                InstallConnectV6(engine, destination, luidMemory, applicationIds, dhcpApp, options, v6UpstreamPtrs, v6LinkLocalPtr, v6UlaPtr);
+
+                if (enforcePacketLock)
+                {
+                    InstallTransportV4(engine, destination, luidMemory, options, v4UpstreamPtrs, lanV4Ptrs);
+                    InstallIpPacketV4(engine, destination, luidMemory, options, v4UpstreamPtrs, v4BroadcastPtr, dhcpV4Ptrs, lanV4Ptrs);
+                }
+
+                if (enforcePacketLock || options.BlockPhysicalIpv6)
+                {
+                    InstallTransportV6(engine, destination, luidMemory, options, v6UpstreamPtrs, v6LinkLocalPtr, v6UlaPtr);
+                    InstallIpPacketV6(engine, destination, luidMemory, options, v6UpstreamPtrs, v6LinkLocalPtr, v6UlaPtr,
+                        v6DhcpMcastPtr, v6RsMcastPtr, v6SolicitedNdpPtr);
+                }
             }
 
             if (validate) Check(FwpmTransactionAbort0(engine), "Roll back validation transaction");
@@ -922,10 +1135,11 @@ public sealed partial class ClashKillSwitch : IDisposable
     }
 
     private static void InstallConnectV4(IntPtr engine, Guid sublayerKey, IntPtr luid, List<IntPtr> apps, IntPtr dhcpApp,
-        KillSwitchOptions options, List<IntPtr> upstreamV4Ptrs, List<IntPtr> lanV4Ptrs)
+        KillSwitchOptions options, List<IntPtr> upstreamV4Ptrs, List<IntPtr> lanV4Ptrs, Guid tunKey)
     {
         Add(engine, ConnectV4, sublayerKey, Permit, 15, "Loopback", Match(FlagsCondition, MatchFlagsAllSet, TypeUint32, new IntPtr(1)));
-        Add(engine, ConnectV4, sublayerKey, Permit, 15, "TUN interface", Match(LocalInterface, MatchEqual, TypeUint64, luid));
+        AddFilter(engine, ConnectV4, sublayerKey, Permit, 15, "Clash switch - TUN interface", tunKey, 0,
+            Match(LocalInterface, MatchEqual, TypeUint64, luid));
         Add(engine, ConnectV4, sublayerKey, Permit, 15, "DHCP",
             Match(AppId, MatchEqual, TypeByteBlob, dhcpApp),
             Match(Protocol, MatchEqual, TypeUint8, new IntPtr(17)),
@@ -1288,10 +1502,10 @@ public sealed partial class ClashKillSwitch : IDisposable
     public void Dispose()
     {
         if (engine == IntPtr.Zero) return;
-        IntPtr handle = engine;
+        // A failed close must not discard the only handle capable of retrying the release.
+        Check(FwpmEngineClose0(engine), "Close dynamic WFP session");
         engine = IntPtr.Zero;
         ActiveSublayerKey = Guid.Empty;
         ActiveSlot = -1;
-        Check(FwpmEngineClose0(handle), "Close dynamic WFP session");
     }
 }

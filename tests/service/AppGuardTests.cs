@@ -50,6 +50,9 @@ namespace MihomoAppGuard.Tests
                 Run("strict: a rejected tunnel is isolated before the observer GET", EarlyHopRejection);
                 Run("verify: bounded HTTP framing with no wait after Content-Length", ObserverFraming);
                 Run("mode: readiness and legacy compatibility", ModeReadiness);
+                Run("resident: opt-in, standby and recovery", ResidentLifecycle);
+                Run("resident: rule exclusion and fail-closed handoff", ResidentModeProtection);
+                Run("resident: IPC toggles require elevation", ResidentAuthorization);
                 Run("identity: proxy, hops, verification settings", ProxyAndVerificationValidation);
                 Run("plan: invariants and ownership keys", PlanInvariants);
                 Run("plan: arbitration simulation", PlanSimulation);
