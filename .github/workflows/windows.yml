@@ -1,0 +1,77 @@
+name: Windows release
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Create a draft release from a version tag
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.10'
+          cache: false
+      - uses: actions/checkout@v4
+        with:
+          repository: MetaCubeX/mihomo
+          ref: 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
+          path: upstream
+          persist-credentials: false
+      - name: Test and package
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'verified'
+          $core = Join-Path $env:RUNNER_TEMP 'core'
+          & ./core/Build-InterlockCore.ps1 -MihomoSource "$pwd/upstream" -GoExe (Get-Command go.exe).Source -OutputDirectory $core
+          & powershell.exe -NoProfile -File ./tests/Verify-Offline.ps1 -OutputDirectory $out -ManagedCoreDirectory $core
+          if ($LASTEXITCODE) { throw 'Verification failed' }
+          $exe = Get-Item "$out/setup-check.exe"
+          $exe = Rename-Item $exe.FullName 'Clash-Kill-Switch-v1.3.0-rc.5-win-x64-Setup.exe' -PassThru
+          New-Item -ItemType Directory dist
+          Copy-Item $exe.FullName dist
+          $hash = (Get-FileHash $exe.FullName).Hash
+          "$hash  $($exe.Name)" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: dist/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/
+          if-no-files-found: error
+  draft:
+    if: inputs.draft && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: dist
+      - name: Prepare release for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test -f "dist/Clash-Kill-Switch-$GITHUB_REF_NAME-win-x64-Setup.exe"
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --notes "Unsigned preview. Review the checksums and Code signing policy before publishing."
+

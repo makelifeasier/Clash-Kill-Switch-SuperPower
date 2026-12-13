@@ -5,3 +5,5 @@
 *.pcap*
 *.yaml
 *.yml
+/build/
+!/.github/workflows/*.yml

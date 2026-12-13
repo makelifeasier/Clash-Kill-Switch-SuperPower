@@ -81,13 +81,17 @@ $state = @{
     ControllerDriftReason = ''
     ControllerCheckTick   = 0
     SessionGeneration     = 0
+    ModeProtection        = $null
+    ClientMode            = $null
+    ModeUnavailable       = $false
+    ModeTransitionHold    = $null
     LastResult            = (T '尚无操作记录' 'No actions yet')
     UpstreamSummary       = (T '点击开启或校验时解析当前固定节点' 'Resolved when protection is enabled or validated')
     AuditSummary          = (Get-SublayerAuditSummary -Chinese:$script:IsZh).Summary
 }
 
 $appName = T 'Mihomo 断线保护' 'Mihomo Kill Switch'
-$appVersion = '1.1.0-rc7'
+$appVersion = '1.3.0-rc.5'
 $clientLabel = if ($MihomoConfig) {
     T '通用 Mihomo 配置' 'Custom Mihomo Config'
 } elseif (Test-Path -LiteralPath (Join-Path $env:APPDATA 'mihomo-party')) {
@@ -245,7 +249,8 @@ $homePage = [Windows.Forms.TabPage]::new((T '保护' 'Protection'))
 $optionsPage = [Windows.Forms.TabPage]::new((T '防护选项' 'Options'))
 $diagnosticsPage = [Windows.Forms.TabPage]::new((T '诊断' 'Diagnostics'))
 $appearancePage = [Windows.Forms.TabPage]::new((T '界面设置' 'Appearance'))
-foreach ($page in @($homePage, $optionsPage, $diagnosticsPage, $appearancePage)) {
+$appProtectionPage = [Windows.Forms.TabPage]::new((T '应用保护' 'App Protection'))
+foreach ($page in @($homePage, $optionsPage, $appProtectionPage, $diagnosticsPage, $appearancePage)) {
     $page.BackColor = $winBg
     $tabs.TabPages.Add($page)
 }
@@ -304,6 +309,18 @@ $hideBtn.SetBounds(388, 250, 170, 40)
 $hideBtn.Add_Click({ $form.Hide() })
 $homePage.Controls.Add($hideBtn)
 
+$managedModeInstalled = Test-Path -LiteralPath (Join-Path $PSScriptRoot 'managed-core.sha256') -PathType Leaf
+$modeBtn = [Windows.Forms.Button]::new()
+Set-SecondaryButtonStyle $modeBtn
+$modeBtn.SetBounds(14, 305, 170, 38)
+$modeBtn.Visible = $managedModeInstalled
+$homePage.Controls.Add($modeBtn)
+$restoreGlobalBtn = [Windows.Forms.Button]::new()
+$restoreGlobalBtn.Text = T '恢复全局保护' 'Restore Global Protection'
+Set-SecondaryButtonStyle $restoreGlobalBtn
+$restoreGlobalBtn.SetBounds(201, 305, 170, 38)
+$restoreGlobalBtn.Visible = $false
+$homePage.Controls.Add($restoreGlobalBtn)
 $optsGroup = [Windows.Forms.Panel]::new()
 $optsGroup.BackColor = $winBg
 $optsGroup.SetBounds(12, 10, 548, 352)
@@ -342,8 +359,9 @@ $packetHint.SetBounds(34, 84, 496, 38)
 $coreOptsCard.Controls.Add($packetHint)
 
 $chkBlockIpv6 = [Windows.Forms.CheckBox]::new()
-$chkBlockIpv6.Text = T '阻止物理网卡访问公网 IPv6' 'Block public IPv6 on physical adapters'
-$chkBlockIpv6.Checked = [bool]$savedSettings.BlockPhysicalIpv6
+$chkBlockIpv6.Text = T '阻止物理网卡公网 IPv6 和局域网 DNS 直连（固定）' 'Block physical public IPv6 and direct LAN DNS (required)'
+$chkBlockIpv6.Checked = $true
+$chkBlockIpv6.Enabled = $false
 $chkBlockIpv6.SetBounds(14, 126, 518, 22)
 $coreOptsCard.Controls.Add($chkBlockIpv6)
 
@@ -623,7 +641,7 @@ $detailsTip.SetToolTip($copyBtn, (T '复制状态摘要和最近一次操作结�
 $menu = [Windows.Forms.ContextMenuStrip]::new()
 $menu.ShowItemToolTips = $true
 $openItem = $menu.Items.Add((T '打开控制面板' 'Open Control Panel'))
-$toggleItem = $menu.Items.Add((T '开启保护' 'Enable Protection'))
+$toggleItem = $menu.Items.Add((T '开启全局保护' 'Enable Global'))
 $applyItem = $menu.Items.Add((T '应用 / 刷新节点' 'Apply / Refresh'))
 $probeItem = $menu.Items.Add((T '探活测试' 'Probe Connection'))
 [void]$menu.Items.Add([Windows.Forms.ToolStripSeparator]::new())
@@ -642,7 +660,7 @@ function Get-UiSelectedSettings {
     [ordered]@{
         PinUpstreamIps    = $chkPinUpstream.Checked
         PacketLayerLock   = ($chkPacketLayer.Checked -and $chkPinUpstream.Checked)
-        BlockPhysicalIpv6 = $chkBlockIpv6.Checked
+        BlockPhysicalIpv6 = $true
         AllowLan          = $chkAllowLan.Checked
         BlockLanDns53     = $true
         ExtraAllowedIps   = $extra
@@ -664,8 +682,8 @@ function Update-UiDependencies {
         $chkPacketLayer.Checked = $false
         $chkPacketLayer.Enabled = $false
         $extraBox.Enabled = $false
-        $packetHint.ForeColor = $errRed
-        $packetHint.Text = T '高风险警告：已停用包层拦截，无法阻止 Clash DIRECT 回退、既有直连(conntrack)或底层旁路。' 'High Risk: Packet-layer blocking disabled; cannot stop Clash DIRECT fallback or existing connections.'
+        $packetHint.ForeColor = $warnAmber
+        $packetHint.Text = T '上游未锁定时，IPv4 包层拦截停用，核心可走 DIRECT，既有直连可能继续。' 'IPv4 packet blocking off. Core DIRECT and existing direct connections may pass.'
         $detailsTip.SetToolTip($packetHint, $packetHint.Text)
     } else {
         $chkPacketLayer.Enabled = $true
@@ -676,11 +694,90 @@ function Update-UiDependencies {
     }
 }
 
+function Get-ClientModeText($view) {
+    if (!$view -or $view.Mode -eq 'unknown') { return (T '模式待确认' 'Mode unavailable') }
+    $mode = switch ($view.Mode) {
+        'rule' { T '规则模式' 'Rule' }
+        'global' { T '全局模式' 'Global' }
+        'direct' { T '直连模式' 'Direct' }
+    }
+    $tun = if ($view.Tun) { T 'TUN 已开启' 'TUN on' } else { T 'TUN 已关闭' 'TUN off' }
+    return "$mode · $tun"
+}
+
+function Get-RuleDisplay($policy, $client) {
+    $label = T '规则保护待确认' 'Rule protection unverified'
+    $hint = T '等待服务确认网络规则。' 'Waiting for the service to verify the network filters.'
+    $level = 'warning'
+    if ($policy.Held) { $label = T '规则保护 · 已断网' 'Rule protection blocked'; $level = 'blocked' }
+    if ($policy.LegacySpecializedPolicy -or $policy.Claude) {
+        $hint = T '仍有旧版域名拦截。请先退出受保护程序，关闭模式保护后再迁移。' 'Legacy domain filters remain. Quit protected apps and disable mode protection before migration.'
+    } elseif (!$client -or $client.Mode -eq 'unknown') {
+        $hint = T '未能读取运行核心。请检查代理客户端和本地控制器。' 'Cannot read the active core. Check the client and its local controller.'
+    } elseif ($client.Mode -ne 'rule') {
+        $hint = T '请在代理客户端选择规则模式，并开启 TUN。' 'Select Rule and enable TUN in your proxy client.'
+    } elseif (!$client.Tun) {
+        $hint = T '已检测到规则模式。请在代理客户端开启 TUN。' 'Rule detected. Enable TUN in the proxy client.'
+    } elseif (!$client.Interlock) {
+        $hint = T '已检测到规则模式和 TUN，但当前核心未提供联锁。请运行配套核心。' 'Rule and TUN detected. The running core lacks the interlock. Start the bundled core.'
+    } elseif (!$policy.Held -and $policy.RuleBoundary -eq $true -and $policy.ProtectionReady -eq $true) {
+        $label = T '规则保护已开启' 'Rule protection active'
+        $hint = T '规则模式、TUN 和防火墙规则均已确认。' 'Rule mode, TUN and firewall filters verified.'
+        $level = 'ready'
+    } else {
+        $hint = T '规则模式和 TUN 已开启。正在等待受信核心和服务确认防火墙规则。' 'Rule and TUN are on. Waiting for core and service confirmation.'
+    }
+    return @{ Label=$label; Hint=$hint; Level=$level }
+}
+
+function Sync-GlobalSession {
+    # A worker can install WFP successfully and then fail to confirm a controller action.
+    # Use its committed session and effective settings even in that case.
+    $started = $workerState.Started
+    $changed = ![object]::ReferenceEquals($state.Session, $workerState.Session)
+    $state.Session = $workerState.Session
+    if (!$changed) { return }
+    $state.SessionGeneration++
+    $state.TunChanged = $false
+    $state.ControllerDrift = $false
+    $state.ControllerDriftReason = ''
+    $state.ControllerCheckTick = 0
+    $state.ActiveSettings = $null
+    $state.TunIfIndex = [uint32]0
+    $state.UpstreamFingerprint = ''
+    $state.UpstreamSummary = T '尚未确认' 'Unconfirmed'
+    if (!$state.Session -or !$started -or ![object]::ReferenceEquals($started.Session, $state.Session)) { return }
+    $state.ActiveSettings = $started.Effective
+    $state.TunIfIndex = $started.TunIfIndex
+    $state.UpstreamFingerprint = [string]$started.UpstreamFingerprint
+    $state.UpstreamSummary = Format-TrayUpstream $started.UpstreamSummary
+}
+
+function Get-CompletedTrayAction($pipeline, $async) {
+    # PS 5.1 sets HadErrors even for exceptions caught by the compatibility fallback.
+    # EndInvoke still throws on termination. Only unhandled error records are failures here.
+    $items = $pipeline.EndInvoke($async)
+    if ($pipeline.Streams.Error.Count) { throw [string]$pipeline.Streams.Error[0] }
+    if (!$items.Count -or $items[-1] -isnot [Collections.IDictionary] -or !$items[-1].Contains('Started')) {
+        throw (T '操作未返回可验证的结果。' 'No verifiable result was returned.')
+    }
+    return $items[-1]
+}
+
 function Update-TrayState {
     Update-UiDependencies
+    $clientInfoLabel.Text = "$clientLabel · $(Get-ClientModeText $state.ClientMode)"
+    $detailsTip.SetToolTip($clientInfoLabel, "$($clientInfoLabel.Text) · $TunAlias")
     $uiSettings = Get-UiSelectedSettings
     $hasProtection = $null -ne $state.Session
     $busy = $null -ne $pendingAction.Pipeline
+    $ruleMode = $state.ModeProtection -and $state.ModeProtection.Mode -eq 'rule'
+    $globalPending = $state.ModeProtection -and $state.ModeProtection.Mode -eq 'global' -and (!$hasProtection -or $state.ModeProtection.Held -or !$state.ModeProtection.ProtectionReady)
+    $modeBtn.Text = T '选择规则保护' 'Select Rule Protection'
+    $modeBtn.Visible = $managedModeInstalled -and !$ruleMode
+    $modeBtn.Enabled = !$busy
+    $restoreGlobalBtn.Visible = $managedModeInstalled -and ($ruleMode -or $globalPending)
+    $restoreGlobalBtn.Enabled = !$busy
     $dirty = $hasProtection -and !(Test-SettingsEqual $state.ActiveSettings $uiSettings)
     $applyBtn.Text = if ($dirty) { T '应用更改' 'Apply Changes' } else { T '刷新节点' 'Refresh Node' }
     $applyItem.Text = $applyBtn.Text
@@ -745,6 +842,41 @@ function Update-TrayState {
         $trayIcon.Text = "$appName · $(T '正在处理' 'Working')"
         return
     }
+    if ($state.ModeUnavailable) {
+        $statusLabel.Text = T '模式保护状态待确认' 'Mode status unavailable'
+        $statusHint.Text = T '无法核验服务状态。已有规则可能仍在生效，请检查 MihomoAppGuard 服务。' 'Cannot verify filters. Existing rules may still be active. Check the MihomoAppGuard service.'
+        $statusLabel.ForeColor = $warnAmber
+        $statusAccentBar.BackColor = $warnAmber
+        $trayIcon.Text = "$appName · $($statusLabel.Text)"
+        $toggleBtn.Text = if ($hasProtection -or $ruleMode -or $globalPending) { T '关闭保护' 'Disable protection' } else { T '等待服务' 'Waiting for service' }
+        $toggleItem.Text = $toggleBtn.Text
+        $toggleBtn.Enabled = $toggleItem.Enabled = ($hasProtection -or $ruleMode -or $globalPending)
+        $modeBtn.Enabled = $restoreGlobalBtn.Enabled = $false
+        $detailsTip.SetToolTip($statusLabel, $statusLabel.Text)
+        $detailsTip.SetToolTip($statusHint, $statusHint.Text)
+        return
+    }
+    if ($ruleMode -or $globalPending) {
+        $held = $state.ModeProtection.Held
+        if ($ruleMode) {
+            $view = Get-RuleDisplay $state.ModeProtection $state.ClientMode
+            $statusLabel.Text = $view.Label
+            $statusHint.Text = $view.Hint
+            $statusLabel.ForeColor = if ($view.Level -eq 'ready') { $okGreen } elseif ($held) { $errRed } else { $warnAmber }
+        } else {
+            $statusLabel.Text = if ($held) { T '全局保护 · 已断网' 'Global protection blocked' } else { T '全局保护待确认' 'Global protection unverified' }
+            $statusHint.Text = T '请检查运行核心和 TUN，再点「恢复全局保护」。' 'Check the running core and TUN, then select Restore Global.'
+            $statusLabel.ForeColor = if ($held) { $errRed } else { $warnAmber }
+        }
+        $detailsTip.SetToolTip($statusLabel, $statusLabel.Text)
+        $detailsTip.SetToolTip($statusHint, $statusHint.Text)
+        $upstreamLabel.Text = ''
+        $statusAccentBar.BackColor = $statusLabel.ForeColor
+        $toggleBtn.Text = T '关闭保护' 'Disable Protection'
+        $toggleItem.Text = $toggleBtn.Text
+        $trayIcon.Text = "$appName · $($statusLabel.Text)"
+        return
+    }
     if ($null -ne $state.Session) {
         $active = $state.ActiveSettings
         $isStrongest = $active.PinUpstreamIps -and $active.PacketLayerLock -and $active.BlockPhysicalIpv6 -and !$active.AllowLan
@@ -754,57 +886,85 @@ function Update-TrayState {
             $statusLabel.ForeColor = $errRed
             $statusAccentBar.BackColor = $errRed
             $trayIcon.Text = "$appName · $(T 'TUN 需要刷新' 'TUN Needs Refresh')"
+        } elseif ($null -ne $state.ModeTransitionHold) {
+            $statusLabel.Text = T '模式冲突，网络已断开' 'Mode mismatch: network held'
+            $statusHint.Text = $state.ControllerDriftReason
+            $statusLabel.ForeColor = $errRed
+            $statusAccentBar.BackColor = $errRed
+            $trayIcon.Text = "$appName · $(T '网络已断开' 'Network held')"
         } elseif ($state.ControllerDrift) {
             $statusLabel.Text = T '节点或模式已变更' 'Controller Drift Detected'
             $statusHint.Text = $state.ControllerDriftReason
             $statusLabel.ForeColor = $errRed
             $statusAccentBar.BackColor = $errRed
             $trayIcon.Text = "$appName · $(T '节点或模式已变更' 'Drift Detected')"
+        } elseif (!$active -or $active.PinUpstreamIps -isnot [bool] -or $active.PacketLayerLock -isnot [bool]) {
+            $statusLabel.Text = T '全局保护设置待确认' 'Global settings unverified'
+            $statusHint.Text = T '已有防护会话，未能读取实际生效选项。请刷新节点重新核验。' 'A protection session exists. Refresh the node to verify its effective settings.'
+            $statusLabel.ForeColor = $warnAmber
+            $statusAccentBar.BackColor = $warnAmber
+            $trayIcon.Text = "$appName · $($statusLabel.Text)"
         } elseif (!$active.PinUpstreamIps) {
-            $statusLabel.Text = T '保护已开启（高风险模式）' 'Protected (High-Risk Mode)'
+            $statusLabel.Text = T '全局保护 · 上游未锁定' 'Global · upstream unpinned'
             $statusHint.Text = if ($dirty) {
-                T '高风险：未锁定上游 IP 且包层拦截已停用；另有未应用的选项改动。' 'High risk: upstream IP pinning & packet blocking disabled; unsaved changes pending.'
+                T 'IPv4 包层拦截已停用，核心可走 DIRECT。另有选项改动尚未应用。' 'IPv4 packet blocking off. Core DIRECT may pass. Changes pending.'
             } else {
-                T '高风险警告：未锁定上游 IP，包层拦截已停用，无法阻止 Clash DIRECT 回退、既有连接或底层旁路。' 'High risk: upstream IP pinning disabled; cannot prevent Clash DIRECT fallback or bypass.'
+                T 'IPv4 包层拦截已停用，核心可走 DIRECT，既有直连可能继续。' 'IPv4 packet blocking off. Core DIRECT and existing direct connections may pass.'
             }
             $statusLabel.ForeColor = $warnAmber
             $statusAccentBar.BackColor = $warnAmber
-            $trayIcon.Text = "$appName · $(T '高风险（未锁定上游）' 'High Risk')"
+            $trayIcon.Text = "$appName · $(T '上游未锁定' 'Upstream unpinned')"
+        } elseif (!$active.PacketLayerLock) {
+            $statusLabel.Text = T '全局保护 · 包层拦截已关闭' 'Global · packet blocking off'
+            $statusHint.Text = T '已锁定上游 IP。请开启包层拦截并应用，减少已有直连继续传输的风险。' 'Upstream pinned. Enable packet blocking and apply to restrict existing connections.'
+            $statusLabel.ForeColor = $warnAmber
+            $statusAccentBar.BackColor = $warnAmber
+            $trayIcon.Text = "$appName · $($statusLabel.Text)"
         } elseif ($dirty) {
-            $statusLabel.Text = T '保护已开启' 'Protected'
+            $statusLabel.Text = T '全局保护已开启' 'Global Protection Active'
             $statusHint.Text = T '当前仍使用原设置。点「应用更改」使新选项生效。' 'Using previous settings. Click Apply Changes to update.'
             $statusLabel.ForeColor = $warnAmber
             $statusAccentBar.BackColor = $warnAmber
-            $trayIcon.Text = "$appName · $(T '保护已开启' 'Protected')"
+            $trayIcon.Text = "$appName · $(T '全局保护已开启' 'Global Protection Active')"
         } elseif ($isStrongest) {
-            $statusLabel.Text = T '保护已开启' 'Protected'
+            $statusLabel.Text = T '全局保护已开启' 'Global Protection Active'
             $statusHint.Text = T '上游 IP 锁定、传输层与包层拦截、物理网卡 IPv6 限制均已开启。' 'Upstream IP pinning, transport/packet blocking, and physical IPv6 block are active.'
             $statusLabel.ForeColor = $okGreen
             $statusAccentBar.BackColor = $okGreen
-            $trayIcon.Text = "$appName · $(T '保护已开启' 'Protected')"
+            $trayIcon.Text = "$appName · $(T '全局保护已开启' 'Global Protection Active')"
         } else {
-            $statusLabel.Text = T '保护已开启' 'Protected'
+            $statusLabel.Text = T '全局保护已开启' 'Global Protection Active'
             $statusHint.Text = T '使用自定义防护选项。可以在「防护选项」查看所选配置。' 'Custom protection options active. Review settings in Options tab.'
             $statusLabel.ForeColor = $okGreen
             $statusAccentBar.BackColor = $okGreen
-            $trayIcon.Text = "$appName · $(T '保护已开启' 'Protected')"
+            $trayIcon.Text = "$appName · $(T '全局保护已开启' 'Global Protection Active')"
         }
         $toggleBtn.Text = T '关闭保护' 'Disable Protection'
         $probeBtn.Text = T '测试当前连接' 'Probe Connection'
         $detailsTip.SetToolTip($probeBtn, (T '通过当前 TUN 请求 Cloudflare，不切换保护规则。' 'Probe Cloudflare through the active TUN without changing rules.'))
     } else {
         if (!$uiSettings.PinUpstreamIps) {
-            $statusLabel.Text = T '保护未开启（高风险选项）' 'Unprotected (High-Risk Options)'
-            $statusHint.Text = T '高风险警告：未勾选上游 IP 锁定，开启后包层拦截将停用，无法阻止 Clash DIRECT 回退或既有直连。' 'High risk: upstream IP pinning unchecked; packet blocking will be disabled.'
+            $statusLabel.Text = T '保护未开启（未选择上游锁定）' 'Protection off (upstream unpinned)'
+            $statusHint.Text = T '开启后 IPv4 包层拦截将停用，核心可走 DIRECT，既有直连可能继续。' 'IPv4 packet blocking will be off. Core DIRECT and existing connections may pass.'
             $statusLabel.ForeColor = $warnAmber
             $statusAccentBar.BackColor = $warnAmber
         } else {
             $statusLabel.Text = T '保护未开启' 'Protection Off'
-            $statusHint.Text = T '确认 Mihomo 的 TUN 已开启，再点「开启保护」。' 'Ensure Mihomo TUN is enabled, then click Enable Protection.'
+            $statusHint.Text = T '先在代理客户端选择 Global，并开启 TUN，再点「开启全局保护」。' 'Set your proxy client to Global and enable TUN, then choose Enable Global.'
             $statusLabel.ForeColor = $textPrimary
             $statusAccentBar.BackColor = $idleSlate
         }
-        $toggleBtn.Text = T '开启保护' 'Enable Protection'
+        if ($state.ClientMode.Mode -eq 'rule' -and $uiSettings.PinUpstreamIps) {
+            $statusLabel.Text = T '已检测到规则模式 · 保护未开启' 'Rule detected · protection off'
+            $statusHint.Text = if (!$state.ClientMode.Tun) {
+                T '请先开启 TUN。规则保护还需要运行配套的受管核心。' 'Enable TUN first. Rule protection also requires the managed core.'
+            } elseif (!$state.ClientMode.Interlock -or !$managedModeInstalled) {
+                T '当前核心未提供联锁。规则保护需要运行配套核心。使用普通核心时，可以切换到全局模式后开启全局保护。' 'No interlock detected. Run the managed core for Rule protection, or switch to Global and enable Global protection.'
+            } else {
+                T '客户端正在按规则分流。选择「规则保护」以验证核心和防火墙规则。' 'The client is routing by rule. Select Rule protection to verify the core and firewall.'
+            }
+        }
+        $toggleBtn.Text = T '开启全局保护' 'Enable Global'
         $probeBtn.Text = T '测试开关' 'Test Switch'
         $detailsTip.SetToolTip($probeBtn, (T '通过 Cloudflare 检查开关前、临时开启时和恢复后的连接。' 'Test connectivity before, during, and after enabling protection.'))
         $trayIcon.Text = "$appName · $(T '保护未开启' 'Off')"
@@ -840,7 +1000,7 @@ $onOptionChanged = {
         Update-TrayState
         if ($pinChanged -and !$chkPinUpstream.Checked) {
             $progressLabel.ForeColor = [Drawing.Color]::Firebrick
-            Show-ActionStage (T '高风险警告：已关闭上游 IP 锁定，包层拦截将停用，无法阻止 DIRECT 回退或既有直连！' 'High risk: disabling upstream pinning turns off packet blocking. DIRECT fallback and existing direct connections may pass.')
+            Show-ActionStage (T '应用后将停用上游锁定和 IPv4 包层拦截，核心可走 DIRECT，既有直连可能继续。' 'Applying this turns off IPv4 packet blocking. Core DIRECT and existing connections may pass.')
         } elseif ($pinChanged -and $chkPinUpstream.Checked -and $null -eq $pendingAction.Pipeline) {
             $progressLabel.ForeColor = [Drawing.SystemColors]::ControlText
             Show-ActionStage (T '已恢复上游 IP 锁定选项。' 'Upstream IP pinning reselected.')
@@ -851,7 +1011,6 @@ $onOptionChanged = {
 }
 $chkPinUpstream.Add_CheckedChanged($onOptionChanged)
 $chkPacketLayer.Add_CheckedChanged($onOptionChanged)
-$chkBlockIpv6.Add_CheckedChanged($onOptionChanged)
 $chkAllowLan.Add_CheckedChanged($onOptionChanged)
 
 $autoTaskPending = @{ Pipeline = $null; Async = $null; WantStart = $false; WantEnable = $false; Dirty = $false }
@@ -868,7 +1027,7 @@ $autoTaskTimer.Add_Tick({
     $autoTaskPending.Async = $null
     try {
         [void]$p.EndInvoke($asyncHandle)
-        if ($p.HadErrors) { throw [string]$p.Streams.Error[0] }
+        if ($p.Streams.Error.Count) { throw [string]$p.Streams.Error[0] }
         $tNow = Get-ScheduledTask -TaskName $autoStartTaskName -ErrorAction SilentlyContinue
         $script:SuppressUiEvents = $true
         try {
@@ -901,16 +1060,36 @@ $updateAutoStartTask = {
         $autoTaskPending.Dirty = $true
         return
     }
-    if ($wantStart -and -not (Test-ProtectedExecutableDirectory $PSScriptRoot)) {
+    $trayEntry = Join-Path $PSScriptRoot 'TrayEntry.ps1'
+    $scriptTarget = if (Test-Path -LiteralPath $trayEntry -PathType Leaf) { $trayEntry } else { Join-Path $PSScriptRoot 'Clash-Kill-Switch.ps1' }
+    $trustedStartup = $true
+    if ($wantStart) {
+        try {
+            $trustedStartup = (Test-ProtectedExecutablePath $PSScriptRoot -RequireTrustedAncestors) -and (Test-ProtectedExecutablePath $scriptTarget -RequireTrustedAncestors)
+            $requiredFiles = @('Clash-Kill-Switch.ps1', 'Tray.ps1', 'KillSwitch.cs')
+            $optionalFiles = @('AppProtection.ps1', 'DesktopIntegration.ps1', 'MihomoAppGuard.exe', 'managed-core.sha256', 'settings.json', 'client.local.json')
+            if ($scriptTarget -eq $trayEntry) { $requiredFiles += 'MihomoGuard.ico' }
+            else { $optionalFiles += 'MihomoGuard.ico' }
+            foreach ($name in $requiredFiles + $optionalFiles) {
+                $dependency = Join-Path $PSScriptRoot $name
+                if ($name -in $optionalFiles -and !(Test-Path -LiteralPath $dependency)) { continue }
+                if (!(Test-Path -LiteralPath $dependency -PathType Leaf) -or !(Test-ProtectedExecutablePath $dependency -RequireTrustedAncestors)) {
+                    $trustedStartup = $false
+                    break
+                }
+            }
+        } catch {
+            $trustedStartup = $false
+        }
+    }
+    if (!$trustedStartup) {
         $script:SuppressUiEvents = $true
         try { $chkAutoStart.Checked = $false; $chkAutoEnableOnStart.Enabled = $false } finally { $script:SuppressUiEvents = $false }
-        [void][Windows.Forms.MessageBox]::Show((T '安全限制：当前目录允许普通用户写入，禁止注册高权限开机自启任务。请先通过安装器安装到 Program Files 等受保护目录。' 'Security block: current folder is writable by non-admin users. Install to Program Files before enabling elevated auto-start.'), $appName, 'OK', 'Warning')
+        [void][Windows.Forms.MessageBox]::Show((T '无法确认程序文件及目录受管理员保护，已取消开机自启。请通过安装器安装到 Program Files 后重试。' 'Auto-start was canceled because the app files or folder could not be verified. Install to Program Files and try again.'), $appName, 'OK', 'Warning')
         return
     }
 
     $sysPs = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $trayEntry = Join-Path $PSScriptRoot 'TrayEntry.ps1'
-    $scriptTarget = if (Test-Path -LiteralPath $trayEntry -PathType Leaf) { $trayEntry } else { Join-Path $PSScriptRoot 'Clash-Kill-Switch.ps1' }
     $argStr = if ($scriptTarget -eq $trayEntry) {
         if ($wantEnable) { "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptTarget`" -AutoEnable" }
         else { "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptTarget`"" }
@@ -955,7 +1134,7 @@ $extraBox.Add_Leave({
 $showWindow = { $form.Show(); $form.WindowState = 'Normal'; $form.Activate() }
 
 # The worker stays alive while protection holds its thread-owned mutex.
-$workerState = @{ Session = $null; Lock = $null }
+$workerState = @{ Session = $null; Lock = $null; Started = $null }
 $workerLifetime = @{ Runspace = $null }
 $watcherLifetime = @{ Runspace = $null }
 $watcherPending = @{ Pipeline = $null; Async = $null; Generation = 0 }
@@ -1046,25 +1225,138 @@ function Close-IdleDriftWatcher {
 
 $runWorkerAction = {
     param($kind, $settings)
-    $result = @{ Started = $null; Audit = $null; Message = $null; Warning = $false }
+    $result = @{ Started = $null; Audit = $null; Message = $null; Warning = $false; ModeProtection = $null }
     switch ($kind) {
         'Enable' {
+            $managedManifest = Join-Path (Split-Path -Parent $script:SettingsPath) 'managed-core.sha256'
+            $controller = $null
+            if (Test-Path -LiteralPath $managedManifest -PathType Leaf) {
+                $existingMode = Invoke-ModeProtectionBroker status
+                if ($existingMode.Mode -eq 'rule') {
+                    $result.ModeProtection = $existingMode
+                    $result.Message = T '正在使用规则保护。' 'Rule protection is selected.'
+                    return $result
+                }
+                if ($settings.PinUpstreamIps -and $settings.PacketLayerLock) {
+                    try { $controller = Get-ModeProtectionController } catch {
+                        if ($existingMode.Mode -eq 'global') { throw }
+                        $result.Warning = $true
+                        $result.Message = T '已启用全局保护。当前核心不支持同步联锁，托盘将定期复核模式。' 'Global protection enabled. The tray will monitor mode changes without a verified interlock.'
+                    }
+                }
+            }
             Save-KillSwitchSettings $settings
             $held = Enter-NamedMutex 'Global\ClashManualKillSwitch' 'The kill switch is already running.'
             try { $result.Started = Start-Protection $false $settings -1 }
             catch { Exit-NamedMutex $held; throw }
+            $TrayWorkerState.Started = $result.Started
             $TrayWorkerState.Session = $result.Started.Session
             $TrayWorkerState.Lock = $held
+            if ($controller) {
+                $null = Invoke-ModeProtectionBroker stage -Mode global
+                $null = Invoke-MihomoPipeRequest $controller.Pipe '/configs' -Method PATCH -Body '{"mode":"global"}' -ExpectedCoreHash $controller.Hash
+                $result.ModeProtection = Invoke-ModeProtectionBroker status
+            }
         }
         'Disable' {
             try {
                 if ($null -ne $TrayWorkerState.Session) { $TrayWorkerState.Session.Dispose() }
             } finally {
                 $TrayWorkerState.Session = $null
+                $TrayWorkerState.Started = $null
                 $held = $TrayWorkerState.Lock
                 $TrayWorkerState.Lock = $null
                 Exit-NamedMutex $held
             }
+        }
+        'SelectRuleProtection' {
+            $controller = $null
+            try { $controller = Get-ModeProtectionController }
+            catch {
+                $null = Get-InstalledModeProtectionCore
+                if (!(Test-ModeCoreOffline)) {
+                    $client = Get-ClientModeSnapshot
+                    if ($client.Mode -eq 'rule' -and !$client.Interlock) {
+                        throw (T '已检测到 Rule，但当前核心没有可用的联锁接口。请先启用配套核心。现有保护未更改。' 'Rule was detected, but the running core has no usable interlock. Start the managed core. Existing protection was kept.')
+                    }
+                    throw (T '无法确认运行中的受管核心。请检查配套核心和控制管道。现有保护未更改。' 'Cannot verify the active managed core. Check its control pipe. Existing protection was kept.')
+                }
+            }
+            $null = Invoke-ModeProtectionBroker stage -Mode rule
+            # The system service must own a verified packet hold before the old session is closed.
+            try {
+                if ($null -ne $TrayWorkerState.Session) { $TrayWorkerState.Session.Dispose() }
+            } finally {
+                $TrayWorkerState.Session = $null
+                $TrayWorkerState.Started = $null
+                $mutex = $TrayWorkerState.Lock
+                $TrayWorkerState.Lock = $null
+                Exit-NamedMutex $mutex
+            }
+            if ($controller) {
+                $running = (Invoke-MihomoPipeRequest $controller.Pipe '/configs' -ExpectedCoreHash $controller.Hash) | ConvertFrom-Json
+                if ($running.mode -eq 'rule' -and $running.tun.enable) {
+                    $null = Invoke-MihomoPipeRequest $controller.Pipe '/clashkill-interlock' -Method POST -ExpectedCoreHash $controller.Hash
+                }
+            }
+            $result.ModeProtection = Invoke-ModeProtectionBroker status
+            $result.Message = if (!$controller) {
+                T '已选择规则保护，网络保持断开。请启动受信核心并在 Clash Verge 使用规则模式。' 'Rule protection selected. The network stays blocked until the approved core starts in Rule mode.'
+            } elseif ($result.ModeProtection.Held) {
+                T '已选择规则保护。请在 Clash Verge 切到规则模式以恢复连接。' 'Rule protection selected. Switch Clash Verge to Rule to restore the connection.'
+            } else {
+                T '规则保护已启用。' 'Rule protection is active.'
+            }
+        }
+        'SelectGlobalProtection' {
+            if (!$settings.PinUpstreamIps -or !$settings.PacketLayerLock) {
+                throw (T '请先启用上游固定和包层锁定，再从规则保护切回全局保护。' 'Enable upstream pinning and packet layer protection before returning to Global protection.')
+            }
+            $controller = Get-ModeProtectionController
+            $null = Invoke-ModeProtectionBroker stage -Mode global
+            $null = Invoke-MihomoPipeRequest $controller.Pipe '/configs' -Method PATCH -Body '{"mode":"global"}' -ExpectedCoreHash $controller.Hash
+            if ($null -eq $TrayWorkerState.Session) {
+                Save-KillSwitchSettings $settings
+                $mutex = Enter-NamedMutex 'Global\ClashManualKillSwitch' 'The kill switch is already running.'
+                try { $result.Started = Start-Protection $false $settings -1 }
+                catch { Exit-NamedMutex $mutex; throw }
+                $TrayWorkerState.Started = $result.Started
+                $TrayWorkerState.Session = $result.Started.Session
+                $TrayWorkerState.Lock = $mutex
+            }
+            # A second core confirmation releases the hold only after the service reads back the Global packet filters.
+            $null = Invoke-MihomoPipeRequest $controller.Pipe '/configs' -Method PATCH -Body '{"mode":"global"}' -ExpectedCoreHash $controller.Hash
+            $result.ModeProtection = Invoke-ModeProtectionBroker status
+            $result.Warning = [bool]$result.ModeProtection.Held
+            $result.Message = if ($result.Warning) {
+                T '全局网络闸仍闭合。请核对全局防护并重试。' 'The network remains blocked. Check Global protection and try again.'
+            } else {
+                T '全局保护已恢复。' 'Global protection is active.'
+            }
+        }
+        'DisableManagedProtection' {
+            $currentMode = Invoke-ModeProtectionBroker status
+            $result.ModeProtection = Invoke-ModeProtectionBroker off
+            if ($currentMode.Claude) {
+                try {
+                    $controller = Get-ModeProtectionController
+                    $null = Invoke-MihomoPipeRequest $controller.Pipe '/clashkill-interlock' -Method POST -ExpectedCoreHash $controller.Hash
+                } catch {
+                    $result.Warning = $true
+                    $result.Message = T '已关闭模式保护。若 Claude 拦截仍存在，请在 Clash Verge 重载当前配置。' 'Mode protection is off. Reload the current Clash Verge profile if the Claude rules are still present.'
+                }
+            }
+            if ($null -ne $TrayWorkerState.Session) {
+                try { $TrayWorkerState.Session.Dispose() }
+                finally {
+                    $TrayWorkerState.Session = $null
+                    $TrayWorkerState.Started = $null
+                    $mutex = $TrayWorkerState.Lock
+                    $TrayWorkerState.Lock = $null
+                    Exit-NamedMutex $mutex
+                }
+            }
+            if (!$result.Message) { $result.Message = T '已关闭模式保护。' 'Mode protection is off.' }
         }
         'Refresh' {
             Save-KillSwitchSettings $settings
@@ -1072,6 +1364,7 @@ $runWorkerAction = {
             $nextSlot = if ($old.ActiveSlot -eq 0) { 1 } else { 0 }
             # Commit the new filters before closing the old WFP session.
             $result.Started = Start-Protection $false $settings $nextSlot
+            $TrayWorkerState.Started = $result.Started
             $TrayWorkerState.Session = $result.Started.Session
             $old.Dispose()
         }
@@ -1139,6 +1432,7 @@ function Queue-UiAction([string]$kind, [string]$caption) {
     $pendingAction.Async = $async
     $pendingAction.Kind = $kind
     $pendingAction.Settings = $settings
+    $modeRead.Generation++
     Update-TrayState
     $progressLabel.ForeColor = $textPrimary
     $progressLabel.Visible = $true
@@ -1164,34 +1458,16 @@ $actionTimer.Add_Tick({
     $result = $null
     $failure = $null
     try {
-        $items = $pipeline.EndInvoke($pendingAction.Async)
-        if ($pipeline.HadErrors) { throw [string]$pipeline.Streams.Error[0] }
-        $result = $items[-1]
-        if ($result.Started) {
-            $state.ActiveSettings = $pendingAction.Settings
-            $state.TunIfIndex = $result.Started.TunIfIndex
-            $state.TunChanged = $false
-            $state.UpstreamSummary = Format-TrayUpstream $result.Started.UpstreamSummary
-            $state.UpstreamFingerprint = [string]$result.Started.UpstreamFingerprint
-            $state.ControllerDrift = $false
-            $state.ControllerDriftReason = ''
-            $state.ControllerCheckTick = 0
-            $state.SessionGeneration++
-        }
+        $result = Get-CompletedTrayAction $pipeline $pendingAction.Async
+        if ($result.Started) { Resume-ModeTransitionNetwork }
+        if ($result.ModeProtection) { $state.ModeProtection = $result.ModeProtection }
         if ($result.Audit) { $state.AuditSummary = $result.Audit }
     } catch {
         $failure = $_.Exception.Message
     } finally {
-        $state.Session = $workerState.Session
+        Sync-GlobalSession
         if ($null -eq $state.Session) {
-            $state.ActiveSettings = $null
-            $state.TunIfIndex = [uint32]0
-            $state.TunChanged = $false
-            $state.UpstreamFingerprint = ''
-            $state.ControllerDrift = $false
-            $state.ControllerDriftReason = ''
-            $state.ControllerCheckTick = 0
-            $state.SessionGeneration++
+            try { Resume-ModeTransitionNetwork } catch { $failure = $_.Exception.Message }
         }
         $pipeline.Dispose()
         $pendingAction.Pipeline = $null
@@ -1207,7 +1483,10 @@ $actionTimer.Add_Tick({
         } else {
             $progressPctLabel.Text = '100%'
             $message = switch ($kind) {
-                'Enable' { T '已开启保护。' 'Protection enabled.' }
+                'Enable' {
+                    if ($result.Message) { $result.Message }
+                    else { T '已开启保护。' 'Protection enabled.' }
+                }
                 'Disable' { T '已关闭保护。' 'Protection disabled.' }
                 'Refresh' { T '已应用设置并刷新节点。' 'Settings applied and node refreshed.' }
                 'Audit' { T '已更新子层巡检。' 'WFP sublayer audit updated.' }
@@ -1226,6 +1505,10 @@ $actionTimer.Add_Tick({
 })
 
 $toggleAction = {
+    if ($state.ModeProtection -and $state.ModeProtection.Mode -in 'global','rule') {
+        Queue-UiAction 'DisableManagedProtection' (T '正在关闭模式保护…' 'Turning off mode protection...')
+        return
+    }
     if ($null -eq $state.Session) { Queue-UiAction 'Enable' (T '正在检查 TUN、解析节点并安装规则…' 'Checking TUN, resolving node & installing WFP filters...') }
     else { Queue-UiAction 'Disable' (T '正在撤销防护规则…' 'Removing WFP protection filters...') }
 }
@@ -1247,6 +1530,8 @@ $optionsApplyBtn.Add_Click({
         Update-TrayState
     }
 })
+$modeBtn.Add_Click({ Queue-UiAction 'SelectRuleProtection' (T '正在交接到规则保护…' 'Switching to Rule protection...') })
+$restoreGlobalBtn.Add_Click({ Queue-UiAction 'SelectGlobalProtection' (T '正在恢复全局保护…' 'Restoring Global protection...') })
 $validateBtn.Add_Click({ Queue-UiAction 'Validate' (T '正在校验规则…' 'Validating WFP filters...') })
 $probeBtn.Add_Click({ Queue-UiAction 'Probe' (T '正在检查 HTTPS 连通性…' 'Probing HTTPS connectivity...') })
 $probeItem.Add_Click({ & $showWindow; $tabs.SelectedTab = $diagnosticsPage; Queue-UiAction 'Probe' (T '正在检查 HTTPS 连通性…' 'Probing HTTPS connectivity...') })
@@ -1266,7 +1551,7 @@ $form.Add_KeyDown({
 })
 $copyBtn.Add_Click({
     try {
-        $report = @("$appName v$appVersion", $clientLabel, $statusLabel.Text, $statusHint.Text, $upstreamLabel.Text, $auditLabel.Text, $state.LastResult)
+        $report = @("$appName v$appVersion", $clientInfoLabel.Text, $statusLabel.Text, $statusHint.Text, $upstreamLabel.Text, $auditLabel.Text, $state.LastResult)
         [Windows.Forms.Clipboard]::SetText(($report -join [Environment]::NewLine))
         $progressLabel.ForeColor = [Drawing.SystemColors]::ControlText
         Show-ActionStage (T '诊断摘要已复制。' 'Diagnostics copied.')
@@ -1321,6 +1606,11 @@ $restartItem.Add_Click({
         [void][Windows.Forms.MessageBox]::Show((T '请先关闭保护后再重启托盘，避免无保护空窗。' 'Please disable protection before restarting the tray.'), $appName, 'OK', 'Warning')
         return
     }
+    $appExitWarning = if (Get-Command Get-AppProtectionExitWarning -ErrorAction SilentlyContinue) { Get-AppProtectionExitWarning } else { $null }
+    if ($appExitWarning) {
+        [void][Windows.Forms.MessageBox]::Show($appExitWarning + (T ' 请先切换为服务托管再重启托盘。' ' Switch to service hosting before restarting the tray.'), $appName, 'OK', 'Warning')
+        return
+    }
     $sysPsR = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $trayEntry = Join-Path $PSScriptRoot 'TrayEntry.ps1'
     $scriptTarget = if (Test-Path -LiteralPath $trayEntry -PathType Leaf) { $trayEntry } else { Join-Path $PSScriptRoot 'Clash-Kill-Switch.ps1' }
@@ -1338,6 +1628,9 @@ $exitItem.Add_Click({
     if ($state.Session -and [Windows.Forms.MessageBox]::Show(
             (T '退出后将撤销本工具的断线保护。确定退出吗？' 'Exiting will remove kill switch protection. Are you sure?'), $appName, 'YesNo', 'Warning',
             'Button2') -ne 'Yes') { return }
+    $appExitWarning = if (Get-Command Get-AppProtectionExitWarning -ErrorAction SilentlyContinue) { Get-AppProtectionExitWarning } else { $null }
+    if ($appExitWarning -and [Windows.Forms.MessageBox]::Show(
+            $appExitWarning + (T ' 确定退出吗？' ' Exit anyway?'), $appName, 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
     $state.Exiting = $true
     $form.Close()
 })
@@ -1348,6 +1641,12 @@ $form.Add_FormClosing({
         $form.Hide()
     }
 })
+
+function Resume-ModeTransitionNetwork {
+    if ($null -eq $state.ModeTransitionHold) { return }
+    $state.ModeTransitionHold.Dispose()
+    $state.ModeTransitionHold = $null
+}
 
 $watcherPollTimer = [Windows.Forms.Timer]::new()
 $watcherPollTimer.Interval = 200
@@ -1360,17 +1659,22 @@ $completeDriftCheck = {
     $watcherPending.Pipeline = $null
     $watcherPending.Async = $null
     $driftNow = $false
+    $modeConflict = $false
+    $verified = $false
     $reasonNow = ''
     try {
         $items = $p.EndInvoke($async)
-        if ($p.HadErrors) {
+        if ($p.Streams.Error.Count) {
             $driftNow = $true
             $reasonNow = T "无法读取本地 Clash 控制器状态：$($p.Streams.Error[0])" "Could not read the local Clash controller: $($p.Streams.Error[0])"
         } elseif ($items -and $items.Count -gt 0) {
             $res = $items[-1]
+            if ($res.Drifted -isnot [bool]) { throw 'Invalid controller state.' }
             $driftNow = [bool]$res.Drifted
+            $modeConflict = [bool]$res.ModeConflict
+            $verified = !$driftNow
             $reasonNow = [string]$res.Reason
-        }
+        } else { throw 'No controller result.' }
     } catch {
         $driftNow = $true
         $reasonNow = T "无法读取本地 Clash 控制器状态：$($_.Exception.Message)" "Could not read the local Clash controller: $($_.Exception.Message)"
@@ -1380,6 +1684,19 @@ $completeDriftCheck = {
     if ($null -eq $state.Session -or $null -ne $pendingAction.Pipeline -or $gen -ne $state.SessionGeneration) {
         Close-IdleDriftWatcher
         return
+    }
+    try {
+        if ($modeConflict -and $null -eq $state.ModeTransitionHold) {
+            $state.ModeTransitionHold = [ClashKillSwitch]::HoldForModeTransition($false)
+        } elseif ($verified) {
+            Resume-ModeTransitionNetwork
+        }
+    } catch {
+        $driftNow = $true
+        $reasonNow = T "无法更新模式联锁：$($_.Exception.Message)" "Could not update mode interlock: $($_.Exception.Message)"
+    }
+    if ($null -ne $state.ModeTransitionHold -and $driftNow) {
+        $reasonNow = T '全局保护与 Clash Verge 的模式不匹配，网络已断开。请将 Clash Verge 切回 Global。' 'Global Protection and Clash Verge disagree. Network is held. Return Clash Verge to Global.'
     }
     $changed = ($driftNow -ne $state.ControllerDrift) -or ($driftNow -and ($reasonNow -ne $state.ControllerDriftReason))
     if ($changed) {
@@ -1417,7 +1734,7 @@ $tunTimer.Add_Tick({
     }
 
     $state.ControllerCheckTick++
-    if ($state.ControllerCheckTick % 3 -eq 0 -and $null -eq $watcherPending.Pipeline) {
+    if ($state.ActiveSettings -and $state.ControllerCheckTick % 3 -eq 0 -and $null -eq $watcherPending.Pipeline) {
         $active = $state.ActiveSettings
         $requiredTun = if ($MihomoConfig) { $TunAlias } else { '' }
         $p = [PowerShell]::Create()
@@ -1459,6 +1776,66 @@ $form.Add_Shown({
     }
 })
 
+. (Join-Path $PSScriptRoot 'DesktopIntegration.ps1')
+Initialize-DesktopIntegration
+$appProtectionScript = Join-Path $PSScriptRoot 'AppProtection.ps1'
+if (Test-Path -LiteralPath $appProtectionScript -PathType Leaf) {
+    . $appProtectionScript
+    Initialize-AppProtection
+} else {
+    # Legacy portable layout without the application protection components: Global Protection only.
+    $tabs.TabPages.Remove($appProtectionPage)
+}
+
+$modeRead = @{ Runspace = $null; Pipeline = $null; Async = $null; Generation = 0; RequestGeneration = -1 }
+$modeTimer = [Windows.Forms.Timer]::new()
+$modeTimer.Interval = 1200
+$modeTimer.Add_Tick({
+    if (!$modeRead.Pipeline) {
+        if ($pendingAction.Pipeline) { return }
+        if (!$modeRead.Runspace) { $modeRead.Runspace = New-CoreHelperRunspace $false }
+        $pipeline = [PowerShell]::Create()
+        try {
+            $pipeline.Runspace = $modeRead.Runspace
+            [void]$pipeline.AddScript('param($managed) Get-ModeReadback $managed').AddArgument($managedModeInstalled)
+            $modeRead.RequestGeneration = $modeRead.Generation
+            $modeRead.Async = $pipeline.BeginInvoke()
+            $modeRead.Pipeline = $pipeline
+        } catch { $pipeline.Dispose() }
+        return
+    }
+    if (!$modeRead.Async.IsCompleted) { return }
+    try {
+        $items = $modeRead.Pipeline.EndInvoke($modeRead.Async)
+        if ($pendingAction.Pipeline -or $modeRead.RequestGeneration -ne $modeRead.Generation) { return }
+        if ($modeRead.Pipeline.Streams.Error.Count -or !$items.Count -or !$items[-1].Client) { throw 'Mode check unavailable.' }
+        $previous = $state.ModeProtection
+        $snapshot = $items[-1]
+        $state.ClientMode = $snapshot.Client
+        $state.ModeUnavailable = $snapshot.Unavailable
+        if (!$snapshot.Unavailable) { $state.ModeProtection = $snapshot.Policy }
+        $current = $state.ModeProtection
+        if ($current.Held -and (!$previous -or !$previous.Held)) {
+            $message = if ($current.Mode -eq 'global') {
+                T '全局保护已断开网络。请检查代理客户端的全局模式和 TUN。' 'Network blocked. Check Global mode and TUN in your client.'
+            } else { (Get-RuleDisplay $current $state.ClientMode).Hint }
+            $trayIcon.ShowBalloonTip(4500, $appName, $message, 'Warning')
+        }
+        Update-TrayState
+    } catch {
+        if (!$pendingAction.Pipeline -and $modeRead.RequestGeneration -eq $modeRead.Generation) {
+            $state.ClientMode = $null
+            $state.ModeUnavailable = $managedModeInstalled
+            Update-TrayState
+        }
+    }
+    finally {
+        $modeRead.Pipeline.Dispose()
+        $modeRead.Pipeline = $null
+        $modeRead.Async = $null
+    }
+})
+
 try {
     Update-TrayState
     $trayIcon.Visible = $true
@@ -1471,8 +1848,15 @@ try {
     }
     $fontSelector.DropDownWidth = $previewLabel.Width
     $form.ResumeLayout($true)
+    $modeTimer.Start()
     [Windows.Forms.Application]::Run($form)
 } finally {
+    if (Get-Command Stop-DesktopIntegration -ErrorAction SilentlyContinue) { Stop-DesktopIntegration }
+    if (Get-Command Stop-AppProtectionUi -ErrorAction SilentlyContinue) { Stop-AppProtectionUi }
+    $modeTimer.Stop()
+    $modeTimer.Dispose()
+    if ($modeRead.Pipeline) { $modeRead.Pipeline.Dispose() }
+    if ($modeRead.Runspace) { $modeRead.Runspace.Dispose() }
     $autoTaskTimer.Stop()
     $autoTaskTimer.Dispose()
     $ringDismissTimer.Stop()
@@ -1507,11 +1891,18 @@ try {
             $cleanup = [PowerShell]::Create()
             $cleanup.Runspace = $workerLifetime.Runspace
             try {
+                if ($state.ModeProtection -and $state.ModeProtection.Mode -eq 'global' -and $workerState.Session) {
+                    # Keep the service-owned packet gate before releasing the tray-owned Global filters.
+                    [void]$cleanup.AddScript('Invoke-ModeProtectionBroker hold').Invoke()
+                    if ($cleanup.Streams.Error.Count) { throw [string]$cleanup.Streams.Error[0] }
+                    $cleanup.Commands.Clear()
+                }
                 [void]$cleanup.AddScript($runWorkerAction.ToString()).AddArgument('Disable').AddArgument($null).Invoke()
-                if ($cleanup.HadErrors) { throw [string]$cleanup.Streams.Error[0] }
+                if ($cleanup.Streams.Error.Count) { throw [string]$cleanup.Streams.Error[0] }
             } finally { $cleanup.Dispose() }
         }
     } finally {
+        try { Resume-ModeTransitionNetwork } catch { }
         if ($watcherLifetime.Runspace) { $watcherLifetime.Runspace.Dispose() }
         if ($workerLifetime.Runspace) { $workerLifetime.Runspace.Dispose() }
     }

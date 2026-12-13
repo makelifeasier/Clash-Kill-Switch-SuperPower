@@ -1,87 +1,68 @@
-# Mihomo Kill Switch for Windows
+# Clash Kill Switch · Mihomo Kill Switch for Windows
 
-[English quick start](#english-quick-start)
+[下载 v1.3.0-rc.5](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.3.0-rc.5) · [Code signing policy](SIGNING.md) · [GPLv3](LICENSE)
 
-[下载 v1.2.0、校验文件与对应源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.2.0) · [使用前须知](https://makelifeasier.github.io/mihomo-kill-switch-windows/)
+预览版 **v1.3.0-rc.5**，适用于 Windows 11 x64 和 Windows PowerShell 5.1。正式发布历史见 [GitHub Releases](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)。本开发版未签名。
 
-Windows x64 托盘工具，提供全局保护、规则保护和可选的应用保护。安装器未签名，请先核对发布页的 SHA-256。升级前请阅读随附迁移说明。应用保护可在退出托盘后继续生效。
+Clash Kill Switch 负责网络保护。它可以限制全局直连、保持 Rule 模式边界、限制所选应用的联网路径，并在严格模式下持续核验出口。Claude Desktop Protection 是独立可选程序，负责自己的代理、专用浏览器和应用启动。
 
-> 当前分支保留旧版代码。构建 v1.2.0 请使用发布附件中的应用及内核源码。以下内容仅适用于旧版。
+## 开始使用
 
-## 旧版文档 · v1.1.0-rc7
+1. 对照随包 SHA-256 校验安装器。按[安装与恢复指南](installer/使用与应急恢复.md)安装到专用的 Program Files 子目录。首次启动默认关闭保护。
+2. 在 Clash Verge Rev 中启用 TUN。打开托盘，选择 Global 或 Rule，并确认客户端与托盘模式匹配。Rule 需要实际运行配套的受管核心。安装托盘不会自动替换正在运行的 Clash 核心。
+3. 如需限制所选程序，先完全退出这些程序及后台进程，再在「应用保护」中选择程序并配置独立代理、监听端口和允许的首跳。若使用系统 DNS 保护，它会影响整机 Windows DNS 客户端。
+4. 等待规则、身份和专用监听通过校验。严格模式需等到“已就绪”。受保护的 MSIX 启动入口在启动前复核策略、包身份、首跳和预期出口。其他程序需要自行在就绪后启动。
 
-[项目主页](https://makelifeasier.github.io/mihomo-kill-switch-windows/)
+**重要边界**　从发起保护到阻断规则提交之间，已有连接仍可能传输数据。首次加入或原规则不完整时，服务在安装前后检查新增目标。发现仍运行的目标会拒绝应用，须退出再试。拒绝后该目标仍未受保护。进程快照不能拦住瞬时启动或识别所有无权读取的进程。请保持应用关闭，待就绪后安全启动。操作者主动关闭保护或运行紧急恢复会恢复程序原有的联网能力。
 
-这是一个使用 Windows Filtering Platform（WFP）动态规则防止代理上游断开或 TUN 消失后，本机流量经物理网卡直连泄露的 Windows 托盘工具。
+## 如何读懂托盘
 
-> **重要提示**：本工具仅面向已经在 Windows 上使用 Mihomo / Clash TUN 的用户。保护规则绑定在持有动态 WFP 会话的进程上，用户主动退出托盘进程后，Windows 会自动释放动态规则。
+顶部显示从运行核心读取的 Global、Rule 或 Direct 和 TUN 状态。主卡片显示本程序的保护状态。客户端已使用 Rule 并不意味着防火墙已接管。普通核心可使用固定节点的全局保护，托盘会定期检查模式变化。规则保护还要求实际运行的受管核心提供联锁接口，服务确认 WFP 规则，且网络闸已经解除。在普通核心运行时选择规则保护会保留现状并说明原因。只有确认核心离线后才允许预先设置阻断，此时联网要等受管核心启动、切至 Rule 并通过检查。
 
----
+全局保护显示的选项取自已建立的会话。「上游未锁定」表示未限制代理核心的目标 IP，IPv4 包层拦截随之关闭，核心可走 DIRECT，既有直连也可能继续。上游锁定默认开启，可按需取消。由 Rule 联锁切回 Global 仍要求上游锁定和包层拦截。若显示「包层拦截已关闭」，在防护选项勾选该项并应用。若状态待确认，先核对客户端模式、TUN 与服务，再刷新节点。不要仅凭设置文件、代理客户端图标或一次连通请求判断防护有效。
 
-## 一、适用环境与已知限制
+Global 保护固定限制物理网卡公网 IPv6 和局域网直连 DNS（TCP/UDP 53）。旧设置中的关闭选项不再生效，仅提供 IPv6 上游的节点可能无法使用。此处与「应用保护」里单独接管整机 Windows DNS 客户端的选项范围不同。
 
-- **优先支持环境**：`Windows 11 x64` + `Windows PowerShell 5.1` + `Clash Verge Rev`（已启用 TUN，默认适配器名 `Meta`）。
-- **其他客户端**：Mihomo Party、FlClash、Clash Nyanpasu 等支持代码在脚本中保留了兼容逻辑，但**未在本轮便携候选版中逐一完成实机闭环验收**；如使用便携版客户端或非默认路径，可通过本机新建 `client.local.json`（或命令行参数 `-MihomoConfig` / `-ClashExe`）显式指定，本压缩包默认不包含该文件。
-- **公网 IPv6**：当前仍标记为 **`NOT_COVERED`**（缺少目标接口公网 IPv6 可达基线的实机断流验证）。
-- **公开发行前待办**：仓库目前尚未包含 `LICENSE` 文件，正式公开发行前需先确认并补充开源许可证。
+本版取消了对某个本地 Cage 安装目录的自动放行。已显式指定的额外代理核心路径继续沿用旧参数。升级前请确认需要独立出站的代理与全局策略兼容。
 
----
+## 按需选择公网出口检测
 
-## 二、安全首次启动（必读）
+Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会本地检查监听、身份和首跳。填入观测网址只提供按需校验能力。
 
-出于管理员提权信任边界考虑，**切勿直接在「下载」「桌面」「文档」等普通用户可写目录中提权运行本工具**（入口脚本会主动拒绝从普通用户可写路径加载同目录代码）。
+| 应用保护设置 | 访问观测地址的时机 | 出口不符时 |
+| --- | --- | --- |
+| 两项都不选（默认） | 无网址时不访问。有网址时仅在点击「立即校验」、使用安全启动或显式请求验证时访问 | 不自动隔离。安全启动仍须通过校验 |
+| 定时检测公网出口 | 应用策略约 20 秒后首次检测，此后默认每 300 秒，可按需立即校验 | 记录结果，原规则继续生效 |
+| 严格出口保护 | 自动持续核验，取代普通周期任务 | 撤销临时许可，停止专用代理连接 |
 
-1. **解压并放入受保护目录**  
-   先将压缩包解压，再以管理员权限将整个文件夹复制到普通用户不可写的受保护路径，例如：
-   `C:\Program Files\Mihomo-Kill-Switch`
-2. **确认 Clash Verge Rev 已启动并开启 TUN**  
-   确保 `Clash Verge Rev` 正在运行且 TUN（`Meta`）已启用。
-3. **以管理员身份启动托盘**  
-   右键「开始」菜单 → 打开**「终端（管理员）」**或**「Windows PowerShell（管理员）」**，执行：
-   ```powershell
-   C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\Mihomo-Kill-Switch\TrayEntry.ps1"
-   ```
-   入口脚本会在加载主程序前校验：解释器路径（必须为系统受保护的 Windows PowerShell 5.1）、管理员权限、当前目录与祖先目录链（无重解析点且无非管理员写入/删除权限），以及同目录依赖文件（含存在时的 `settings.json` 与 `client.local.json`）是否存在且无重解析点与非管理员写入权限（注：此处校验路径与 ACL 权限，不逐个校验文件内容哈希）。
+旧版仅填写观测地址的普通策略升级后改为按需校验。需要保留后台检测时勾选「定时检测公网出口」并应用。已有严格策略继续自动核验。选择「刷新状态」只读取现有结果。
 
----
+### 严格出口保护
 
-## 三、开启保护、核对实际状态与退出恢复
+在「应用保护」启用服务托管、配置至少一个 TCP 首跳、HTTPS 观测地址和预期 IP 后勾选严格保护。观测地址必须是能够通过受保护代理访问的可信域名。若使用第三方观测服务，它可以看到代理出口和请求时间。持续检查默认关闭。
 
-1. **首次启动默认状态**：托盘启动后默认不会强行接管网络，界面清晰显示当前为**保护关闭**状态。
-2. **手动开启保护**：在托盘界面中点击开启保护；开启后如遇异常或切换失败，界面会明确提示当前处于开启还是关闭状态。
-   - 保护开启期间，托盘会禁用「重启托盘」操作，防止意外中断 WFP 会话导致短暂撤防。
-   - 开机自启为可选项，同样受运行目录安全权限校验约束。
-3. **从系统侧确认实际 WFP 规则状态**：  
-   在管理员 PowerShell 中运行以下命令，可直接查询动态 WFP 子层是否真实生效：
-   ```powershell
-   C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\Mihomo-Kill-Switch\Clash-Kill-Switch.ps1" -Status
-   ```
-   - 返回 `ACTIVE`：表示本工具的动态 WFP 子层当前存在（最终防直连效果仍应通过实际断流测试验证）。
-   - 返回 `OFF`：当前未存在该 WFP 子层。
-4. **退出与恢复**：  
-   在托盘中先关闭保护，再退出托盘程序（也可直接退出托盘让 Windows 自动释放动态 WFP 会话），随后网络恢复为未加锁状态。
-
----
-
-## 四、界面设置
-
-在主窗口打开「界面设置」，选择显示语言、Windows 已安装的字体和字号。字体可用键盘输入名称查找，预览随选择更新，保存后下次启动应用。已选字体被卸载时使用推荐字体。
-
-## 五、包内文件清单（白名单）
-
-| 文件 | 作用 |
+| 观察到的状态 | 使用建议 |
 | --- | --- |
-| `TrayEntry.ps1` | 托盘安全入口（校验 PowerShell 5.1 路径、管理员权限、目录/依赖 ACL 与重解析点） |
-| `Clash-Kill-Switch.ps1` | 主控脚本（检测 Mihomo 控制器与 TUN、解析上游、构造保护参数） |
-| `KillSwitch.cs` | WFP 动态会话与过滤规则实现 |
-| `Tray.ps1` | 托盘 UI、状态提示、规则刷新与可选自启管理 |
-| `MihomoGuard.ico` | 托盘图标 |
-| `README.md` | 本使用说明 |
+| 检查中 | 首次确认或恢复期间等待连续两次验证成功 |
+| 已就绪 | 当前证据有效，临时放行所选应用访问专用代理 |
+| 待确认 | 暂停安全启动。请核查规则与临时许可 |
+| 已隔离 | 检查出口、代理、配置、首跳和系统 DNS |
+| 隔离失败或状态不明 | 立即退出受保护应用，核查实际规则，不能假定已经阻断 |
 
-> 注：本压缩包按白名单打包，已排除本机 `settings.json`、`client.local.json`、任何订阅/YAML/密钥、抓包与验收日志、`Native-Claude-Guard` 以及旧版安装器与旧 VBS/CMD 快捷脚本。首次运行如需自定义开关，程序会在受保护目录内使用强默认配置。
+目标每 2 秒发起一次出口检查，单次网络操作超时设为最多 3 秒。观测有效期为 6 秒。首次超时或不匹配时撤销临时许可并停止旧代理连接，过期后同样隔离。服务重启需重新核验。运行中出口可能在两次观测之间发生变化，周期检测不能承诺瞬时断流。观测 IP 匹配仅代表对应请求，不能证明每个应用、每条路径均使用该出口。详情见[服务说明](service/README.md)。
 
-## English quick start
+## Claude 专项保护联动
 
-Windows x64 tray utility for Clash Verge Rev with TUN. Use the release assets for the current source and upgrade notes. Optional app protection can persist after exit. Public IPv6 and QUIC coverage remains unverified.
+主页始终显示「Claude 保护」。查看状态无需下载。未安装时点击“前往 GitHub 下载”才会查询独立仓库的正式发布信息，确认存在安装包后打开 GitHub，不会自动安装。旧 NativeClaudeGuard 仍使用原桌面入口。安装新版后可以打开专项面板，或在状态就绪时请求它以普通桌面身份安全启动 Claude。启用联动需两端满足条件，过期、冲突或无法确认时拒绝启动。独立运行不要求对方存在。
 
-[Download and release notes](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/latest) · [All projects](https://makelifeasier.github.io/)
+程序不会分发、安装或卸载 Firefox。启用过旧的外链分派、Claude 域名拦截或应用策略时，请先按[迁移说明](installer/使用与应急恢复.md)处理，不能直接把旧有规则视为已经移交。
+
+## 从源码验证
+
+在干净检出目录使用 Windows PowerShell 5.1、.NET Framework 4.x 编译器。配套核心可按 [core](core/MIHOMO-NOTICE.md) 的上游版本和构建脚本生成。使用已验证的核心时，指定同时包含 `verge-mihomo.exe` 和 `managed-core.sha256` 的目录。
+
+```powershell
+.\tests\Verify-Offline.ps1 -OutputDirectory "$PWD\build\offline" -ManagedCoreDirectory C:\build\managed-core
+```
+
+构建脚本按白名单生成 `payload-check.zip` 和 `setup-check.exe`，报告写入 `verify-offline.json`。离线检查不安装服务或写入 WFP。实际协议验收另见 [guest](tests/guest/README.md)。源代码与受管 Mihomo 核心遵循随附的 [GPL v3](LICENSE)，上游与依赖信息见 [MIHOMO-NOTICE.md](core/MIHOMO-NOTICE.md)。

@@ -7,8 +7,8 @@ $ErrorActionPreference = 'Stop'
 $instDir = $PSScriptRoot
 $cksDir = Split-Path -Parent $instDir
 $outputsDir = Split-Path -Parent $cksDir
-$zipPath = if ($PayloadZip) { (Resolve-Path -LiteralPath $PayloadZip).Path } else { Join-Path $outputsDir 'Mihomo-Kill-Switch-1.0.0-Windows.zip' }
-$outExe = if ($OutputExe) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputExe) } else { Join-Path $outputsDir 'Mihomo-Kill-Switch-Setup-1.0.0.exe' }
+$zipPath = if ($PayloadZip) { (Resolve-Path -LiteralPath $PayloadZip).Path } else { Join-Path $outputsDir 'Mihomo-Kill-Switch-1.3.0-rc.5-Windows.zip' }
+$outExe = if ($OutputExe) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputExe) } else { Join-Path $outputsDir 'Mihomo-Kill-Switch-v1.3.0-rc.5-win-x64-Setup.exe' }
 $outSha = "$outExe.sha256"
 $icoPath = Join-Path $cksDir 'MihomoGuard.ico'
 $manifestPath = Join-Path $instDir 'app.manifest'
@@ -29,7 +29,7 @@ try {
     Copy-Item -LiteralPath $icoPath -Destination $resIco -Force
 
     $cscArgs = @(
-        '/nologo',
+        '/nologo', '/codepage:65001',
         '/target:winexe',
         '/optimize+',
         '/platform:anycpu',
@@ -39,6 +39,8 @@ try {
         "/resource:$resZip,payload.zip",
         "/resource:$resIco,MihomoGuard.ico",
         '/r:System.dll',
+        '/r:System.ServiceProcess.dll',
+        '/r:System.Web.Extensions.dll',
         '/r:System.Drawing.dll',
         '/r:System.Windows.Forms.dll',
         '/r:System.IO.Compression.dll',

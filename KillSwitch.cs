@@ -50,7 +50,7 @@ public sealed class SublayerAuditItem
     public bool IsKnownGuard { get; set; }
 }
 
-public sealed class ClashKillSwitch : IDisposable
+public sealed partial class ClashKillSwitch : IDisposable
 {
     // Two alternating sublayer slots allow zero-gap atomic replacement when applying new settings live.
     public static readonly Guid SublayerKeyA = new Guid("f0b8df84-27ae-4c4d-8e27-6666217ecdca");
@@ -76,7 +76,9 @@ public sealed class ClashKillSwitch : IDisposable
 
     private const uint Permit = 0x1002;
     private const uint Block = 0x1001;
-    private const uint ClearActionRightFlag = 0x00000002;
+    // FWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT. 0x2 is FWPM_FILTER_FLAG_BOOTTIME and must not be used here.
+    private const uint ClearActionRightFlag = 0x00000008;
+    private const uint BootTimeFilterFlag = 0x00000002;
     private const uint MatchEqual = 0;
     private const uint MatchFlagsAllSet = 6;
     private const uint TypeUint8 = 1;
@@ -230,6 +232,9 @@ public sealed class ClashKillSwitch : IDisposable
     [DllImport("fwpuclnt.dll")] private static extern void FwpmFreeMemory0(ref IntPtr memory);
     [DllImport("fwpuclnt.dll")]
     private static extern uint FwpmSubLayerGetByKey0(IntPtr engine, ref Guid key, out IntPtr sublayer);
+    [DllImport("fwpuclnt.dll")] private static extern uint FwpmSubLayerDeleteByKey0(IntPtr engine, ref Guid key);
+    [DllImport("fwpuclnt.dll")] private static extern uint FwpmFilterDeleteByKey0(IntPtr engine, ref Guid key);
+    [DllImport("fwpuclnt.dll")] private static extern uint FwpmFilterGetByKey0(IntPtr engine, ref Guid key, out IntPtr filter);
     [DllImport("fwpuclnt.dll")]
     private static extern uint FwpmSubLayerCreateEnumHandle0(IntPtr engine, IntPtr template, out IntPtr enumHandle);
     [DllImport("fwpuclnt.dll")]
@@ -242,6 +247,17 @@ public sealed class ClashKillSwitch : IDisposable
     private static extern uint FwpmFilterEnum0(IntPtr engine, IntPtr enumHandle, uint numRequested, out IntPtr entries, out uint numReturned);
     [DllImport("fwpuclnt.dll")]
     private static extern uint FwpmFilterDestroyEnumHandle0(IntPtr engine, IntPtr enumHandle);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetNamedPipeServerProcessId(IntPtr pipe, out uint pid);
+
+    public static uint NamedPipeServerProcessId(System.IO.Pipes.NamedPipeClientStream pipe)
+    {
+        uint pid;
+        if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out pid) || pid == 0)
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "Could not identify the Mihomo pipe server.");
+        return pid;
+    }
 
     public static bool IsActive()
     {
@@ -257,6 +273,49 @@ public sealed class ClashKillSwitch : IDisposable
             if (SublayerExists(engine, SublayerKeyA)) return 0;
             if (SublayerExists(engine, SublayerKeyB)) return 1;
             return -1;
+        }
+        finally { FwpmEngineClose0(engine); }
+    }
+
+    public static bool HasGlobalPacketPolicy()
+    {
+        IntPtr engine;
+        Check(FwpmEngineOpen0(null, 10, IntPtr.Zero, IntPtr.Zero, out engine), "Open WFP engine for Global protection");
+        try
+        {
+            IntPtr cursor;
+            Check(FwpmFilterCreateEnumHandle0(engine, IntPtr.Zero, out cursor), "Enumerate Global protection filters");
+            try
+            {
+                var first = new HashSet<Guid>();
+                var second = new HashSet<Guid>();
+                while (true)
+                {
+                    IntPtr entries = IntPtr.Zero;
+                    uint count;
+                    Check(FwpmFilterEnum0(engine, cursor, 256, out entries, out count), "Read Global protection filters");
+                    try
+                    {
+                        for (int i = 0; i < (int)count; i++)
+                        {
+                            IntPtr item = Marshal.ReadIntPtr(entries, i * IntPtr.Size);
+                            if (item == IntPtr.Zero) continue;
+                            var filter = (Filter)Marshal.PtrToStructure(item, typeof(Filter));
+                            if (filter.Action.Type != Block || filter.ConditionCount != 0) continue;
+                            if (filter.Sublayer == SublayerKeyA) first.Add(filter.Layer);
+                            if (filter.Sublayer == SublayerKeyB) second.Add(filter.Layer);
+                        }
+                        foreach (var slot in new[] { first, second })
+                        {
+                            if (slot.IsSupersetOf(ModeHoldLayers)) return true;
+                        }
+                    }
+                    finally { if (entries != IntPtr.Zero) FwpmFreeMemory0(ref entries); }
+
+                    if (count < 256) return false;
+                }
+            }
+            finally { FwpmFilterDestroyEnumHandle0(engine, cursor); }
         }
         finally { FwpmEngineClose0(engine); }
     }
@@ -350,6 +409,386 @@ public sealed class ClashKillSwitch : IDisposable
             return list.ToArray();
         }
         finally { FwpmEngineClose0(engine); }
+    }
+
+    private static readonly Guid PersistentModeHold = new Guid("73801f58-7eef-4aba-8a1a-be9645f02780");
+    private static readonly Guid[] ModeHoldLayers = { ConnectV4, ConnectV6, TransportV4, TransportV6, IpPacketV4, IpPacketV6 };
+
+    private static Guid PersistentModeFilterKey(int index)
+    {
+        byte[] bytes = PersistentModeHold.ToByteArray();
+        bytes[15] = (byte)(bytes[15] + 1 + index);
+        return new Guid(bytes);
+    }
+
+    public static bool ModeInterlockHasObjects()
+    {
+        IntPtr engine;
+        Check(FwpmEngineOpen0(null, 10, IntPtr.Zero, IntPtr.Zero, out engine), "Open mode interlock engine");
+        try { return SublayerExists(engine, PersistentModeHold); }
+        finally { FwpmEngineClose0(engine); }
+    }
+
+    public static bool PersistentModeHoldVerified()
+    {
+        IntPtr engine;
+        Check(FwpmEngineOpen0(null, 10, IntPtr.Zero, IntPtr.Zero, out engine), "Read mode interlock engine");
+        try
+        {
+            if (!SublayerExists(engine, PersistentModeHold)) return false;
+            for (int i = 0; i < ModeHoldLayers.Length * 2; i++)
+            {
+                Guid key = PersistentModeFilterKey(i);
+                IntPtr pointer;
+                uint result = FwpmFilterGetByKey0(engine, ref key, out pointer);
+                if (result == 0x80320003) return false;
+                Check(result, "Read mode interlock filter");
+                try
+                {
+                    var filter = (Filter)Marshal.PtrToStructure(pointer, typeof(Filter));
+                    bool block = (i % 2) != 0;
+                    if (filter.Layer != ModeHoldLayers[i / 2] || filter.Sublayer != PersistentModeHold ||
+                        (filter.Flags & 1) == 0 || filter.Action.Type != (block ? Block : Permit) ||
+                        (block && (filter.ConditionCount != 0 || (filter.Flags & ClearActionRightFlag) == 0)))
+                        return false;
+                }
+                finally { FwpmFreeMemory0(ref pointer); }
+            }
+            return true;
+        }
+        finally { FwpmEngineClose0(engine); }
+    }
+
+    // The fixed objects survive a stopped service. Only an explicit release removes them.
+    public static void SetPersistentModeHold(bool enabled)
+    {
+        const uint persistent = 1;
+        const uint filterNotFound = 0x80320003;
+        IntPtr engine;
+        Check(FwpmEngineOpen0(null, 10, IntPtr.Zero, IntPtr.Zero, out engine), "Open mode interlock engine");
+        try
+        {
+            Check(FwpmTransactionBegin0(engine, 0), "Begin mode interlock transaction");
+            bool committed = false;
+            try
+            {
+                Guid key = PersistentModeHold;
+                if (SublayerExists(engine, key))
+                {
+                    for (int index = 0; index < ModeHoldLayers.Length * 2; index++)
+                    {
+                        Guid filterKey = PersistentModeFilterKey(index);
+                        uint result = FwpmFilterDeleteByKey0(engine, ref filterKey);
+                        if (result != filterNotFound) Check(result, "Remove mode interlock filter");
+                    }
+                    Check(FwpmSubLayerDeleteByKey0(engine, ref key), "Remove mode interlock sublayer");
+                }
+                if (enabled)
+                {
+                    var layer = new Sublayer {
+                        Key = key, Flags = persistent, Weight = UInt16.MaxValue,
+                        Display = new Display { Name = "Clash Kill Switch persistent mode interlock" }
+                    };
+                    Check(FwpmSubLayerAdd0(engine, ref layer, IntPtr.Zero), "Add mode interlock sublayer");
+                    AddModeHoldFilters(engine, key, persistent, PersistentModeFilterKey);
+                }
+                Check(FwpmTransactionCommit0(engine), "Commit mode interlock transaction");
+                committed = true;
+            }
+            finally { if (!committed) FwpmTransactionAbort0(engine); }
+        }
+        finally { FwpmEngineClose0(engine); }
+    }
+
+    internal static readonly Guid RuleBoundary = new Guid("a5f91ee7-942d-48c3-967f-304ceffbab02");
+    private static readonly Guid NextHopInterface = new Guid("93ae8f5b-7f6f-4719-98c8-14e97429ef04");
+    private static readonly Guid ArrivalInterface = new Guid("618a9b6d-386b-4136-ad6e-b51587cfb1cd");
+    private static readonly Guid[] RuleBoundaryLayers = { ConnectV4, ConnectV6 };
+    private const uint FilterDisabledFlag = 0x00000020;
+    private const int RuleFiltersPerLayer = 6;
+
+    private static Guid RuleBoundaryFilter(int number)
+    {
+        byte[] bytes = RuleBoundary.ToByteArray();
+        bytes[15] = (byte)(bytes[15] + 1 + number);
+        return new Guid(bytes);
+    }
+
+    internal const int RuleAppGuardHopSlots = 4;
+
+    internal static Guid RuleAppGuardHopKey(int slot, bool dynamic = false)
+    {
+        if (slot < 0 || slot >= RuleAppGuardHopSlots) throw new ArgumentOutOfRangeException("slot");
+        return RuleBoundaryFilter(32 + slot + (dynamic ? RuleAppGuardHopSlots : 0));
+    }
+
+    private static bool RuleFilterExists(IntPtr engine, Guid key)
+    {
+        IntPtr filter;
+        uint result = FwpmFilterGetByKey0(engine, ref key, out filter);
+        if (result == 0x80320003) return false;
+        Check(result, "Read Rule boundary filter key");
+        FwpmFreeMemory0(ref filter);
+        return true;
+    }
+
+    internal static bool RuleBoundaryEnabled(IntPtr engine)
+    {
+        return RuleFilterExists(engine, RuleBoundaryFilter(RuleFiltersPerLayer - 1));
+    }
+
+    private static bool SessionRuleHopsPresent(IntPtr engine)
+    {
+        for (int i = 0; i < RuleAppGuardHopSlots; i++)
+            if (RuleFilterExists(engine, RuleAppGuardHopKey(i, true))) return true;
+        return false;
+    }
+
+    private static bool RuleBoundaryHasObjects(IntPtr engine)
+    {
+        if (!SublayerExists(engine, RuleBoundary)) return false;
+        for (int i = 0; i < RuleBoundaryLayers.Length * (RuleFiltersPerLayer + 1); i++)
+            if (RuleFilterExists(engine, RuleBoundaryFilter(i))) return true;
+        for (int i = 0; i < RuleAppGuardHopSlots; i++)
+            if (RuleFilterExists(engine, RuleAppGuardHopKey(i))) return true;
+        return false;
+    }
+
+    public static bool RuleBoundaryHasObjects()
+    {
+        IntPtr engine;
+        Check(FwpmEngineOpen0(null, 10, IntPtr.Zero, IntPtr.Zero, out engine), "Read Rule protection sublayer");
+        try { return RuleBoundaryHasObjects(engine); }
+        finally { FwpmEngineClose0(engine); }
+    }
+
+    internal static void PruneInactiveRuleBoundary()
+    {
+        IntPtr engine;
+        Check(FwpmEngineOpen0(null, 10, IntPtr.Zero, IntPtr.Zero, out engine), "Open inactive Rule boundary");
+        try
+        {
+            if (!SublayerExists(engine, RuleBoundary) || RuleBoundaryHasObjects(engine) || SessionRuleHopsPresent(engine)) return;
+            Check(FwpmTransactionBegin0(engine, 0), "Begin inactive Rule boundary cleanup");
+            bool committed = false;
+            try
+            {
+                if (SublayerExists(engine, RuleBoundary) && !RuleBoundaryHasObjects(engine) && !SessionRuleHopsPresent(engine))
+                {
+                    Guid key = RuleBoundary;
+                    Check(FwpmSubLayerDeleteByKey0(engine, ref key), "Remove inactive Rule sublayer");
+                }
+                Check(FwpmTransactionCommit0(engine), "Commit inactive Rule boundary cleanup");
+                committed = true;
+            }
+            finally { if (!committed) FwpmTransactionAbort0(engine); }
+        }
+        finally { FwpmEngineClose0(engine); }
+    }
+
+    public static bool RuleBoundaryVerified()
+    {
+        IntPtr engine;
+        Check(FwpmEngineOpen0(null, 10, IntPtr.Zero, IntPtr.Zero, out engine), "Read Rule protection filters");
+        try
+        {
+            if (!SublayerExists(engine, RuleBoundary)) return false;
+            for (int i = 0; i < RuleBoundaryLayers.Length * RuleFiltersPerLayer; i++)
+            {
+                Guid key = RuleBoundaryFilter(i);
+                IntPtr pointer;
+                uint result = FwpmFilterGetByKey0(engine, ref key, out pointer);
+                if (result == 0x80320003) return false;
+                Check(result, "Read Rule boundary filter");
+                try
+                {
+                    var filter = (Filter)Marshal.PtrToStructure(pointer, typeof(Filter));
+                    int slot = i % RuleFiltersPerLayer;
+                    uint count = slot == 5 ? 0u : slot == 4 ? 4u : 1u;
+                    uint action = slot == 5 ? Block : Permit;
+                    if (filter.Sublayer != RuleBoundary || filter.Layer != RuleBoundaryLayers[i / RuleFiltersPerLayer] ||
+                        filter.Action.Type != action || filter.ConditionCount != count || (filter.Flags & 1) == 0 ||
+                        (filter.Flags & FilterDisabledFlag) != 0)
+                        return false;
+                    if (slot == 1 || slot == 2)
+                    {
+                        var condition = (Condition)Marshal.PtrToStructure(filter.Conditions, typeof(Condition));
+                        if (condition.Key != (slot == 1 ? NextHopInterface : ArrivalInterface) ||
+                            condition.Match != MatchEqual || condition.Value.Type != TypeUint64)
+                            return false;
+                    }
+                }
+                finally { FwpmFreeMemory0(ref pointer); }
+            }
+            return true;
+        }
+        finally { FwpmEngineClose0(engine); }
+    }
+
+    public static void SetRuleBoundary(bool enabled, uint index, string coreImage, string relayImage = null,
+        IPAddress relayAddress = null, ushort relayPort = 0, byte relayProtocol = 0, Action<IntPtr> addApplicationHops = null)
+    {
+        const uint persistent = 1;
+        IntPtr engine = IntPtr.Zero, luidMemory = IntPtr.Zero, coreId = IntPtr.Zero, dhcpId = IntPtr.Zero, relayId = IntPtr.Zero;
+        var relayAddressMemory = new List<IntPtr>();
+        try
+        {
+            if (enabled)
+            {
+                ulong luid;
+                Check(ConvertInterfaceIndexToLuid(index, out luid), "Identify Rule TUN interface");
+                luidMemory = Marshal.AllocHGlobal(sizeof(ulong));
+                Marshal.WriteInt64(luidMemory, unchecked((long)luid));
+                Check(FwpmGetAppIdFromFileName0(coreImage, out coreId), "Identify approved Rule core");
+                Check(FwpmGetAppIdFromFileName0(System.IO.Path.Combine(Environment.SystemDirectory, "svchost.exe"), out dhcpId),
+                    "Identify Windows DHCP service host");
+                if (relayAddress != null)
+                    Check(FwpmGetAppIdFromFileName0(relayImage, out relayId), "Identify pinned Rule relay");
+            }
+
+            Check(FwpmEngineOpen0(null, 10, IntPtr.Zero, IntPtr.Zero, out engine), "Open Rule protection engine");
+            Check(FwpmTransactionBegin0(engine, 0), "Begin Rule protection transaction");
+            bool committed = false;
+            try
+            {
+                Guid key = RuleBoundary;
+                bool sublayerPresent = SublayerExists(engine, key);
+                if (sublayerPresent)
+                {
+                    for (int i = 0; i < RuleBoundaryLayers.Length * (RuleFiltersPerLayer + 1); i++)
+                    {
+                        Guid filter = RuleBoundaryFilter(i);
+                        uint result = FwpmFilterDeleteByKey0(engine, ref filter);
+                        if (result != 0x80320003) Check(result, "Remove Rule boundary filter");
+                    }
+                    for (int i = 0; i < RuleAppGuardHopSlots; i++)
+                    {
+                        Guid filter = RuleAppGuardHopKey(i);
+                        uint result = FwpmFilterDeleteByKey0(engine, ref filter);
+                        if (result != 0x80320003) Check(result, "Remove application first-hop permit from Rule boundary");
+                    }
+                    // Session-owned permits can only be deleted by their own WFP connection.
+                    if (!enabled && !SessionRuleHopsPresent(engine))
+                        Check(FwpmSubLayerDeleteByKey0(engine, ref key), "Remove Rule boundary sublayer");
+                }
+                if (enabled)
+                {
+                    if (!sublayerPresent)
+                    {
+                        var sublayer = new Sublayer {
+                            Key = key, Flags = persistent, Weight = SwitchSublayerWeight,
+                            Display = new Display { Name = "Clash Kill Switch Rule egress boundary" }
+                        };
+                        Check(FwpmSubLayerAdd0(engine, ref sublayer, IntPtr.Zero), "Add Rule boundary sublayer");
+                    }
+                    for (int i = 0; i < RuleBoundaryLayers.Length; i++)
+                    {
+                        Guid layer = RuleBoundaryLayers[i];
+                        int start = i * RuleFiltersPerLayer;
+                        AddFilter(engine, layer, key, Permit, 15, "Rule loopback", RuleBoundaryFilter(start), persistent,
+                            Match(FlagsCondition, MatchFlagsAllSet, TypeUint32, new IntPtr(1)));
+                        // Match the actual route. The arrival check covers replies reauthorized at ALE_AUTH_CONNECT.
+                        AddFilter(engine, layer, key, Permit, 15, "Rule TUN next hop", RuleBoundaryFilter(start + 1), persistent,
+                            Match(NextHopInterface, MatchEqual, TypeUint64, luidMemory));
+                        AddFilter(engine, layer, key, Permit, 15, "Rule TUN arrival", RuleBoundaryFilter(start + 2), persistent,
+                            Match(ArrivalInterface, MatchEqual, TypeUint64, luidMemory));
+                        AddFilter(engine, layer, key, Permit, 15, "Rule approved core", RuleBoundaryFilter(start + 3), persistent,
+                            Match(AppId, MatchEqual, TypeByteBlob, coreId));
+                        AddFilter(engine, layer, key, Permit, 15, "Rule DHCP client", RuleBoundaryFilter(start + 4), persistent,
+                            Match(AppId, MatchEqual, TypeByteBlob, dhcpId), Match(Protocol, MatchEqual, TypeUint8, new IntPtr(17)),
+                            Match(LocalPort, MatchEqual, TypeUint16, new IntPtr(i == 0 ? 68 : 546)),
+                            Match(RemotePort, MatchEqual, TypeUint16, new IntPtr(i == 0 ? 67 : 547)));
+                        AddFilter(engine, layer, key, Block, 0, "Rule block physical bypass", RuleBoundaryFilter(start + 5), persistent);
+                    }
+                    if (relayAddress != null)
+                    {
+                        bool v4 = relayAddress.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork;
+                        bool v6 = relayAddress.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6;
+                        if ((!v4 && !v6) || relayPort == 0 || (relayProtocol != 6 && relayProtocol != 17))
+                            throw new InvalidOperationException("Invalid pinned Rule relay endpoint.");
+                        var v4Addresses = new List<CidrV4>();
+                        var v6Addresses = new List<CidrV6>();
+                        ParseIpList(new[] { relayAddress.ToString() }, v4Addresses, v6Addresses);
+                        IntPtr remote = v4
+                            ? AllocV4List(v4Addresses, relayAddressMemory)[0]
+                            : AllocV6List(v6Addresses, relayAddressMemory)[0];
+                        int family = v4 ? 0 : 1;
+                        AddFilter(engine, RuleBoundaryLayers[family], key, Permit, 15, "Rule pinned relay",
+                            RuleBoundaryFilter(RuleBoundaryLayers.Length * RuleFiltersPerLayer + family), persistent,
+                            Match(AppId, MatchEqual, TypeByteBlob, relayId),
+                            Match(RemoteAddress, MatchEqual, v4 ? TypeV4AddrMask : TypeV6AddrMask, remote),
+                            Match(Protocol, MatchEqual, TypeUint8, new IntPtr(relayProtocol)),
+                            Match(RemotePort, MatchEqual, TypeUint16, new IntPtr(relayPort)));
+                    }
+                    if (addApplicationHops != null) addApplicationHops(engine);
+                }
+                Check(FwpmTransactionCommit0(engine), "Commit Rule protection transaction");
+                committed = true;
+            }
+            finally { if (!committed) FwpmTransactionAbort0(engine); }
+        }
+        finally
+        {
+            if (engine != IntPtr.Zero) FwpmEngineClose0(engine);
+            if (coreId != IntPtr.Zero) FwpmFreeMemory0(ref coreId);
+            if (dhcpId != IntPtr.Zero) FwpmFreeMemory0(ref dhcpId);
+            if (relayId != IntPtr.Zero) FwpmFreeMemory0(ref relayId);
+            foreach (IntPtr address in relayAddressMemory) Marshal.FreeHGlobal(address);
+            if (luidMemory != IntPtr.Zero) Marshal.FreeHGlobal(luidMemory);
+        }
+    }
+
+    private static void AddModeHoldFilters(IntPtr engine, Guid key, uint flags, Func<int, Guid> filterKey)
+    {
+        // Preserve the local controller. Close both new connections and established egress.
+        var loopback = Match(FlagsCondition, MatchFlagsAllSet, TypeUint32, new IntPtr(1));
+        for (int i = 0; i < ModeHoldLayers.Length; i++)
+        {
+            Guid layer = ModeHoldLayers[i];
+            AddFilter(engine, layer, key, Permit, 15, "Clash switch - Mode transition loopback",
+                filterKey(i * 2), flags, loopback);
+            AddFilter(engine, layer, key, Block, 0, "Clash switch - Mode transition block",
+                filterKey(i * 2 + 1), flags | ClearActionRightFlag);
+        }
+    }
+
+    // Own a separate session so the active policy can be replaced while egress remains closed.
+    public static ClashKillSwitch HoldForModeTransition(bool validate)
+    {
+        var hold = new ClashKillSwitch();
+        var session = new Session { Key = Guid.NewGuid(), Flags = 1, TransactionTimeout = 5000 };
+        IntPtr memory = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Session)));
+        try
+        {
+            Marshal.StructureToPtr(session, memory, false);
+            Check(FwpmEngineOpen0(null, 10, IntPtr.Zero, memory, out hold.engine), "Open mode transition session");
+            IntPtr engine = hold.engine;
+            Guid key = Guid.NewGuid();
+            var sublayer = new Sublayer {
+                Key = key,
+                Display = new Display { Name = "Clash Kill Switch mode transition" },
+                Weight = UInt16.MaxValue
+            };
+
+            Check(FwpmTransactionBegin0(engine, 0), "Begin mode transition hold");
+            Check(FwpmSubLayerAdd0(engine, ref sublayer, IntPtr.Zero), "Add mode transition sublayer");
+
+            AddModeHoldFilters(engine, key, 0, index => Guid.NewGuid());
+
+            if (validate) Check(FwpmTransactionAbort0(engine), "Roll back mode transition validation");
+            else
+            {
+                Check(FwpmTransactionCommit0(engine), "Close network for mode transition");
+                hold.ActiveSublayerKey = key;
+            }
+            return hold;
+        }
+        catch
+        {
+            hold.Dispose();
+            throw;
+        }
+        finally { Marshal.FreeHGlobal(memory); }
     }
 
     public static ClashKillSwitch Start(uint index, string[] executables, string serviceHost, bool validate)
@@ -813,6 +1252,12 @@ public sealed class ClashKillSwitch : IDisposable
 
     private static void Add(IntPtr engine, Guid layer, Guid sublayerKey, uint action, byte weight, string name, params Condition[] conditions)
     {
+        AddFilter(engine, layer, sublayerKey, action, weight, "Clash switch - " + name, Guid.NewGuid(), 0, conditions);
+    }
+
+    private static void AddFilter(IntPtr engine, Guid layer, Guid sublayerKey, uint action, byte weight,
+        string name, Guid key, uint flags, params Condition[] conditions)
+    {
         int size = Marshal.SizeOf(typeof(Condition));
         IntPtr memory = conditions.Length == 0 ? IntPtr.Zero : Marshal.AllocHGlobal(size * conditions.Length);
         try
@@ -820,10 +1265,11 @@ public sealed class ClashKillSwitch : IDisposable
             for (int i = 0; i < conditions.Length; i++)
                 Marshal.StructureToPtr(conditions[i], IntPtr.Add(memory, i * size), false);
             var filter = new Filter {
-                Key = Guid.NewGuid(),
+                Key = key,
+                Flags = flags,
                 Layer = layer,
                 Sublayer = sublayerKey,
-                Display = new Display { Name = "Clash switch - " + name },
+                Display = new Display { Name = name },
                 Weight = new Value { Type = TypeUint8, Data = new IntPtr(weight) },
                 ConditionCount = (uint)conditions.Length,
                 Conditions = memory,

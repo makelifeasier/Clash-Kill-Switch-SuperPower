@@ -50,6 +50,7 @@ try {
         (Join-Path $PSScriptRoot 'TrayEntry.ps1'),
         (Join-Path $PSScriptRoot 'Clash-Kill-Switch.ps1'),
         (Join-Path $PSScriptRoot 'Tray.ps1'),
+        (Join-Path $PSScriptRoot 'DesktopIntegration.ps1'),
         (Join-Path $PSScriptRoot 'KillSwitch.cs'),
         (Join-Path $PSScriptRoot 'MihomoGuard.ico')
     )
@@ -57,19 +58,30 @@ try {
     if (Test-Path -LiteralPath $settingsPath) { $targets += $settingsPath }
     $clientLocalPath = Join-Path $PSScriptRoot 'client.local.json'
     if (Test-Path -LiteralPath $clientLocalPath) { $targets += $clientLocalPath }
+    # Optional Application Protection components are loaded or executed elevated when present.
+    foreach ($optional in @('AppProtection.ps1', 'MihomoAppGuard.exe', 'managed-core.sha256')) {
+        $optionalPath = Join-Path $PSScriptRoot $optional
+        if (Test-Path -LiteralPath $optionalPath) { $targets += $optionalPath }
+    }
 
     foreach ($t in $targets) {
         if (-not (Test-Path -LiteralPath $t)) {
             throw "缺少必要运行文件：$t"
         }
         $cur = Get-Item -LiteralPath $t -Force
-        $isLeaf = $true
+        $depth = 0
         while ($null -ne $cur) {
             if (($cur.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
                 throw "拒绝高权限启动：路径包含重解析点 ($($cur.FullName))。"
             }
-            $mask = if ($isLeaf) { $leafWriteMask } else { $ancestorDangerMask }
-            foreach ($ace in (Get-Acl -LiteralPath $cur.FullName).Access) {
+            $acl = Get-Acl -LiteralPath $cur.FullName
+            $isLeafOrParent = $depth -lt 2
+            $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
+            if (!$owner -or $allowedSids -notcontains $owner.Value) {
+                throw "拒绝高权限启动：$($cur.FullName) 的所有者必须是 SYSTEM、Administrators 或 TrustedInstaller。"
+            }
+            $mask = if ($isLeafOrParent) { $leafWriteMask } else { $ancestorDangerMask }
+            foreach ($ace in $acl.Access) {
                 if ($ace.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
                 if (($ace.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
                 if (([int64]$ace.FileSystemRights -band [int64]$mask) -eq 0) { continue }
@@ -78,8 +90,8 @@ try {
                     throw "拒绝从普通用户可写目录提权运行：$($cur.FullName) 存在非管理员写入/删除权限。请将整个文件夹复制到受保护目录（如 C:\Program Files\Mihomo-Kill-Switch）后再启动。"
                 }
             }
-            $isLeaf = $false
-            $cur = $cur.Parent
+            $depth++
+            $cur = if ($cur.PSIsContainer) { $cur.Parent } else { $cur.Directory }
         }
     }
 

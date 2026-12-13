@@ -1,0 +1,97 @@
+﻿#Requires -Version 5.1
+# Local fixtures only. No host WFP sessions, controller requests or mode changes.
+$ErrorActionPreference='Stop'
+$root=Split-Path -Parent $PSScriptRoot
+foreach($path in 'Clash-Kill-Switch.ps1','Tray.ps1'){
+    $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root $path),[ref]$null,[ref]$null)
+    foreach($def in $ast.EndBlock.Statements){
+        if($def -is [Management.Automation.Language.FunctionDefinitionAst] -and $def.Name -in
+            'Get-ClientModeSnapshot','Get-ModeReadback','Get-ClientModeText','Get-RuleDisplay','Sync-GlobalSession','Get-CompletedTrayAction'){
+            . ([scriptblock]::Create($def.Extent.Text))
+        }
+    }
+}
+$count=0
+function Assert-Status([bool]$condition,[string]$name){if(!$condition){throw "Failed: $name"}; $script:count++}
+function T($zh,$en){return $en}
+function Format-TrayUpstream($s){return $s}
+$fixture=@{config='{"mode":"Rule","tun":{"enable":true}}';stock=$true;service='ready'}
+function Get-MihomoClientContext { @{Pipe='test'} }
+function Invoke-LocalMihomoGet($client,$api) {
+    if($api -ne '/configs'){throw 'unexpected API'}
+    return $fixture.config
+}
+function Invoke-MihomoPipeGet($pipe,$api) {
+    if($fixture.stock){throw 'HTTP 404'}
+    if($pipe -ne 'test' -or $api -ne '/clashkill-interlock'){throw 'unexpected capability check'}
+    return '{"version":1}'
+}
+function Invoke-ModeProtectionBroker($action) {
+    if($action -ne 'status'){throw 'unexpected mutation'}
+    if($fixture.service -eq 'error'){throw 'no service'}
+    if($fixture.service -eq 'stale'){return @{Mode='rule';Held=$false;RuleBoundary=$true}}
+    return @{Mode='rule'; Held=$false; RuleBoundary=$true; ProtectionReady=$true}
+}
+$s=Get-ModeReadback $true
+Assert-Status ($s.Client.Mode -eq 'rule' -and $s.Client.Tun -and !$s.Client.Interlock) 'stock Rule read without capability'
+Assert-Status ((Get-ClientModeText $s.Client) -eq 'Rule · TUN on') 'separate routing mode display'
+Assert-Status ((Get-RuleDisplay $s.Policy $s.Client).Level -ne 'ready') 'stock reply never authorizes green'
+$fixture.stock=$false
+$s=Get-ModeReadback $true
+Assert-Status ((Get-RuleDisplay $s.Policy $s.Client).Level -eq 'ready') 'verified Rule requires both sources'
+foreach($property in 'ProtectionReady','RuleBoundary','Held','LegacySpecializedPolicy'){
+    $bad=$s.Policy.Clone()
+    $bad[$property]=$property -in 'Held','LegacySpecializedPolicy'
+    Assert-Status ((Get-RuleDisplay $bad $s.Client).Level -ne 'ready') "not ready on $property"
+}
+foreach($f in 'error','stale'){
+    $fixture.service=$f
+    $s=Get-ModeReadback $true
+    Assert-Status ($s.Unavailable -and !$s.Policy -and $s.Client.Mode -eq 'rule') "controller mode survives service $f"
+}
+$fixture.service='ready'
+$fixture.config='{"mode":"rule","tun":{"enable":false}}'
+$s=Get-ModeReadback $true
+Assert-Status ((Get-RuleDisplay $s.Policy $s.Client).Hint -like '*Enable TUN*') 'TUN off'
+foreach($mode in 'global','direct'){
+    $fixture.config='{"mode":"'+$mode+'","tun":{"enable":true}}'
+    $s=Get-ModeReadback $true
+    Assert-Status ($s.Client.Mode -eq $mode -and (Get-RuleDisplay $s.Policy $s.Client).Level -ne 'ready') "mode is $mode"
+}
+foreach($json in '{}','not JSON','{"mode":"rule","tun":{"enable":"false"}}','{"mode":"bogus","tun":{"enable":true}}'){
+    $fixture.config=$json
+    Assert-Status ((Get-ClientModeSnapshot).Mode -eq 'unknown') 'reject malformed controller status'
+}
+function Invoke-CompletionFixture($code,$expectSuccess) {
+    $pipe=[PowerShell]::Create()
+    try {
+        $null=$pipe.AddScript($code)
+        $async=$pipe.BeginInvoke()
+        $success=$false
+        try { $reply=Get-CompletedTrayAction $pipe $async; $success=[bool]$reply.Started }
+        catch { if($expectSuccess){throw} }
+        Assert-Status ($success -eq $expectSuccess) 'PowerShell completion result'
+        if($expectSuccess) {
+            Assert-Status ($pipe.Streams.Error.Count -eq 0 -and $reply.Started.Effective.PinUpstreamIps) 'caught fallback preserves pin'
+        }
+    } finally { $pipe.Dispose() }
+}
+Invoke-CompletionFixture 'function Read-Core {throw "stock"};try {Read-Core}catch { $fallback=$true }; @{Started=@{Effective=@{PinUpstreamIps=$true}}}' $true
+Invoke-CompletionFixture 'Write-Error "failure"; @{Started=$true}' $false
+Invoke-CompletionFixture 'throw "terminated"' $false
+Invoke-CompletionFixture '"unexpected"' $false
+Invoke-CompletionFixture '' $false
+$state=@{Session=$null;SessionGeneration=0}
+$session=[object]::new()
+$workerState=@{Session=$session;Started=@{Session=$session;Effective=@{PinUpstreamIps=$true;PacketLayerLock=$true};TunIfIndex=7;UpstreamFingerprint='a';UpstreamSummary='masked'}}
+Sync-GlobalSession
+Assert-Status ($state.ActiveSettings.PinUpstreamIps -and $state.TunIfIndex -eq 7 -and $state.SessionGeneration -eq 1) 'real session wins over late action failure'
+Sync-GlobalSession
+Assert-Status ($state.SessionGeneration -eq 1) 'no reset on audit'
+$workerState.Session=[object]::new()
+Sync-GlobalSession
+Assert-Status ($null -eq $state.ActiveSettings -and !$state.UpstreamFingerprint) 'no previous settings claimed for unknown session'
+$workerState.Session=$null
+Sync-GlobalSession
+Assert-Status (!$state.ActiveSettings -and !$state.Session) 'clear on disable'
+"PASS $count tray status and mode readback checks"
