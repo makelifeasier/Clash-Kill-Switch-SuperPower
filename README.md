@@ -1,5 +1,7 @@
 # Clash Kill Switch · Mihomo Kill Switch for Windows
 
+官方永久免费。允许依照 GPLv3 收费再分发，第三方收费不代表官方。另一个独立项目见 [claude-desktop-protection](https://github.com/makelifeasier/claude-desktop-protection)。
+
 [下载 v1.3.0-rc.5](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.3.0-rc.5) · [Code signing policy](SIGNING.md) · [GPLv3](LICENSE)
 
 预览版 **v1.3.0-rc.5**，适用于 Windows 11 x64 和 Windows PowerShell 5.1。正式发布历史见 [GitHub Releases](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)。本开发版未签名。
