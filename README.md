@@ -2,13 +2,13 @@
 
 官方永久免费。允许依照 GPLv3 收费再分发，第三方收费不代表官方。另一个独立项目见 [claude-desktop-protection](https://github.com/makelifeasier/claude-desktop-protection)。
 
-[下载安装包 v1.3.0](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.3/Clash-Kill-Switch-v1.4.3-win-x64-Setup.exe) · [校验值和源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.3) · [Code signing policy](SIGNING.md) · [GPLv3](LICENSE)
+[下载安装包 v1.4.3](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.3/Clash-Kill-Switch-v1.4.3-win-x64-Setup.exe) · [校验值和源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.3) · [Code signing policy](SIGNING.md) · [GPLv3](LICENSE)
 
-正式版 **v1.3.0**，适用于 Windows 11 x64 和 Windows PowerShell 5.1。正式发布历史见 [GitHub Releases](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)。本版本未签名。
+正式版 **v1.4.3**，适用于 Windows 11 x64 和 Windows PowerShell 5.1。正式发布历史见 [GitHub Releases](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)。Windows 安装器尚无 Authenticode 签名。
 
 Clash Kill Switch 负责网络保护。它可以限制全局直连、保持 Rule 模式边界、限制所选应用的联网路径，并在严格模式下持续核验出口。Claude Desktop Protection 是独立可选程序，负责自己的代理、专用浏览器和应用启动。
 
-## 一键启用配套核心（v1.4.3 本地候选）
+## 一键启用配套核心
 
 在「防护选项」选择「一键启用配套核心」。需要规则保护，或经常切换 Clash 模式时建议开启。首次支持 Windows x64 的 Clash Verge Rev 2.5.10 稳定服务核心及 Mihomo v1.19.33。请在电脑前操作，先退出敏感应用并关闭全局、规则和常驻保护。
 
@@ -18,7 +18,7 @@ Clash Kill Switch 负责网络保护。它可以限制全局直连、保持 Rule
 
 ## 常驻严格保护（默认关闭）
 
-适合希望电脑在 Clash 尚未启动、托盘退出或 Windows 重启时保持断网的用户。原有使用方式默认不变。上面的公开下载仍指向已发布的版本。
+适合希望电脑在 Clash 尚未启动、托盘退出或 Windows 重启时保持断网的用户。原有使用方式默认不变。
 
 1. 在本机操作。先停止敏感传输，确保可以在本地恢复网络。不要只依赖手机远程连接来操作此开关。
 2. 打开「保护」首页，点击右上角的「常驻保护说明」。确认已启用上游 IP 固定、包层锁定且没有允许局域网直连，再点击下方的「常驻严格保护」。规则保护期间需要先退出规则保护。
@@ -79,9 +79,9 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 ## Claude 专项保护联动
 
-[下载 Claude Desktop Protection v1.0.0](https://github.com/makelifeasier/claude-desktop-protection/releases/tag/v1.0.0)
+[下载 Claude Desktop Protection v1.0.4](https://github.com/makelifeasier/claude-desktop-protection/releases/tag/v1.0.4)
 
-「防护选项」里的 Claude 专项入口默认关闭。勾选后可从主页打开独立的 Claude Desktop Protection 面板。没有安装时可确认打开独立项目的 GitHub 下载页。配置、启用保护和打开 Claude 或专用 Firefox均在专项面板操作。
+「防护选项」里的 Claude 专项入口默认关闭。勾选后可从主页打开独立的 Claude Desktop Protection 面板。没有安装时可确认打开独立项目的 GitHub 下载页。配置、启用保护和打开 Claude 或专用 Firefox 均在专项面板操作。
 
 
 程序不会分发、安装或卸载 Firefox。启用过旧的外链分派、Claude 域名拦截或应用策略时，请先按[迁移说明](installer/使用与应急恢复.md)处理，不能直接把旧有规则视为已经移交。
