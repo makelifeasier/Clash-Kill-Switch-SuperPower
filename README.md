@@ -79,7 +79,7 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 ## Claude 专项保护联动
 
-[下载 Claude Desktop Protection v1.0.4](https://github.com/makelifeasier/claude-desktop-protection/releases/tag/v1.0.4)
+[下载 Claude Desktop Protection 最新正式版](https://github.com/makelifeasier/claude-desktop-protection/releases/latest)
 
 「防护选项」里的 Claude 专项入口默认关闭。勾选后可从主页打开独立的 Claude Desktop Protection 面板。没有安装时可确认打开独立项目的 GitHub 下载页。配置、启用保护和打开 Claude 或专用 Firefox 均在专项面板操作。
 
