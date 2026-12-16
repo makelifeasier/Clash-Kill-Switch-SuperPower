@@ -1,5 +1,18 @@
 # Clash Kill Switch · Mihomo Kill Switch for Windows
 
+**代理还连着，出口 IP 却变了，怎么办？** Clash Kill Switch 可以分别保护整机和指定应用。开启应用的严格出口保护后，首次核验超时或 IP 不符就会撤销临时许可，停止旧代理连接。目标每 2 秒检查一次，观测有效期 6 秒。两次检查之间仍有时间差。
+
+| 你要防什么 | 选择哪种保护 |
+| --- | --- |
+| TUN 消失后流量回落到直连 | **全局保护**，锁定上游并启用包层拦截 |
+| 日常分流时失去规则约束 | **规则保护**，通过配套 Mihomo 核心联锁，确认防火墙已接管 |
+| 指定应用走错出口 | **应用保护**，可开启严格出口核验，检查代理实际使用的公网 IP |
+| 重启电脑后 Clash 还没启动 | **常驻严格保护**，托盘退出或重启后仍可断网待命 |
+
+常驻严格保护默认关闭，与规则保护互斥。开启前请确保能在本机操作并恢复网络。
+
+A Windows 11 kill switch for Clash Verge Rev and Mihomo. Lock down the whole machine, enforce Rule mode with a compatible core, or protect individual apps. Strict app mode checks the expected exit IP and revokes temporary access on a mismatch or timeout.
+
 官方永久免费。允许依照 GPLv3 收费再分发，第三方收费不代表官方。另一个独立项目见 [claude-desktop-protection](https://github.com/makelifeasier/claude-desktop-protection)。
 
 [下载安装包 v1.4.3](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.3/Clash-Kill-Switch-v1.4.3-win-x64-Setup.exe) · [校验值和源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.3) · [Code signing policy](SIGNING.md) · [GPLv3](LICENSE)
