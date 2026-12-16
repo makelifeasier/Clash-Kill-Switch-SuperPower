@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mihomo Kill Switch｜Clash Verge Rev Windows 11 断网保护</title>
-<meta name="description" content="Windows x64 版 Mihomo Kill Switch 下载、升级与校验说明。适用于 Clash Verge Rev TUN 用户。">
+<meta name="description" content="Windows 11 上的 Clash Verge Rev 与 Mihomo 断流保护。整机断流、Rule 模式联锁、按应用核验出口 IP。可选常驻保护，重启后也能断网待命。">
 <link rel="canonical" href="https://makelifeasier.github.io/mihomo-kill-switch-windows/">
 <style>body{font:1.125rem/1.65 system-ui,sans-serif;margin:10vh auto;padding:0 1.5rem;max-width:42rem;color:#20242b}a{color:#1752a3}h1,h2{line-height:1.2}h2{margin-top:1.8rem}li+li{margin-top:.4rem}</style>
 <meta property="og:title" content="Mihomo Kill Switch">
-<meta property="og:description" content="为使用 TUN 的 Clash Verge Rev 提供断流保护。">
+<meta property="og:description" content="整机断流、Rule 模式联锁、按应用核验出口 IP。可选常驻保护，重启后也能断网待命。">
 <meta property="og:url" content="https://makelifeasier.github.io/mihomo-kill-switch-windows/">
 <meta property="og:image" content="https://makelifeasier.github.io/mihomo-kill-switch-windows/cover.png">
 <meta property="og:type" content="website">
@@ -16,7 +16,14 @@
 </head>
 <body>
 <main>
-<h1>Mihomo Kill Switch for Windows</h1><p>为使用 TUN 的 Clash Verge Rev 提供断流保护。提供全局保护、规则保护及可选的应用保护。</p>
+<h1>Mihomo Kill Switch for Windows</h1><p><strong>代理还连着，出口 IP 却变了，怎么办？</strong> Clash Kill Switch 可以分别保护整机和指定应用。开启应用的严格出口保护后，首次核验超时或 IP 不符就会撤销临时许可，停止旧代理连接。目标每 2 秒检查一次，观测有效期 6 秒。两次检查之间仍有时间差。</p>
+<p><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/latest">获取最新安装包、源码和 SHA-256</a> · <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows#readme">选择保护模式</a></p>
+<h2>从整机断流到单个应用的出口核验</h2>
+<ul><li><b>全局保护</b>　锁定上游，限制 TUN 消失后的直连。</li>
+<li><b>规则保护</b>　通过配套 Mihomo 核心联锁，核对防火墙接管状态。支持一键启用与失败回退。</li>
+<li><b>应用保护</b>　单独限制所选应用的联网路径，可持续核验预期出口 IP。</li>
+<li><b>常驻严格保护</b>　托盘退出或系统重启后仍可断网待命。默认关闭，与规则保护互斥，请在本机操作。</li></ul>
+<p>只需要 Claude 专项保护？<a href="/claude-desktop-protection/">查看独立工具与安装条件</a></p>
 <h2>Clash Kill Switch v1.4.3</h2>
 <p><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.3/Clash-Kill-Switch-v1.4.3-win-x64-Setup.exe">下载 Windows 11 x64 安装包</a> · <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.3">校验值与源码</a> · <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/installer/使用与应急恢复.md">升级与恢复</a></p>
 <p>升级前请备份配置、退出受保护应用。旧版用户请先按迁移说明处理原有规则和默认浏览器关联。</p>
@@ -26,4 +33,4 @@
 <h2>下载后如何校验？</h2>
 <p>两个正式版均永久免费，按 GPLv3 发布，暂未附 Windows 数字签名。请在 PowerShell 运行 <code>Get-FileHash .\安装包文件名.exe</code>，将结果与对应发布页的 SHA-256 比对。不一致时请勿运行。</p>
 <p lang="en">Code signing policy · <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/SIGNING.md">Clash Kill Switch</a> · <a href="https://github.com/makelifeasier/claude-desktop-protection/blob/main/SIGNING.md">Claude Desktop Protection</a></p>
-<h2>退出后保护还在吗？</h2><p>应用保护可在托盘退出和重启后继续生效。请核对实际状态，确认保护就绪后再启动相关应用。隔离环境测试未覆盖公网 IPv6 或公网 QUIC。</p><p lang="en">Windows x64 tray utility for Clash Verge Rev with TUN. Use the release assets for the current source and upgrade notes. Optional app protection can persist after exit. Public IPv6 and QUIC coverage remains unverified.</p><p><a href="https://makelifeasier.github.io/">← Make Life Easier · 全部工具</a></p></main></body></html>
+<h2>退出后保护还在吗？</h2><p>应用保护可在托盘退出和重启后继续生效。请核对实际状态，确认保护就绪后再启动相关应用。隔离环境测试未覆盖公网 IPv6 或公网 QUIC。</p><p lang="en">A Windows 11 kill switch for Clash Verge Rev and Mihomo. Lock down the whole machine, enforce Rule mode with a compatible core, or protect individual apps. Strict app mode checks the expected exit IP and revokes temporary access on a mismatch or timeout. Use the release assets for the current source and upgrade notes. Optional app protection can persist after exit. Public IPv6 and QUIC coverage remains unverified.</p><p><a href="https://makelifeasier.github.io/">← Make Life Easier · 全部工具</a></p></main></body></html>
