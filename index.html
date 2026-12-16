@@ -1,36 +1,163 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mihomo Kill Switch｜Clash Verge Rev Windows 11 断网保护</title>
-<meta name="description" content="Windows 11 上的 Clash Verge Rev 与 Mihomo 断流保护。整机断流、Rule 模式联锁、按应用核验出口 IP。可选常驻保护，重启后也能断网待命。">
-<link rel="canonical" href="https://makelifeasier.github.io/mihomo-kill-switch-windows/">
-<style>body{font:1.125rem/1.65 system-ui,sans-serif;margin:10vh auto;padding:0 1.5rem;max-width:42rem;color:#20242b}a{color:#1752a3}h1,h2{line-height:1.2}h2{margin-top:1.8rem}li+li{margin-top:.4rem}</style>
-<meta property="og:title" content="Mihomo Kill Switch">
-<meta property="og:description" content="整机断流、Rule 模式联锁、按应用核验出口 IP。可选常驻保护，重启后也能断网待命。">
-<meta property="og:url" content="https://makelifeasier.github.io/mihomo-kill-switch-windows/">
-<meta property="og:image" content="https://makelifeasier.github.io/mihomo-kill-switch-windows/cover.png">
-<meta property="og:type" content="website">
-<meta name="twitter:card" content="summary_large_image">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clash Kill Switch 下载｜深度集成 Mihomo 内核的 Windows 多层网络防泄漏系统</title>
+  <meta name="description" content="为 Windows 11 上的 Clash Verge Rev 提供整机断流、规则切换联锁、应用出口 IP 核验与常驻保护。查看下载、安装校验和 12 款同类工具对比。">
+  <link rel="canonical" href="https://makelifeasier.github.io/mihomo-kill-switch-windows/">
+  <meta property="og:title" content="Clash Kill Switch｜Windows 多层网络防泄漏系统">
+  <meta property="og:description" content="深度集成 Mihomo 内核。切换规则前先阻断，应用严格模式下连续两次核验通过才临时放行。">
+  <meta property="og:url" content="https://makelifeasier.github.io/mihomo-kill-switch-windows/">
+  <meta property="og:image" content="https://makelifeasier.github.io/mihomo-kill-switch-windows/cover.png?v=2">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Clash Kill Switch，深度集成 Mihomo 内核的 Windows 多层网络防泄漏系统">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <style>
+    :root{--ink:#123235;--dark:#102c30;--violet:#c5b5ff;--paper:#f5f6f1;--line:#cdd6d0}
+    *{box-sizing:border-box}
+    body{background:var(--paper);color:var(--ink);font:17px/1.75 system-ui,"Microsoft YaHei",sans-serif;margin:0}
+    main{width:min(94%,1024px);margin:0 auto;padding:28px 0 52px}
+    a{color:inherit;text-underline-offset:4px;text-decoration-thickness:1px}
+    a:hover{text-decoration-thickness:2px}
+    :focus-visible{outline:3px solid #9675f1;outline-offset:5px}
+    nav,footer,.links{display:flex;gap:12px 24px;align-items:center;flex-wrap:wrap}
+    nav,footer{justify-content:space-between;padding:0 6px;font-size:15px}
+    nav>a{font-weight:700;text-decoration:none}
+    header{position:relative;border-radius:24px;background:var(--dark);color:#fff;margin:26px 0 6px;padding:clamp(26px,5vw,56px)}
+    .platform{color:var(--violet);font-weight:650;letter-spacing:.08em;font-size:14px}
+    h1{font:700 clamp(38px,6.1vw,68px)/1.06 Arial,sans-serif;letter-spacing:-.045em;margin:24px 0 16px}
+    .tagline{font-size:clamp(17px,1.85vw,21px);line-height:1.6;margin:0 0 30px;text-wrap:balance}
+    .download{display:inline-flex;align-items:center;gap:10px;background:var(--violet);color:var(--dark);font-size:16px;font-weight:700;text-decoration:none;padding:12px 19px;border-radius:9px}
+    .download:hover{background:#d5caff}
+    header small span,h2 span{display:inline-block}
+    header small{color:#c9ddda;display:block;margin-top:17px;font-size:14px}
+    .mark{width:24%;position:absolute;top:50%;transform:translateY(-50%);right:4.5%}
+    section{margin:0 clamp(4px,4.8vw,56px);padding:32px 0;border-bottom:1px solid var(--line)}
+    h2{font-size:clamp(22px,3.2vw,30px);line-height:1.45;letter-spacing:-.025em;margin:0 0 14px;text-wrap:balance}
+    p{margin:10px 0}
+    section p:last-child,section ol:last-child{margin-bottom:0}
+    dl{margin:18px 0 0}
+    .mode{display:grid;grid-template-columns:27% 1fr;gap:10px;padding:18px 0;border-top:1px solid var(--line)}
+    dt{font-weight:700}
+    dd{margin:0}
+    .mode:last-child{padding-bottom:0}
+    .note{border-left:4px solid #a28ae8;padding:2px 16px;margin:20px 0 0}
+    ol{padding-left:1.4em}
+    li+li{margin-top:10px}
+    code{font-size:.94em;overflow-wrap:anywhere}
+    .minor{font-size:15px;color:#365652}
+    footer{padding-top:28px}
+    @media(max-width:880px){
+      .mark{width:20%;right:3.5%}
+      .tagline,header small{max-width:77%}
+      header .links{gap:12px 16px;font-size:15px}
+    }
+    @media(max-width:700px){
+      main{width:91%;padding:18px 0 32px}
+      nav,.links,footer{gap:10px 15px;font-size:14px}
+      header{padding:28px 22px;margin-top:18px;border-radius:18px}
+      h2{font-size:clamp(20px,5.3vw,22px)}
+      .mark{width:62px;top:10px;right:14px;transform:none}
+      .platform{font-size:12px;letter-spacing:.02em;max-width:calc(100% - 50px)}
+      h1{font-size:clamp(32px,8.6vw,46px);margin-top:30px}
+      header small,.tagline{max-width:none}
+      header small span:last-child{display:block}
+      .tagline{margin-bottom:21px}
+      .download{justify-content:center;width:100%}
+      body{font-size:16px}
+      section{padding:26px 0}
+      .mode{display:block;padding:14px 0}
+      dd{margin-top:4px}
+    }
+  </style>
 </head>
 <body>
 <main>
-<h1>Mihomo Kill Switch for Windows</h1><p><strong>代理还连着，出口 IP 却变了，怎么办？</strong> Clash Kill Switch 可以分别保护整机和指定应用。开启应用的严格出口保护后，首次核验超时或 IP 不符就会撤销临时许可，停止旧代理连接。目标每 2 秒检查一次，观测有效期 6 秒。两次检查之间仍有时间差。</p>
-<p><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/latest">获取最新安装包、源码和 SHA-256</a> · <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows#readme">选择保护模式</a></p>
-<h2>从整机断流到单个应用的出口核验</h2>
-<ul><li><b>全局保护</b>　锁定上游，限制 TUN 消失后的直连。</li>
-<li><b>规则保护</b>　通过配套 Mihomo 核心联锁，核对防火墙接管状态。支持一键启用与失败回退。</li>
-<li><b>应用保护</b>　单独限制所选应用的联网路径，可持续核验预期出口 IP。</li>
-<li><b>常驻严格保护</b>　托盘退出或系统重启后仍可断网待命。默认关闭，与规则保护互斥，请在本机操作。</li></ul>
-<p>只需要 Claude 专项保护？<a href="/claude-desktop-protection/">查看独立工具与安装条件</a></p>
-<h2>Clash Kill Switch v1.4.3</h2>
-<p><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.3/Clash-Kill-Switch-v1.4.3-win-x64-Setup.exe">下载 Windows 11 x64 安装包</a> · <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.3">校验值与源码</a> · <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/installer/使用与应急恢复.md">升级与恢复</a></p>
-<p>升级前请备份配置、退出受保护应用。旧版用户请先按迁移说明处理原有规则和默认浏览器关联。</p>
-<h2>Claude Desktop Protection v1.0.8</h2>
-<p>独立保护 Claude Desktop、辅助进程和可选的专用浏览器。两个项目可以单独安装，也可按需联动。</p>
-<p><a href="https://github.com/makelifeasier/claude-desktop-protection/releases/download/v1.0.8/Claude-Desktop-Protection-v1.0.8-win-x64-Setup.exe">下载 Windows 11 x64 安装包</a> · <a href="https://github.com/makelifeasier/claude-desktop-protection/releases/tag/v1.0.8">校验值与源码</a> · <a href="https://github.com/makelifeasier/claude-desktop-protection/blob/main/docs/setup.md">安装指南</a></p>
-<h2>下载后如何校验？</h2>
-<p>两个正式版均永久免费，按 GPLv3 发布，暂未附 Windows 数字签名。请在 PowerShell 运行 <code>Get-FileHash .\安装包文件名.exe</code>，将结果与对应发布页的 SHA-256 比对。不一致时请勿运行。</p>
-<p lang="en">Code signing policy · <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/SIGNING.md">Clash Kill Switch</a> · <a href="https://github.com/makelifeasier/claude-desktop-protection/blob/main/SIGNING.md">Claude Desktop Protection</a></p>
-<h2>退出后保护还在吗？</h2><p>应用保护可在托盘退出和重启后继续生效。请核对实际状态，确认保护就绪后再启动相关应用。隔离环境测试未覆盖公网 IPv6 或公网 QUIC。</p><p lang="en">A Windows 11 kill switch for Clash Verge Rev and Mihomo. Lock down the whole machine, enforce Rule mode with a compatible core, or protect individual apps. Strict app mode checks the expected exit IP and revokes temporary access on a mismatch or timeout. Use the release assets for the current source and upgrade notes. Optional app protection can persist after exit. Public IPv6 and QUIC coverage remains unverified.</p><p><a href="https://makelifeasier.github.io/">← Make Life Easier · 全部工具</a></p></main></body></html>
+  <nav aria-label="站点导航">
+    <a href="/">← Make Life Easier</a>
+    <div class="links"><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows">GitHub</a><a href="#english" lang="en">English</a></div>
+  </nav>
+  <header>
+    <div class="platform">WINDOWS 11 x64　 /　 v1.4.3</div>
+    <h1>Clash Kill Switch</h1>
+    <p class="tagline">深度集成 Mihomo 内核的 Windows 多层网络防泄漏系统</p>
+    <div class="links">
+      <a class="download" href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.3/Clash-Kill-Switch-v1.4.3-win-x64-Setup.exe">
+        <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+        下载 Windows 安装包
+      </a>
+      <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.3">SHA-256 与源码</a>
+      <a href="#setup">安装与恢复</a>
+    </div>
+    <small><span>免费开源 · GPLv3</span>　<span>安装器未签名，请先核对 SHA-256。</span></small>
+    <svg class="mark" viewBox="0 0 264 266" fill="none" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">
+      <g stroke="#c5b5ff" stroke-width="3">
+        <path d="M22 172 132 116 242 172 132 230Z" fill="#38455d"/>
+        <path d="M22 134 132 78 242 134 132 192Z" fill="#766ba5"/>
+        <path d="M22 96 132 40 242 96 132 154Z" fill="#c5b5ff"/>
+      </g>
+      <g stroke="#102c30" stroke-width="7">
+        <path d="M107 95V72a25 25 0 1 1 50 0v23"/>
+        <rect x="95" y="84" width="74" height="50" rx="10" fill="#102c30"/>
+        <path d="m119 108 9 9 18-20" stroke="#e3dcff"/>
+      </g>
+      <path d="M22 96h-16v76h16M242 96h16v76h-16" stroke="#ded4ff" stroke-dasharray="2 7" stroke-width="2"/>
+    </svg>
+  </header>
+  <section>
+    <h2><span>代理还连着，</span><span>出口 IP 却变了怎么办？</span></h2>
+    <p>隧道断开时，你希望电脑停止直连。代理仍在线时，你可能只想让某个应用使用指定出口。Clash Kill Switch 可以为整机和单个应用分别设置保护，继续使用你已有的 Clash Verge Rev。</p>
+    <dl>
+      <div class="mode"><dt>全局保护</dt><dd>锁定上游并启用包层拦截，限制 TUN 消失后流量从物理网卡直接发出。固定节点可使用普通核心。</dd></div>
+      <div class="mode"><dt>规则保护</dt><dd>配套 Mihomo 内核在执行受保护的路由变更前，先请求服务临时阻断流量。变更后再核对运行模式、TUN 和防火墙接管状态。</dd></div>
+      <div class="mode"><dt>应用严格出口保护</dt><dd>服务核对专用代理进程、首跳和预期公网 IP。连续两次核验通过才临时放行。首次核验超时或出口不符时，服务会尝试撤销许可并停止旧代理，切断已有连接。</dd></div>
+      <div class="mode"><dt>常驻严格保护</dt><dd>退出托盘或重启 Windows 后，整机也能断网待命。此选项默认关闭，与规则保护互斥，开启前请确认能在本机恢复网络。</dd></div>
+    </dl>
+    <p class="note minor">严格出口保护需单独启用，以每 2 秒核验一次为目标，成功记录有效 6 秒。核验只反映观测请求的出口，两次检查之间仍有时间差。现有隔离测试未覆盖公网 IPv6 或公网 QUIC。</p>
+  </section>
+  <section>
+    <h2>如何选择断流保护工具？</h2>
+    <p>先看你想保护的是整机、特定应用还是一组子进程，再看代理异常时，工具会收回联网许可、切换节点还是关闭应用。项目文档将 Clash Kill Switch 与 12 款同类工具逐项对照，并附有对应版本的文档和源码。</p>
+    <div class="links">
+      <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows#同类项目对比">查看 GitHub 对比表 ↗</a>
+      <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/service/README.md">应用保护技术说明</a>
+    </div>
+  </section>
+  <section id="setup">
+    <h2>安装前，请先核对文件</h2>
+    <ol>
+      <li>使用 Windows 11 x64 和 Windows PowerShell 5.1。在安装包所在目录运行 <code>Get-FileHash .\安装包文件名.exe</code>，把示例文件名换成实际名称。结果应与<a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.3">发布页</a>的 SHA-256 一致。不一致时请勿运行。</li>
+      <li>升级前备份配置，退出受保护应用。旧版用户请先按迁移说明处理原有规则和浏览器关联。首次启动默认关闭保护。</li>
+      <li>规则保护需使用兼容的配套内核。v1.4.3 首先支持 Clash Verge Rev 2.5.10 的稳定服务核心和 Mihomo v1.19.33。“一键启用配套核心”会短暂断网并重启客户端，失败时会尝试回退。</li>
+      <li>严格出口保护需要服务托管的专用代理。请等到“已就绪”再启动应用。服务托管的应用规则在退出托盘后仍可生效。</li>
+    </ol>
+    <div class="links">
+      <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/installer/使用与应急恢复.md">安装、升级与应急恢复</a>
+      <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/SIGNING.md">代码签名政策</a>
+      <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/latest">最新正式版</a>
+    </div>
+  </section>
+  <section>
+    <h2><span>配套工具 · </span><span>Claude Desktop Protection</span></h2>
+    <p>Claude 桌面版、辅助进程与专用 Firefox 可由独立工具保护。两个项目可单独安装，也可按需联动。v1.0.8 安装器未签名，下载后请按上方步骤核对它自己的校验值。</p>
+    <div class="links">
+      <a href="/claude-desktop-protection/">独立项目官网</a>
+      <a href="https://github.com/makelifeasier/claude-desktop-protection/releases/download/v1.0.8/Claude-Desktop-Protection-v1.0.8-win-x64-Setup.exe">下载 v1.0.8</a>
+      <a href="https://github.com/makelifeasier/claude-desktop-protection/releases/tag/v1.0.8">校验值与源码</a>
+      <a href="https://github.com/makelifeasier/claude-desktop-protection/blob/main/docs/setup.md">安装指南</a>
+      <a href="https://github.com/makelifeasier/claude-desktop-protection/blob/main/SIGNING.md">签名政策</a>
+    </div>
+  </section>
+  <section lang="en" id="english">
+    <h2>Multi-layer network protection for Clash and Mihomo</h2>
+    <p>Clash Kill Switch integrates with Clash Verge Rev on Windows 11 x64. Its companion core requests a network hold before protected routing changes. In strict app mode, two successful checks unlock temporary access to a dedicated proxy. A mismatch or timeout triggers isolation. Checks are periodic, so an exit can change between observations.</p>
+    <p>Optional persistent protection can keep the PC offline after a reboot. It cannot run together with Rule protection. The installer is unsigned. Check the SHA-256 before running it.</p>
+    <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/latest">Latest release and checksums ↗</a>
+  </section>
+  <footer><a href="/">← 全部项目</a><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/issues">反馈问题</a></footer>
+</main>
+</body>
+</html>
