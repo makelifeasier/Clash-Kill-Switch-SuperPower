@@ -86,6 +86,9 @@ $state = @{
     ModeUnavailable       = $false
     CoreCompatibility     = 'Unavailable'
     CoreRecoveryHold      = $false
+    MaintenanceAttempted  = $false
+    RefreshCore           = $false
+    CorePromptOpen        = $false
     PreparedActivation    = $null
     ActivationHold        = $null
     Standby               = $false
@@ -96,7 +99,7 @@ $state = @{
 }
 
 $appName = T 'Mihomo 断线保护' 'Mihomo Kill Switch'
-$appVersion = '1.4.3'
+$appVersion = '1.4.4'
 $clientLabel = if ($MihomoConfig) {
     T '通用 Mihomo 配置' 'Custom Mihomo Config'
 } elseif (Test-Path -LiteralPath (Join-Path $env:APPDATA 'mihomo-party')) {
@@ -398,11 +401,19 @@ $coreSwitchBtn.SetBounds(340, 6, 190, 28)
 $coreOptsCard.Controls.Add($coreSwitchBtn)
 
 $coreOptsTitle = [Windows.Forms.Label]::new()
-$coreOptsTitle.Text = T '核心防护规则' 'Core Protection Rules'
+$coreOptsTitle.Text = T '核心防护规则' 'Core protection'
 $coreOptsTitle.Font = (New-AppearanceFont $appearance.Font 9 $script:IsZh 'Bold')
 $coreOptsTitle.ForeColor = $textPrimary
-$coreOptsTitle.SetBounds(14, 10, 200, 20)
+$coreOptsTitle.SetBounds(14, 10, 128, 20)
 $coreOptsCard.Controls.Add($coreOptsTitle)
+
+$chkAutoMaintainCore = [Windows.Forms.CheckBox]::new()
+$chkAutoMaintainCore.Text = T '自动维护配套核心' 'Auto-maintain core'
+$chkAutoMaintainCore.AutoCheck = $false
+$chkAutoMaintainCore.Checked = [bool]$savedSettings.AutoMaintainCore
+$chkAutoMaintainCore.SetBounds(146, 7, 190, 26)
+$detailsTip.SetToolTip($chkAutoMaintainCore, (T '经常使用规则保护时可开启。允许适配和恢复已核准的同版核心，期间会断网并重启 Clash Verge。' 'For frequent Rule use. Allows switching and restoring a verified matching core. This interrupts networking and restarts Clash Verge.'))
+$coreOptsCard.Controls.Add($chkAutoMaintainCore)
 
 $chkPinUpstream = [Windows.Forms.CheckBox]::new()
 $chkPinUpstream.Text = T '限制代理只连接已识别的上游 IP（严格模式，要求 GLOBAL 固定节点）' 'Pin proxy to resolved upstream IPs (Strict: GLOBAL fixed node)'
@@ -725,6 +736,7 @@ $pendingAction = @{ Pipeline = $null; Async = $null; Kind = $null; Settings = $n
 function Get-UiSelectedSettings {
     $extra = @($extraBox.Text -split '[,;\s]+' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
     [ordered]@{
+        AutoMaintainCore  = $chkAutoMaintainCore.Checked
         PinUpstreamIps    = $chkPinUpstream.Checked
         PacketLayerLock   = ($chkPacketLayer.Checked -and $chkPinUpstream.Checked)
         BlockPhysicalIpv6 = $true
@@ -861,7 +873,7 @@ function Update-TrayState {
     $residentSwitch.CheckState = if ($residentView -in 'Unknown','Incomplete') { 'Indeterminate' } elseif ($resident) { 'Checked' } else { 'Unchecked' }
     $residentSwitch.Enabled = $managedModeInstalled -and !$busy -and $residentView -ne 'Unknown'
     $residentHint = switch ($residentView) {
-        'Unknown' { T '正在等待 1.4.3 服务确认。需要安装版。' 'Waiting for the installed 1.4.3 service.' }
+        'Unknown' { T '正在等待 1.4.4 服务确认。需要安装版。' 'Waiting for the installed 1.4.4 service.' }
         'Incomplete' { T '规则不完整，请停止敏感传输并检查服务。' 'Incomplete rules. Stop sensitive transfers and check the service.' }
         'Off' { T '默认关闭。启用会阻断整机外网及远程连接，重启后仍有效。' 'Off by default. Blocks external and remote traffic, including after restart.' }
         default { T '已启用。关闭全局保护或退出托盘后，外网仍会阻断。' 'Enabled. Exiting or turning off Global keeps traffic blocked.' }
@@ -876,7 +888,7 @@ function Update-TrayState {
     $residentSwitch.ForeColor = if ($residentView -eq 'Incomplete') { $errRed } elseif ($resident) { $accentBlue } else { $textPrimary }
     $modeBtn.Text = if ($resident) { T '规则保护（常驻时禁用）' 'Rule · Always-on active' } elseif ($ruleMode) { T '已选择规则保护' 'Rule selected' } else { T '选择规则保护' 'Select Rule Protection' }
     $modeBtn.Visible = $managedModeInstalled
-    $modeBtn.Enabled = !$busy -and !$resident -and !$ruleMode
+    $modeBtn.Enabled = !$busy -and !$resident -and !$ruleMode -and !$state.CoreRecoveryHold
     $showRestore = $managedModeInstalled -and ($ruleMode -or $globalPending)
     $upstreamLabel.Visible = !$showRestore
     $restoreGlobalBtn.Visible = $showRestore
@@ -928,6 +940,7 @@ function Update-TrayState {
     }
     $exitItem.Enabled = !$busy
     $optsGroup.Enabled = !$busy
+    $chkAutoMaintainCore.Enabled = $managedModeInstalled -and !$busy
     $coreSwitchBtn.Enabled = $managedModeInstalled -and !$busy
     $coreSwitchBtn.Text = switch ($state.CoreCompatibility) {
         'Ready' { T '恢复原核心' 'Restore Original Core' }
@@ -958,7 +971,9 @@ function Update-TrayState {
     if ($state.ActivationHold) {
         $verified = try { $state.ActivationHold.IsActivationHoldVerified() } catch { $false }
         $statusLabel.Text = if (!$verified) { T '阻断未确认' 'Block unverified' } elseif ($state.Standby) { T '外网已阻断 · 待命' 'Offline standby' } else { T '外网已临时阻断' 'External traffic blocked' }
-        $statusHint.Text = if ($verified -and $resident) {
+        $statusHint.Text = if ($verified -and $state.CoreRecoveryHold) {
+            T '核心回退尚未确认。请在「防护选项」恢复原核心，退出托盘会解除临时阻断。' 'Core rollback unverified. Recover the original in Protection Options. Exiting releases this block.'
+        } elseif ($verified -and $resident) {
             T '临时阻断和常驻保护同时生效。请在托盘菜单解除临时阻断，常驻保护需单独关闭。' 'Both temporary and always-on blocks apply. Release the temporary block in the tray menu and turn off always-on separately.'
         } elseif ($verified) {
             T '退出托盘会解除临时阻断。请用缓存或手动指定的节点 IP 开启保护。' 'Exiting releases the block. Use cached or explicit upstream IPs.'
@@ -1095,10 +1110,12 @@ function Update-TrayState {
         }
         if ($state.ClientMode.Mode -eq 'rule' -and $uiSettings.PinUpstreamIps) {
             $statusLabel.Text = T '已检测到规则模式 · 保护未开启' 'Rule detected · protection off'
-            $statusHint.Text = if (!$state.ClientMode.Tun) {
-                T '请先开启 TUN。规则保护还需要运行配套的受管核心。' 'Enable TUN first. Rule protection also requires the managed core.'
-            } elseif (!$state.ClientMode.Interlock -or !$managedModeInstalled) {
-                T '当前核心未提供联锁。规则保护需要运行配套核心。使用普通核心时，可以切换到全局模式后开启全局保护。' 'No interlock detected. Run the managed core for Rule protection, or switch to Global and enable Global protection.'
+            $statusHint.Text = if (!$managedModeInstalled) {
+                T '规则保护需要包含配套核心的安装版。' 'Rule protection needs an installation with a managed core.'
+            } elseif (!$state.ClientMode.Tun) {
+                T '请先在 Clash Verge 开启 TUN，再点「选择规则保护」检查核心。' 'Enable TUN in Clash Verge, then select Rule protection to check the core.'
+            } elseif (!$state.ClientMode.Interlock) {
+                T '点击「选择规则保护」自动检查并适配核心。需要切换时会短暂断网并重启 Clash Verge。' 'Select Rule Protection to check and set up the core. Switching briefly blocks traffic and restarts Clash Verge.'
             } else {
                 T '客户端正在按规则分流。选择「规则保护」以验证核心和防火墙规则。' 'The client is routing by rule. Select Rule protection to verify the core and firewall.'
             }
@@ -1368,11 +1385,19 @@ function Close-IdleDriftWatcher {
 }
 
 $runWorkerAction = {
-    param($kind, $settings)
+    param($kind, $settings, [string]$expectedOriginal)
     $result = @{ Started = $null; Audit = $null; Message = $null; Warning = $false; ModeProtection = $null }
     switch ($kind) {
-        { $_ -in 'EnableManagedCore','RestoreOriginalCore' } {
-            $swap = Invoke-ManagedCoreChange ($kind -eq 'EnableManagedCore')
+        'CheckRuleCore' {
+            $result.RulePlan = Get-RuleCorePlan
+            return $result
+        }
+        { $_ -in 'EnableManagedCore','RestoreOriginalCore','MaintainManagedCore' } {
+            $maintenance = $kind -eq 'MaintainManagedCore'
+            if ($maintenance -and ($settings.AutoMaintainCore -isnot [bool] -or !$settings.AutoMaintainCore -or $TrayWorkerState.Session)) {
+                throw (T '未授权自动维护或全局保护仍在运行。' 'Maintenance was not authorized or Global is active.')
+            }
+            $swap = Invoke-ManagedCoreChange ($kind -ne 'RestoreOriginalCore') -Maintenance:$maintenance
             $result.CoreChange = $swap
             $result.Warning = $swap.Outcome -in 'RolledBack','RecoveryPending'
             $result.Message = switch ($swap.Outcome) {
@@ -1447,15 +1472,33 @@ $runWorkerAction = {
         }
         'SelectRuleProtection' {
             $controller = $null
-            try { $controller = Get-ModeProtectionController }
-            catch {
-                $null = Get-InstalledModeProtectionCore
-                if (!(Test-ModeCoreOffline)) {
-                    $client = Get-ClientModeSnapshot
-                    if ($client.Mode -eq 'rule' -and !$client.Interlock) {
-                        throw (T '已检测到 Rule，但当前核心没有可用的联锁接口。请先启用配套核心。现有保护未更改。' 'Rule was detected, but the running core has no usable interlock. Start the managed core. Existing protection was kept.')
+            if ($expectedOriginal) {
+                if ($expectedOriginal -cnotmatch '^[A-F0-9]{64}$' -or $TrayWorkerState.Session) {
+                    throw (T '切换条件已变化，现有保护保持不变。' 'Conditions changed. Existing protection was kept.')
+                }
+                $swap = Invoke-ManagedCoreChange $true -ExpectedOriginal $expectedOriginal
+                $result.CoreChange = $swap
+                if ($swap.Outcome -ne 'Enabled') {
+                    $result.Warning = $true
+                    $result.Message = if ($swap.Outcome -eq 'RolledBack') {
+                        T '已恢复原核心。规则保护未开启，临时阻断保留，请重试或从托盘解除。' 'Original core restored. Rule is off. Retry or release the temporary block from the tray.'
+                    } else {
+                        T '回退未确认，规则保护未开启。已保留临时阻断，请在防护选项恢复原核心。' 'Rollback unverified. Rule is off. The temporary block remains. Recover the original core in Protection Options.'
                     }
-                    throw (T '无法确认运行中的受管核心。请检查配套核心和控制管道。现有保护未更改。' 'Cannot verify the active managed core. Check its control pipe. Existing protection was kept.')
+                    return $result
+                }
+                $controller = Get-ModeProtectionController
+            } else {
+                try { $controller = Get-ModeProtectionController }
+                catch {
+                    $null = Get-InstalledModeProtectionCore
+                    if (!(Test-ModeCoreOffline)) {
+                        $client = Get-ClientModeSnapshot
+                        if ($client.Mode -eq 'rule' -and !$client.Interlock) {
+                            throw (T '当前核心的联锁不可用，请重新选择规则保护以检查适配。' 'Rule was detected but interlock is unavailable. Select Rule again to check compatibility.')
+                        }
+                        throw (T '无法确认运行核心，请重新选择规则保护以检查适配。' 'Cannot verify the running core. Select Rule again to check compatibility.')
+                    }
                 }
             }
             $null = Invoke-ModeProtectionBroker stage -Mode rule
@@ -1479,7 +1522,7 @@ $runWorkerAction = {
             $result.Message = if (!$controller) {
                 T '已选择规则保护，网络保持断开。请启动受信核心并在 Clash Verge 使用规则模式。' 'Rule protection selected. The network stays blocked until the approved core starts in Rule mode.'
             } elseif ($result.ModeProtection.Held) {
-                T '已选择规则保护。请在 Clash Verge 切到规则模式以恢复连接。' 'Rule protection selected. Switch Clash Verge to Rule to restore the connection.'
+                T '已选择规则保护，网络保持阻断。请确认 Clash Verge 已选择规则模式并开启 TUN。' 'Rule selected. Traffic remains blocked. Check Rule mode and TUN in Clash Verge.'
             } else {
                 T '规则保护已启用。' 'Rule protection is active.'
             }
@@ -1679,7 +1722,7 @@ function Complete-ActivationHold([string]$kind, $result) {
         Exit-ActivationHold
     }
 }
-function Queue-UiAction([string]$kind, [string]$caption) {
+function Queue-UiAction([string]$kind, [string]$caption, [string]$expectedOriginal = '') {
     if ($null -ne $pendingAction.Pipeline) { return }
     $pipeline = $null
     try {
@@ -1693,7 +1736,7 @@ function Queue-UiAction([string]$kind, [string]$caption) {
         }
         $pipeline = [PowerShell]::Create()
         $pipeline.Runspace = Get-TrayWorker
-        [void]$pipeline.AddScript($runWorkerAction.ToString()).AddArgument($kind).AddArgument($settings)
+        [void]$pipeline.AddScript($runWorkerAction.ToString()).AddArgument($kind).AddArgument($settings).AddArgument($expectedOriginal)
         $async = $pipeline.BeginInvoke()
     } catch {
         $startFailure = $_.Exception.Message
@@ -1720,6 +1763,40 @@ function Queue-UiAction([string]$kind, [string]$caption) {
     $actionTimer.Start()
 }
 
+function Start-RulePlan([string]$plan) {
+    if ($plan -in 'Ready','Offline') {
+        Queue-UiAction 'SelectRuleProtection' (T '正在交接到规则保护…' 'Switching to Rule protection...')
+        return
+    }
+    if ($plan -cnotmatch '^[A-F0-9]{64}$' -or $state.Session -or $state.Standby -or
+        $state.CoreRecoveryHold -or $state.ModeTransitionHold) {
+        [void][Windows.Forms.MessageBox]::Show($form,(T '无法安全切换核心，请先检查现有保护和核心状态。' 'Cannot switch safely. Check existing protection and core status.'),$appName,'OK','Warning')
+        return
+    }
+    if (!$chkAutoMaintainCore.Checked) {
+        $copy = T '规则保护需要配套核心。允许本次备份原核心并切换吗？程序会短暂阻断联网、重启 Clash Verge，核验后继续规则保护。失败会尝试回退。请在电脑前操作，远程连接可能中断。此操作不会开启自动维护。' 'Allow a one-time core switch for Rule protection? This backs up the original, blocks traffic, restarts Clash Verge and verifies the core before continuing. A failed switch attempts rollback. Remote access may disconnect. Auto-maintenance stays off.'
+        $state.CorePromptOpen = $true
+        try { $allowed = [Windows.Forms.MessageBox]::Show($form,$copy,$modeBtn.Text,'YesNo','Warning','Button2') -eq 'Yes' }
+        finally { $state.CorePromptOpen = $false }
+        if (!$allowed) {
+            $state.LastResult = T '已取消，未更换核心或修改保护。' 'Cancelled. Core and protection unchanged.'
+            Show-ActionStage $state.LastResult
+            return
+        }
+    }
+    Queue-UiAction 'SelectRuleProtection' (T '正在适配核心并开启规则保护…' 'Adapting core and enabling Rule protection...') $plan
+}
+
+function Test-CoreMaintenanceDue($snapshot) {
+    $policy = $snapshot.Policy
+    return ($chkAutoMaintainCore.Checked -and $snapshot.CoreCompatibility -eq 'Changed' -and
+        !$state.MaintenanceAttempted -and !$state.CorePromptOpen -and !$state.Exiting -and !$pendingAction.Pipeline -and
+        !$state.Session -and !$state.ActivationHold -and !$state.CoreRecoveryHold -and !$state.ModeTransitionHold -and !$state.Standby -and
+        !$snapshot.Unavailable -and $policy.Ok -is [bool] -and $policy.Ok -and $policy.Mode -eq 'off' -and
+        $policy.Held -is [bool] -and !$policy.Held -and $policy.Resident -is [bool] -and !$policy.Resident -and
+        $policy.RuleBoundary -is [bool] -and !$policy.RuleBoundary -and !$policy.ProtectionReady -and !$policy.LegacySpecializedPolicy)
+}
+
 $actionTimer.Add_Tick({
     if ($progressRing.Visible -and !$pendingAction.Async.IsCompleted) {
         $progressRing.Step(12)
@@ -1738,12 +1815,18 @@ $actionTimer.Add_Tick({
         $result = Get-CompletedTrayAction $pipeline $pendingAction.Async
         if ($result.CoreChange) {
             $modeRead.Generation++
+            $state.RefreshCore = $true
             if ($result.CoreChange.Hold) {
-                if ($state.ActivationHold) { $state.ActivationHold.Dispose() }
-                $state.ActivationHold = $result.CoreChange.Hold
+                $existing = $state.ActivationHold
+                if ($existing -and $existing.IsActivationHoldVerified()) {
+                    $result.CoreChange.Hold.Dispose()
+                } else {
+                    $state.ActivationHold = $result.CoreChange.Hold
+                    if ($existing -and $state.ActivationHold.IsActivationHoldVerified()) { $existing.Dispose() }
+                }
                 $state.CoreRecoveryHold = $true
-            } elseif ($state.CoreRecoveryHold) {
-                Exit-ActivationHold
+            } elseif ($state.CoreRecoveryHold -and $kind -eq 'RestoreOriginalCore' -and $result.CoreChange.Outcome -in 'Restored','RolledBack') {
+                if (!$state.Standby) { Exit-ActivationHold }
                 $state.CoreRecoveryHold = $false
             }
             $state.CoreCompatibility = switch ($result.CoreChange.Outcome) {
@@ -1756,7 +1839,9 @@ $actionTimer.Add_Tick({
                 [void][Windows.Forms.MessageBox]::Show($form,$detail,$appName,'OK','Warning')
             }
         }
-        Complete-ActivationHold $kind $result
+        if ($kind -ne 'SelectRuleProtection' -or !$result.CoreChange -or $result.CoreChange.Outcome -eq 'Enabled') {
+            Complete-ActivationHold $kind $result
+        }
         if ($result.Started) { Resume-ModeTransitionNetwork }
         if ($result.ModeProtection) { $state.ModeProtection = $result.ModeProtection; $state.ModeUnavailable = $false }
         if ($result.Audit) { $state.AuditSummary = $result.Audit }
@@ -1781,6 +1866,8 @@ $actionTimer.Add_Tick({
             $progressLabel.ForeColor = $errRed
             $state.LastResult = T "操作失败：$failure" "Operation failed: $failure"
             Show-ActionStage $state.LastResult
+        } elseif ($kind -eq 'CheckRuleCore') {
+            Set-ProgressRingActive $false
         } else {
             $progressPctLabel.Text = '100%'
             $message = switch ($kind) {
@@ -1802,6 +1889,8 @@ $actionTimer.Add_Tick({
     }
     if ($failure) {
         [void][Windows.Forms.MessageBox]::Show($failure, $appName, 'OK', 'Error')
+    } elseif ($kind -eq 'CheckRuleCore') {
+        Start-RulePlan $result.RulePlan
     }
 })
 
@@ -1862,19 +1951,47 @@ $toggleBtn.Add_Click($toggleAction)
 $toggleItem.Add_Click($toggleAction)
 $applyBtn.Add_Click($refreshAction)
 $applyItem.Add_Click($refreshAction)
+$chkAutoMaintainCore.Add_Click({
+    if ($pendingAction.Pipeline) { return }
+    $enable = !$chkAutoMaintainCore.Checked
+    if ($enable) {
+        $copy = T '经常使用规则保护时建议开启。允许今后开启规则保护时自动适配核心，并在更新恢复到上次核准的原版时，趁保护关闭自动换回配套核心。切换会短暂断网并重启 Clash Verge，远程连接可能中断。不支持的版本会跳过。现在授权吗？' 'Recommended for frequent Rule use. Allow automatic setup for Rule and repair when an update restores the same approved original while protection is off? This briefly blocks traffic and restarts Clash Verge. Remote access may disconnect. Unsupported versions are skipped.'
+        $state.CorePromptOpen = $true
+        try { $allowed = [Windows.Forms.MessageBox]::Show($form,$copy,$chkAutoMaintainCore.Text,'YesNo','Warning','Button2') -eq 'Yes' }
+        finally { $state.CorePromptOpen = $false }
+        if (!$allowed) { return }
+    }
+    try {
+        $preferences = Get-KillSwitchSettings
+        $preferences.AutoMaintainCore = $enable
+        Save-KillSwitchSettings $preferences
+        $chkAutoMaintainCore.Checked = $enable
+        $state.MaintenanceAttempted = $false
+        $state.RefreshCore = $true
+        $modeRead.Generation++
+        $state.LastResult = if ($enable) { T '已授权自动维护配套核心。' 'Automatic core maintenance authorized.' }
+            else { T '自动维护已关闭，当前核心保持不变。' 'Auto-maintenance off. Current core unchanged.' }
+        Show-ActionStage $state.LastResult
+    } catch {
+        [void][Windows.Forms.MessageBox]::Show($form,(T '自动维护设置保存失败，原设置保持不变。' 'Could not save auto-maintenance. Previous setting kept.'),$appName,'OK','Error')
+    }
+})
 $coreSwitchBtn.Add_Click({
     if ($pendingAction.Pipeline) { return }
     if ($state.ActivationHold -and !$state.CoreRecoveryHold) {
         [void][Windows.Forms.MessageBox]::Show($form,(T '请先结束当前的网络待命操作，再更换配套核心。' 'Finish the current standby operation before changing cores.'),$appName,'OK','Information')
         return
     }
-    $restore = $state.CoreCompatibility -in 'Ready','RecoveryPending'
+    $restore = $state.CoreRecoveryHold -or $state.CoreCompatibility -in 'Ready','RecoveryPending'
     $copy = if ($restore) {
         T '恢复之前保存的原核心。Clash Verge 和 TUN 会短暂重启。若官方更新已经替换原核心，程序会停止，不会覆盖更新。是否继续？' 'Restore the saved original core. Clash Verge and TUN will restart briefly. An official update will not be overwritten. Continue?'
     } else {
         T "配套核心让 Clash 切换模式时可以与 Kill Switch 同步交接规则。需要使用规则保护，或经常切换 Clash 模式时建议开启。`r`n`r`n支持 Clash Verge Rev 2.5.10 的稳定服务核心。请先关闭敏感应用及全局、规则和常驻保护，并在电脑前操作。切换会短暂阻断联网，失败会尝试恢复原核心。Clash 更新后会检查兼容性。现在切换？" "The managed core enables synchronized protection during Clash mode changes. Use it for Rule protection or if you switch modes frequently.`r`n`r`nSupported on the stable service core of Clash Verge Rev 2.5.10. Close sensitive apps and turn off Global, Rule and always-on protection first. Use locally. This briefly blocks connectivity and restores the previous core if switching fails. Updates are checked automatically. Switch now?"
     }
-    if ([Windows.Forms.MessageBox]::Show($form,$copy,$coreSwitchBtn.Text,'YesNo','Warning','Button2') -ne 'Yes') { return }
+    $state.CorePromptOpen = $true
+    try { $allowed = [Windows.Forms.MessageBox]::Show($form,$copy,$coreSwitchBtn.Text,'YesNo','Warning','Button2') -eq 'Yes' }
+    finally { $state.CorePromptOpen = $false }
+    if (!$allowed) { return }
     $kind = if ($restore) {'RestoreOriginalCore'} else {'EnableManagedCore'}
     Queue-UiAction $kind (T '正在切换并核验核心…' 'Switching and verifying the core...')
 })
@@ -1889,7 +2006,11 @@ $optionsApplyBtn.Add_Click({
         Update-TrayState
     }
 })
-$modeBtn.Add_Click({ Queue-UiAction 'SelectRuleProtection' (T '正在交接到规则保护…' 'Switching to Rule protection...') })
+$modeBtn.Add_Click({
+    if ($pendingAction.Pipeline) { return }
+    if ($state.CoreCompatibility -eq 'Ready' -and $state.ClientMode.Interlock -and !$state.CoreRecoveryHold) { Start-RulePlan 'Ready' }
+    else { Queue-UiAction 'CheckRuleCore' (T '正在检查规则保护所需的核心…' 'Checking the core for Rule protection...') }
+})
 $restoreGlobalBtn.Add_Click({ Queue-UiAction 'SelectGlobalProtection' (T '正在恢复全局保护…' 'Restoring Global protection...') })
 $validateBtn.Add_Click({ Queue-UiAction 'Validate' (T '正在校验规则…' 'Validating WFP filters...') })
 $probeBtn.Add_Click({ Queue-UiAction 'Probe' (T '正在检查 HTTPS 连通性…' 'Probing HTTPS connectivity...') })
@@ -2156,7 +2277,7 @@ $modeTimer.Add_Tick({
         $pipeline = [PowerShell]::Create()
         try {
             $pipeline.Runspace = $modeRead.Runspace
-            [void]$pipeline.AddScript('param($managed) Get-ModeReadback $managed').AddArgument($managedModeInstalled)
+            [void]$pipeline.AddScript('param($managed,$refresh) Get-ModeReadback $managed $refresh').AddArgument($managedModeInstalled).AddArgument($state.RefreshCore)
             $modeRead.RequestGeneration = $modeRead.Generation
             $modeRead.Async = $pipeline.BeginInvoke()
             $modeRead.Pipeline = $pipeline
@@ -2178,6 +2299,8 @@ $modeTimer.Add_Tick({
                 Show-ActionStage $state.LastResult
             }
             $state.CoreCompatibility = $snapshot.CoreCompatibility
+            $state.RefreshCore = $false
+            if ($snapshot.CoreCompatibility -in 'Ready','Stock') { $state.MaintenanceAttempted = $false }
         }
         $state.ModeUnavailable = $snapshot.Unavailable
         if (!$snapshot.Unavailable) { $state.ModeProtection = $snapshot.Policy }
@@ -2189,6 +2312,10 @@ $modeTimer.Add_Tick({
             $trayIcon.ShowBalloonTip(4500, $appName, $message, 'Warning')
         }
         Update-TrayState
+        if (Test-CoreMaintenanceDue $snapshot) {
+            $state.MaintenanceAttempted = $true
+            Queue-UiAction 'MaintainManagedCore' (T '正在恢复上次核准的配套核心…' 'Restoring the approved managed core...')
+        }
     } catch {
         if (!$pendingAction.Pipeline -and $modeRead.RequestGeneration -eq $modeRead.Generation) {
             $state.ClientMode = $null

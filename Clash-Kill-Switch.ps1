@@ -96,6 +96,7 @@ function Exit-NamedMutex([Threading.Mutex]$NamedMutex) {
 
 function Get-DefaultKillSwitchSettings {
     [ordered]@{
+        AutoMaintainCore  = $false
         PinUpstreamIps    = $true
         PacketLayerLock   = $true
         BlockPhysicalIpv6 = $true
@@ -112,7 +113,7 @@ function Get-KillSwitchSettings {
             $raw = Get-Content -LiteralPath $script:SettingsPath -Raw -Encoding UTF8
             if (![string]::IsNullOrWhiteSpace($raw)) {
                 $parsed = $raw | ConvertFrom-Json
-                foreach ($key in @('PinUpstreamIps', 'PacketLayerLock', 'AllowLan')) {
+                foreach ($key in @('PinUpstreamIps', 'PacketLayerLock', 'AllowLan', 'AutoMaintainCore')) {
                     if ($parsed.$key -is [bool]) { $defaults[$key] = $parsed.$key }
                 }
                 if ($null -ne $parsed.ExtraAllowedIps) {
@@ -130,6 +131,7 @@ function Save-KillSwitchSettings([hashtable]$Settings) {
     if ([string]::IsNullOrWhiteSpace($script:SettingsPath)) { return }
     # Never persist dynamically resolved public proxy IPs here; only booleans and explicit user entries.
     $payload = [ordered]@{
+        AutoMaintainCore  = ($Settings.AutoMaintainCore -is [bool] -and $Settings.AutoMaintainCore)
         PinUpstreamIps    = [bool]$Settings.PinUpstreamIps
         PacketLayerLock   = ([bool]$Settings.PacketLayerLock -and [bool]$Settings.PinUpstreamIps)
         BlockPhysicalIpv6 = $true
@@ -229,6 +231,27 @@ function Get-ClashAppDataDir {
     return $present[0].Dir
 }
 
+# Verge replaces its generated YAML atomically during startup. Do not keep a
+# non-delete-sharing handle open while it is publishing the new configuration.
+function Read-MihomoConfigHeader([string]$path) {
+    $stream = $reader = $null
+    try {
+        $stream = [IO.File]::Open($path, 'Open', 'Read', ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+        $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::UTF8, $true)
+        for ($i = 0; $i -lt 40; $i++) {
+            $line = $reader.ReadLine()
+            if ($null -eq $line) { break }
+            $line
+        }
+    } catch [IO.IOException] {
+        # A concurrent replacement may remove this generation. Fall back to the live pipes.
+    } catch [UnauthorizedAccessException] {
+        # Do not change the client's file permissions.
+    } finally {
+        if ($reader) { $reader.Dispose() } elseif ($stream) { $stream.Dispose() }
+    }
+}
+
 function Resolve-MihomoPipeName {
     $appDir = Get-ClashAppDataDir
     $pipeFilter = if ($appDir -match 'mihomo-party') { 'mihomo-party|mihomo' }
@@ -238,11 +261,12 @@ function Resolve-MihomoPipeName {
     $pipes = @([System.IO.Directory]::GetFiles('\\.\pipe\') |
         ForEach-Object { $_ -replace '^\\\\\.\\pipe\\', '' } |
         Where-Object { $_ -match '^[a-zA-Z0-9_.-]+$' -and $_ -match "(?i)$pipeFilter" })
+    if ($pipes.Count -eq 1) { return $pipes[0] }
     if ($appDir) {
         foreach ($cfgName in @('clash-verge.yaml', 'config.yaml', 'mihomo.yaml')) {
             $yamlPath = Join-Path $appDir $cfgName
             if (Test-Path -LiteralPath $yamlPath) {
-                foreach ($line in (Get-Content -LiteralPath $yamlPath -TotalCount 40 -Encoding UTF8 -ErrorAction SilentlyContinue)) {
+                foreach ($line in (Read-MihomoConfigHeader $yamlPath)) {
                     if ($line -match '^\s*external-controller-pipe:\s*[''"]?(?:\\\\\.\\pipe\\)?([^\s''"]+)[''"]?\s*$') {
                         $configured = $Matches[1]
                         if ($pipes.Count -eq 0 -or ($pipes -contains $configured)) { return $configured }
@@ -258,7 +282,6 @@ function Resolve-MihomoPipeName {
     }
     $production = @($pipes | Where-Object { $_ -like 'verge-mihomo-production-*' })
     if ($production.Count -eq 1) { return $production[0] }
-    if ($pipes.Count -eq 1) { return $pipes[0] }
     if ($pipes.Count -gt 1) { throw 'Multiple Mihomo controllers found. Specify the active MihomoConfig and ClashExe.' }
     return $null
 }
@@ -441,7 +464,7 @@ function Test-ModeCoreOffline {
     } catch { return $false }
 }
 
-function Get-ModeReadback([bool]$Managed) {
+function Get-ModeReadback([bool]$Managed, [bool]$RefreshCore = $false) {
     $client = Get-ClientModeSnapshot
     $policy = $null
     $failed = $false
@@ -454,7 +477,7 @@ function Get-ModeReadback([bool]$Managed) {
     }
     $compatibility = $null
     if ($Managed -and (Get-Command Get-ManagedCoreCompatibility -ErrorAction SilentlyContinue)) {
-        if (!$script:LastManagedCoreCheck -or ([datetime]::UtcNow - $script:LastManagedCoreCheck).TotalSeconds -ge 9) {
+        if ($RefreshCore -or !$script:LastManagedCoreCheck -or ([datetime]::UtcNow - $script:LastManagedCoreCheck).TotalSeconds -ge 9) {
             $script:LastManagedCoreCheck = [datetime]::UtcNow
             $script:ManagedCoreCompatibility = Get-ManagedCoreCompatibility
         }

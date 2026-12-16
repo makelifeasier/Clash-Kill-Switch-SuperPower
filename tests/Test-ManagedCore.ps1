@@ -57,6 +57,25 @@ function Get-ManagedCoreIdentity($paths) {
 Wait-ManagedCoreReady @{} 'expected' 'rule' $true $false
 Check ($script:observations -eq 4) 'restart resets the consecutive healthy observations'
 
+# A transient TUN reading cannot become the rollback target.
+$script:samples=0
+$script:unstable=$false
+function Get-ManagedCoreBaseline($paths) {
+    $script:samples++
+    $n=$script:samples
+    $id=if ($n -le 2) { 1 } else { 2 }
+    $on=if ($script:unstable) { $n % 2 -eq 0 } else { $n -ne 3 }
+    @{Identity=@{Id=$id;Started=$id;Hash='fixture'};Mode='rule';Tun=$on}
+}
+$stable=Get-StableManagedCoreBaseline @{}
+Check ($stable.Tun -and $stable.Identity.Id -eq 2 -and $script:samples -eq 6) 'stable TUN and process required'
+$script:samples=0
+$script:unstable=$true
+function T($zh,$en) { $en }
+$stopped=$false
+try { $null=Get-StableManagedCoreBaseline @{} } catch { $stopped=$_.Exception.Message -like 'Core, mode or TUN is not stable*' }
+Check ($stopped -and $script:samples -eq 6) 'unstable TUN rejected before any write'
+
 # Exercise Windows' actual file replacement with a temporary test record.
 function Set-ManagedCoreBackupOwner($path) {}
 function Test-ProtectedExecutablePath($path,[switch]$RequireTrustedAncestors) { $true }

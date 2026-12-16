@@ -1,4 +1,4 @@
-# Windows Clash Verge service-mode core switching. Loaded by the elevated tray.
+﻿# Windows Clash Verge service-mode core switching. Loaded by the elevated tray.
 function Get-ManagedCorePaths {
     $product = Split-Path -Parent $script:SettingsPath
     $verge = Join-Path $env:ProgramFiles 'Clash Verge'
@@ -108,7 +108,7 @@ function Get-ManagedCoreBaseline($paths) {
         if (!(Test-ProtectedExecutablePath $path -RequireTrustedAncestors)) { throw 'Clash Verge or the managed core is not in its protected install directory.' }
     }
     $vergeVersion = (Get-Item -LiteralPath $paths.Gui).VersionInfo.ProductVersion
-    if ($vergeVersion -ne '2.5.10') { throw 'Automatic switching is validated for Clash Verge Rev 2.5.10 only.' }
+    if ($vergeVersion -ne '2.5.10') { throw (T '仅支持 Clash Verge Rev 2.5.10，未更换核心。' 'Automatic switching is validated for Clash Verge Rev 2.5.10 only.') }
     $registered = Get-CimInstance Win32_Service -Filter "Name='clash_verge_service'"
     if (!$registered -or $registered.State -ne 'Running' -or $registered.StartName -ne 'LocalSystem' -or
         $registered.PathName.Trim('"') -ine $paths.ServiceImage) { throw 'The supported Clash Verge service is not running.' }
@@ -125,6 +125,24 @@ function Get-ManagedCoreBaseline($paths) {
         Mode = [string]$cfg.mode
         Tun = [bool]$cfg.tun.enable
     }
+}
+
+# During startup /configs can briefly report TUN off while the adapter is still up.
+# Never make a single transient reading the rollback target.
+function Get-StableManagedCoreBaseline($paths) {
+    $previous = $null
+    $count = 0
+    for ($i = 0; $i -lt 6; $i++) {
+        if ($i) { Start-Sleep -Milliseconds 400 }
+        $sample = Get-ManagedCoreBaseline $paths
+        $id = $sample.Identity
+        $key = '{0}:{1}:{2}:{3}:{4}' -f $id.Id,$id.Started,$id.Hash,$sample.Mode,$sample.Tun
+        if ($previous -cne $key) { $count = 0 }
+        $previous = $key
+        if ($sample.Tun -ne (Test-TunReady)) { $count = 0; continue }
+        if ((++$count) -ge 3) { return $sample }
+    }
+    throw (T '核心、模式或 TUN 尚未稳定，未执行切换。请稍后重试。' 'Core, mode or TUN is not stable. No switch was made. Try again shortly.')
 }
 
 function Wait-ManagedCoreReady($paths, [string]$hash, [string]$mode, [bool]$tun, [bool]$managed) {
@@ -201,7 +219,50 @@ function Publish-ManagedVergeCore($paths, [string]$source, [string]$hash, [strin
     } finally { $proc.Dispose() }
 }
 
-function Invoke-ManagedCoreChange([bool]$enable) {
+function Assert-ManagedCoreSwitchIdle {
+    $status = Invoke-ModeProtectionBroker status
+    if ($status.Ok -isnot [bool] -or !$status.Ok -or $status.Mode -isnot [string] -or $status.Mode -ne 'off') {
+        throw (T '请先确认全局、规则和常驻保护已关闭。现有保护保持不变。' 'Global, Rule and always-on protection must be off. Existing protection was kept.')
+    }
+    foreach ($key in 'Held','Resident','RuleBoundary','ProtectionReady','LegacySpecializedPolicy') {
+        if ($status.$key -isnot [bool] -or $status.$key) {
+            throw (T '无法确认防护已空闲，已取消核心切换。' 'Cannot confirm that protection is idle. Core switch cancelled.')
+        }
+    }
+    if ([ClashKillSwitch]::IsActive() -or [ClashKillSwitch]::ResidentHasObjects() -or
+        [ClashKillSwitch]::ModeInterlockHasObjects() -or [ClashKillSwitch]::RuleBoundaryHasObjects()) {
+        throw (T '检测到现有防护规则，无法自动切换核心。现有保护保持不变。' 'Protection rules are present. Existing protection was kept.')
+    }
+}
+
+function Assert-ManagedCoreSource($paths, $prior, $base, [string]$vendor) {
+    if (($prior -and $prior.Phase -eq 'Pending') -or $base.Identity.Hash -cne $vendor) {
+        throw (T '当前核心并非可核验的原版，或上次切换尚未恢复。请检查防护选项。' 'Check Protection Options. The current core is not verified stock or recovery is pending.')
+    }
+    $versionText = & $paths.Original -v
+    if ($LASTEXITCODE -ne 0 -or ($versionText -join ' ') -notmatch '\bv1\.19\.33(?=\s|$)') {
+        throw (T '仅支持 Mihomo v1.19.33 稳定核心。未覆盖或降级当前版本。' 'A matching stable v1.19.33 core is required. No downgrade was performed.')
+    }
+}
+
+# Read-only preflight. The actual switch repeats these checks under the core mutex.
+function Get-RuleCorePlan {
+    $paths = Get-ManagedCorePaths
+    $prior = Get-ManagedCoreRecord $paths
+    if ($prior -and $prior.Phase -eq 'Pending') {
+        throw (T '请先在「防护选项」恢复原核心。' 'Recover the original core in Protection Options first.')
+    }
+    try { $null = Get-ModeProtectionController; return 'Ready' } catch {}
+    $null = Get-InstalledModeProtectionCore
+    if (Test-ModeCoreOffline) { return 'Offline' }
+    Assert-ManagedCoreSwitchIdle
+    $base = Get-ManagedCoreBaseline $paths
+    $vendor = (Get-FileHash -LiteralPath $paths.Original).Hash
+    Assert-ManagedCoreSource $paths $prior $base $vendor
+    return $vendor
+}
+
+function Invoke-ManagedCoreChange([bool]$enable, [string]$ExpectedOriginal = '', [switch]$Maintenance) {
     $paths = Get-ManagedCorePaths
     $lock = [Threading.Mutex]::new($false,'Global\MihomoKillSwitch.ManagedCore')
     $held = $false
@@ -209,13 +270,13 @@ function Invoke-ManagedCoreChange([bool]$enable) {
     try {
         try { $held = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
         if (!$held) { throw 'Another core switch is in progress.' }
-        $modeState = Invoke-ModeProtectionBroker status
-        if (!$modeState.Ok -or $modeState.Mode -ne 'off' -or $modeState.Held -or $modeState.Resident -or [ClashKillSwitch]::IsActive()) {
-            throw 'Stop Global, Rule and always-on protection before changing cores. Existing rules were left in place.'
-        }
+        Assert-ManagedCoreSwitchIdle
         $prior = Get-ManagedCoreRecord $paths
         $approved = Get-InstalledModeProtectionCore
-        try { $base = Get-ManagedCoreBaseline $paths }
+        try {
+            $base = if (!$enable -and $prior.Phase -eq 'Pending') { Get-ManagedCoreBaseline $paths }
+                else { Get-StableManagedCoreBaseline $paths }
+        }
         catch {
             if ($enable -or !$prior -or $prior.Phase -ne 'Pending') { throw }
             foreach ($path in @($paths.Gui,$paths.Installer,$paths.ServiceImage,$paths.Live,$paths.Original)) {
@@ -235,10 +296,14 @@ function Invoke-ManagedCoreChange([bool]$enable) {
         }
         $vendor = (Get-FileHash -LiteralPath $paths.Original).Hash
         if ($enable) {
-            if (($prior -and $prior.Phase -eq 'Pending') -or $live -ne $vendor) { throw 'Restore the known service core before enabling a new build.' }
-            $versionText = & $paths.Original -v
-            if ($LASTEXITCODE -ne 0 -or ($versionText -join ' ') -notmatch '\bv1\.19\.33(?=\s|$)') {
-                throw 'The current stable core needs a matching managed build. No downgrade was performed.'
+            Assert-ManagedCoreSource $paths $prior $base $vendor
+            if ($ExpectedOriginal -and $ExpectedOriginal -cne $vendor) {
+                throw (T '确认后原核心已更换，请重新选择规则保护。' 'The original core changed after confirmation. Select Rule again.')
+            }
+            # Only undo a reset to the exact previously approved stock build.
+            if ($Maintenance -and (!$prior -or $prior.Phase -ne 'Enabled' -or $prior.Original -cne $vendor -or
+                $prior.Managed -ine $approved.Hash -or $prior.Verge -ne $base.Version)) {
+                throw (T '核心与上次核准的版本不一致，自动维护已跳过。请到防护选项检查。' 'Core differs from the previously approved build. Check Protection Options.')
             }
             $record = [pscustomobject]@{ Schema=1; Original=$live; Managed=$approved.Hash.ToUpperInvariant(); Verge=$base.Version; Mode=$base.Mode; Tun=$base.Tun; Phase='Pending' }
         } else {
@@ -264,6 +329,7 @@ function Invoke-ManagedCoreChange([bool]$enable) {
         }
         $barrier = [ClashKillSwitch]::HoldForModeTransition($false)
         if (!$barrier.IsActivationHoldVerified()) { throw 'Could not establish a temporary network block.' }
+        Assert-ManagedCoreSwitchIdle
         Save-ManagedCoreRecord $paths $record
         try {
             Stop-ManagedVerge $paths

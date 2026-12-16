@@ -43,7 +43,9 @@ jobs:
           & powershell.exe -NoProfile -File ./tests/Verify-Offline.ps1 -OutputDirectory $out -ManagedCoreDirectory $core
           if ($LASTEXITCODE) { throw 'Verification failed' }
           $exe = Get-Item "$out/setup-check.exe"
-          $exe = Rename-Item $exe.FullName 'Clash-Kill-Switch-v1.3.0-win-x64-Setup.exe' -PassThru
+          $version = $exe.VersionInfo.ProductVersion
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid installer version' }
+          $exe = Rename-Item -LiteralPath $exe.FullName -NewName "Clash-Kill-Switch-v$version-win-x64-Setup.exe" -PassThru
           New-Item -ItemType Directory dist
           Copy-Item $exe.FullName dist
           $hash = (Get-FileHash $exe.FullName).Hash

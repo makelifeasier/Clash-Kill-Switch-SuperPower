@@ -2,7 +2,7 @@
 
 **深度集成 Mihomo 内核的 Windows 多层网络防泄漏系统**
 
-[下载安装包 v1.4.3](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.3/Clash-Kill-Switch-v1.4.3-win-x64-Setup.exe) · [SHA-256 与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.3) · [安装与恢复](installer/使用与应急恢复.md) · [同类项目对比](#同类项目对比) · [官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/)
+[下载安装包 v1.4.4](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.4/Clash-Kill-Switch-v1.4.4-win-x64-Setup.exe) · [SHA-256 与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.4) · [安装与恢复](installer/使用与应急恢复.md) · [同类项目对比](#同类项目对比) · [官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/)
 
 **代理还连着，出口 IP 却变了。谁来收回应用的联网权限？**
 
@@ -12,7 +12,7 @@ Clash Kill Switch 让 Clash Verge Rev 用户可以分别保护整机和指定应
 - **连续两次核验通过，才临时放行。** 开启服务托管的严格出口保护后，程序核对专用代理进程、首跳和预期出口 IP。首次核验超时或出口不符时，服务会尝试撤销许可并停止旧代理，切断已有连接。[严格策略实现](service/AppGuard.Strict.cs)
 - **重启后也能断网待命。** 可选的常驻严格保护使用 Windows 筛选平台（WFP）的启动期和持久规则，在托盘退出后继续限制整机外网。[常驻规则实现](KillSwitch.cs)
 
-正式版 **v1.4.3** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
+正式版 **v1.4.4** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
 
 **Multi-layer network protection for Clash Verge Rev and Mihomo on Windows 11.** The companion core requests a network hold before protected routing changes. Strict app protection grants temporary access to a dedicated proxy after two consecutive checks. A mismatch or timeout triggers isolation. Optional persistent rules can keep the PC offline across reboots.
 
@@ -21,7 +21,7 @@ Clash Kill Switch 让 Clash Verge Rev 用户可以分别保护整机和指定应
 | 你要防什么 | 选择哪种保护 | 使用条件 |
 | --- | --- | --- |
 | TUN 消失后流量回落到直连 | **全局保护**，锁定上游并启用包层拦截 | 固定节点可使用普通核心 |
-| 日常分流时失去规则约束 | **规则保护**，在受控变更时联锁 | 需要实际运行兼容的配套核心 |
+| 日常分流时失去规则约束 | **规则保护**，在受控变更时联锁 | 兼容的原版核心可在开启时自动适配 |
 | 指定应用走错出口 | **应用保护**，可开启严格出口核验 | 严格模式需要服务托管和专用代理 |
 | 重启后 Clash 尚未启动 | **常驻严格保护**，整机断网待命 | 默认关闭，与规则保护互斥，需在本机操作 |
 
@@ -29,13 +29,17 @@ Clash Kill Switch 让 Clash Verge Rev 用户可以分别保护整机和指定应
 
 只需要 Claude 和专用 Firefox 的保护时，也可单独安装 [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection)。
 
-## 一键启用配套核心
+## 规则保护与自动维护配套核心
 
-在「防护选项」选择「一键启用配套核心」。需要规则保护，或经常切换 Clash 模式时建议开启。首次支持 Windows x64 的 Clash Verge Rev 2.5.10 稳定服务核心及 Mihomo v1.19.33。请在电脑前操作，先退出敏感应用并关闭全局、规则和常驻保护。
+点击首页「选择规则保护」。当前核心已经通过联锁检查时，程序直接交接保护。需要适配时，程序先检查本地安装包、运行核心和服务。确认兼容后会询问是否允许本次切换，取消不会更换核心或修改现有保护。也可从「防护选项」手动启用或恢复核心。
+
+自动切换支持 Windows x64 的 Clash Verge Rev 2.5.10 稳定服务核心及 Mihomo v1.19.33。切换会重启 Clash Verge 并短暂断网，远程连接可能中断。请在电脑前操作。若原版核心仍有全局、规则、常驻或未清理的拦截规则，程序会停止切换。请先退出敏感应用，再自行决定是否关闭现有保护。
 
 切换时会短暂阻断联网并重启 Clash Verge。程序保存原核心，通过 Clash Verge 自带的服务安装器更新服务核心，启动后确认核心身份、联锁、模式和 TUN。失败会尝试恢复原核心，并在恢复失败时保留临时阻断。成功后可从同一按钮恢复原核心。
 
-托盘定时检查核心兼容性。Clash 更新后如果更换了核心，界面会提示检查配套版本。程序不会自动重装，也不会拿旧配套核心覆盖较新的官方核心。Clash Verge 的订阅和用户配置由 Clash Verge 管理。
+「防护选项 → 自动维护配套核心」默认关闭。经常使用规则保护并能接受重启中断的用户可以勾选并确认授权。启用后，点击规则保护时不再逐次询问。托盘还会在检测到更新把核心换回上次核准的同一个原版、当前没有防护任务时，自动恢复配套核心。会重新核对原版和配套核心的哈希以及 Clash Verge 版本。不支持的版本、未知核心或未完成的回退不会被覆盖。手动恢复后不会触发后台重装。关闭开关保留当前核心。
+
+切换本身失败会尝试回退。若从规则保护入口发起，回退后临时阻断仍会保留，可以重试，或先退出敏感应用再从托盘解除。若核心切换成功但服务未确认接管，也会保留阻断。切换不会代替用户选择节点、修改订阅、启用 TUN 或改变 Clash 模式。请在 Clash Verge 选择 Rule 并打开 TUN，以程序显示规则保护就绪为准。
 
 ## 常驻严格保护（默认关闭）
 
@@ -60,7 +64,7 @@ Clash Kill Switch 让 Clash Verge Rev 用户可以分别保护整机和指定应
 
 ## 如何读懂托盘
 
-顶部显示从运行核心读取的 Global、Rule 或 Direct 和 TUN 状态。主卡片显示本程序的保护状态。客户端已使用 Rule 并不意味着防火墙已接管。普通核心可使用固定节点的全局保护，托盘会定期检查模式变化。规则保护还要求实际运行的受管核心提供联锁接口，服务确认 WFP 规则，且网络闸已经解除。在普通核心运行时选择规则保护会保留现状并说明原因。只有确认核心离线后才允许预先设置阻断，此时联网要等受管核心启动、切至 Rule 并通过检查。
+顶部显示从运行核心读取的 Global、Rule 或 Direct 和 TUN 状态。主卡片显示本程序的保护状态。客户端已使用 Rule 并不意味着防火墙已接管。普通核心可使用固定节点的全局保护，托盘会定期检查模式变化。规则保护还要求实际运行的受管核心提供联锁接口，服务确认 WFP 规则，且网络闸已经解除。运行中的普通核心通过兼容性检查后可按需适配。只有确认核心离线后才允许预先设置阻断，此时联网要等受管核心启动、切至 Rule 并通过检查。
 
 全局保护显示的选项取自已建立的会话。「上游未锁定」表示未限制代理核心的目标 IP，IPv4 包层拦截随之关闭，核心可走 DIRECT，既有直连也可能继续。上游锁定默认开启，可按需取消。由 Rule 联锁切回 Global 仍要求上游锁定和包层拦截。若显示「包层拦截已关闭」，在防护选项勾选该项并应用。若状态待确认，先核对客户端模式、TUN 与服务，再刷新节点。不要仅凭设置文件、代理客户端图标或一次连通请求判断防护有效。
 

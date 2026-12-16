@@ -6,7 +6,7 @@ foreach($path in 'Clash-Kill-Switch.ps1','Tray.ps1'){
     $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root $path),[ref]$null,[ref]$null)
     foreach($def in $ast.EndBlock.Statements){
         if($def -is [Management.Automation.Language.FunctionDefinitionAst] -and $def.Name -in
-            'Get-ClientModeSnapshot','Get-ModeReadback','Get-ClientModeText','Get-RuleDisplay','Sync-GlobalSession','Get-CompletedTrayAction'){
+            'Read-MihomoConfigHeader','Get-ClientModeSnapshot','Get-ModeReadback','Get-ClientModeText','Get-RuleDisplay','Sync-GlobalSession','Get-CompletedTrayAction'){
             . ([scriptblock]::Create($def.Extent.Text))
         }
     }
@@ -94,4 +94,20 @@ Assert-Status ($null -eq $state.ActiveSettings -and !$state.UpstreamFingerprint)
 $workerState.Session=$null
 Sync-GlobalSession
 Assert-Status (!$state.ActiveSettings -and !$state.Session) 'clear on disable'
+# Simulate Verge replacing its runtime YAML during controller discovery.
+$file=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N')+'.yaml')
+$replacement=$file+'.new'
+try {
+    [IO.File]::WriteAllLines($file,[string[]](1..42))
+    [IO.File]::WriteAllText($replacement,'next-generation')
+    $header=@(Read-MihomoConfigHeader $file | ForEach-Object {
+        if ($_ -eq '1') { [IO.File]::Replace($replacement,$file,[NullString]::Value) }
+        $_
+    })
+    Assert-Status ($header.Count -eq 40 -and $header[39] -eq '40') 'limit reads to the original header'
+    Assert-Status ((Read-MihomoConfigHeader $file) -eq 'next-generation') 'atomic replacement allowed while reading'
+} finally {
+    [IO.File]::Delete($file)
+    [IO.File]::Delete($replacement)
+}
 "PASS $count tray status and mode readback checks"
