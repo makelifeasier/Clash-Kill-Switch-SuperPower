@@ -1,25 +1,33 @@
-# Clash Kill Switch · Mihomo Kill Switch for Windows
+# Clash Kill Switch
 
-**代理还连着，出口 IP 却变了，怎么办？** Clash Kill Switch 可以分别保护整机和指定应用。开启应用的严格出口保护后，首次核验超时或 IP 不符就会撤销临时许可，停止旧代理连接。目标每 2 秒检查一次，观测有效期 6 秒。两次检查之间仍有时间差。
+**深度集成 Mihomo 内核的 Windows 多层网络防泄漏系统**
 
-| 你要防什么 | 选择哪种保护 |
-| --- | --- |
-| TUN 消失后流量回落到直连 | **全局保护**，锁定上游并启用包层拦截 |
-| 日常分流时失去规则约束 | **规则保护**，通过配套 Mihomo 核心联锁，确认防火墙已接管 |
-| 指定应用走错出口 | **应用保护**，可开启严格出口核验，检查代理实际使用的公网 IP |
-| 重启电脑后 Clash 还没启动 | **常驻严格保护**，托盘退出或重启后仍可断网待命 |
+[下载安装包 v1.4.3](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.3/Clash-Kill-Switch-v1.4.3-win-x64-Setup.exe) · [SHA-256 与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.3) · [安装与恢复](installer/使用与应急恢复.md) · [同类项目对比](#同类项目对比) · [官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/)
 
-常驻严格保护默认关闭，与规则保护互斥。开启前请确保能在本机操作并恢复网络。
+**代理还连着，出口 IP 却变了。谁来收回应用的联网权限？**
 
-A Windows 11 kill switch for Clash Verge Rev and Mihomo. Lock down the whole machine, enforce Rule mode with a compatible core, or protect individual apps. Strict app mode checks the expected exit IP and revokes temporary access on a mismatch or timeout.
+Clash Kill Switch 让 Clash Verge Rev 用户可以分别保护整机和指定应用。整机保护覆盖隧道中断和规则切换。对必须使用固定出口的应用，还能把联网权限和最近一次出口核验结果绑定起来。
 
-官方永久免费。允许依照 GPLv3 收费再分发，第三方收费不代表官方。另一个独立项目见 [claude-desktop-protection](https://github.com/makelifeasier/claude-desktop-protection)。
+- **先拦截，再切换。** 当路由配置变更触发联锁时，配套 Mihomo 内核会先请求服务阻断流量，确认后才应用变更。变更后核对运行模式、TUN 和防火墙状态，再按策略放行。[内核联锁补丁](core/Mihomo-v1.19.33-interlock.patch)
+- **连续两次核验通过，才临时放行。** 开启服务托管的严格出口保护后，程序核对专用代理进程、首跳和预期出口 IP。首次核验超时或出口不符时，服务会尝试撤销许可并停止旧代理，切断已有连接。[严格策略实现](service/AppGuard.Strict.cs)
+- **重启后也能断网待命。** 可选的常驻严格保护使用 Windows 筛选平台（WFP）的启动期和持久规则，在托盘退出后继续限制整机外网。[常驻规则实现](KillSwitch.cs)
 
-[下载安装包 v1.4.3](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.3/Clash-Kill-Switch-v1.4.3-win-x64-Setup.exe) · [校验值和源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.3) · [Code signing policy](SIGNING.md) · [GPLv3](LICENSE)
+正式版 **v1.4.3** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
 
-正式版 **v1.4.3**，适用于 Windows 11 x64 和 Windows PowerShell 5.1。正式发布历史见 [GitHub Releases](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)。Windows 安装器尚无 Authenticode 签名。
+**Multi-layer network protection for Clash Verge Rev and Mihomo on Windows 11.** The companion core requests a network hold before protected routing changes. Strict app protection grants temporary access to a dedicated proxy after two consecutive checks. A mismatch or timeout triggers isolation. Optional persistent rules can keep the PC offline across reboots.
 
-Clash Kill Switch 负责网络保护。它可以限制全局直连、保持 Rule 模式边界、限制所选应用的联网路径，并在严格模式下持续核验出口。Claude Desktop Protection 是独立可选程序，负责自己的代理、专用浏览器和应用启动。
+## 选择保护模式
+
+| 你要防什么 | 选择哪种保护 | 使用条件 |
+| --- | --- | --- |
+| TUN 消失后流量回落到直连 | **全局保护**，锁定上游并启用包层拦截 | 固定节点可使用普通核心 |
+| 日常分流时失去规则约束 | **规则保护**，在受控变更时联锁 | 需要实际运行兼容的配套核心 |
+| 指定应用走错出口 | **应用保护**，可开启严格出口核验 | 严格模式需要服务托管和专用代理 |
+| 重启后 Clash 尚未启动 | **常驻严格保护**，整机断网待命 | 默认关闭，与规则保护互斥，需在本机操作 |
+
+严格出口保护以每 2 秒核验一次为目标，成功记录有效 6 秒。每次核验只代表该次观测请求，不能保证每条连接都使用相同出口，也不能保证瞬时断流。请等到托盘显示“已就绪”再启动受保护应用。现有隔离测试未覆盖公网 IPv6 或公网 QUIC。
+
+只需要 Claude 和专用 Firefox 的保护时，也可单独安装 [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection)。
 
 ## 一键启用配套核心
 
@@ -98,6 +106,32 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 
 程序不会分发、安装或卸载 Firefox。启用过旧的外链分派、Claude 域名拦截或应用策略时，请先按[迁移说明](installer/使用与应急恢复.md)处理，不能直接把旧有规则视为已经移交。
+
+## 同类项目对比
+
+选型时，先区分两种情况。隧道断开时，防火墙需要拦住意外直连。代理仍在运行但出口变化时，仅检查 TUN 是否在线无法发现差异。
+
+下表对照 Clash Kill Switch v1.4.3 和 12 款相关工具。项目名链接到 2026 年 12 月 16 日核对的文档快照。只列有公开依据的能力，未列出不表示不支持。各项目的默认设置和适用平台不同，未做同环境泄漏率或响应时间排名。
+
+| 项目 | 保护对象或工作方式 | 关键动作与取舍 |
+| --- | --- | --- |
+| **Clash Kill Switch** | Clash Verge Rev 整机与指定应用 | 受管核心在受控配置变更前请求阻断。应用严格模式按出口核验结果临时放行。可选启动期断网。 |
+| [clash-egress-guard](https://github.com/tweetyluckless/clash-egress-guard/blob/cb4cdca848523623bfc5a85c5452cea87353ea2e/README.md) | Clash Verge Rev 整机 | 保护模式固定出口、拒绝 UDP，切回保护时核验出口并做停服务测试。 |
+| [daemon-killer](https://github.com/zhousiru/daemon-killer/blob/6257425febfbe8de2dfa21661b4d819e3d1208e7/README.md) | Clash TUN 与物理网卡 | 防火墙规则在守护进程退出后保留。Windows 按路径豁免核心，保留 DIRECT 分流。 |
+| [ProxyGauge](https://github.com/ValenLan/ProxyGauge/blob/84e08fe3155a8c98b944eeda3a7eabedec049dac/README.md) | 按 Windows 用户保护，支持 ARM64 | 交叉核对多个出口查询源，支持第二出口诊断，界面退出后持久规则仍在。 |
+| [Tunnel Guard](https://github.com/ed1ct7/tunnel-guard/blob/79e724572f7f90be9263ae3e0e82a3b40f9b1941/README.md) | v2rayN 与 Mihomo | 配合 Rule 与 TUN 管理整机防火墙和分流，也能手动阻断进程组。 |
+| [mihomo-service](https://github.com/virtuezo/mihomo-service/blob/65d69589f8b60f910c5f8513c6582bafcfeede3b/README.md) | Windows 服务托管整机 TUN | 持久规则在启动阶段生效，节点故障时可按顺序切换。 |
+| [Antlane](https://github.com/lprensoft/antlane/blob/c0489afee51fc5037ecb42b1d64e952053474711/README.md) | 分应用透明代理与子进程树 | 支持子进程继承、持久 WFP 阻断与 WSL 2 代理入口，适合会拉起多个辅助程序的工具链。 |
+| [Routa](https://github.com/c0010c/Routa/blob/462a61201f57223a84be15c4058250aa3106c7cf/README.md) | 应用与进程分流 | 按需开启 TUN，服务退出后保留持久阻断，[动态许可随会话结束而撤销](https://github.com/c0010c/Routa/blob/462a61201f57223a84be15c4058250aa3106c7cf/src-tauri/procsvc/src/wfp.rs#L3-L8)。 |
+| [Velo](https://github.com/DustScarbJ/Velo/blob/266c02181da31fe3f629ad9e5c2f0919ed29fd37/README.md) | 按应用和地区选择节点 | 可按 IP、地区和 ASN 筛选节点，目标节点全部失效时可[结束指定应用](https://github.com/DustScarbJ/Velo/blob/266c02181da31fe3f629ad9e5c2f0919ed29fd37/src/controller.py#L496-L514)。 |
+| [ExitLock](https://github.com/liuyun-c/ExitLock/blob/37c8af928dd30bdcbb27fa8974a9e43a28b189be/README.md) | 整机保护与特定 AI 服务 | 遇到未经确认的新出口时，可暂停选定服务，等待用户确认。 |
+| [KwikProxy](https://github.com/kanabicks/KwikProxy/blob/af49d2639746f1d9f28f25c0a4bf7fe496ece067/README.md) | 自带 Mihomo 的 Windows 客户端 | 使用动态 WFP 会话，持有会话的进程退出时自动清除相应过滤器。 |
+| [Claude VPN Guard](https://github.com/tianhuojeff/claude-vpn-guard/blob/860452a04bd9d14416d18094ef6883f7922d0e0b/README.md) | Claude 专用入口 | 持久规则限制连接，可核对出口国家、切换节点，并在异常时关闭 Claude。 |
+| [IpLeash](https://github.com/hosseinnarimanirad/IpLeash/blob/a66e231875060bf9ab0615cab5d90ffbc99b91b9/README.md) | 用整机公网 IP 判断指定程序能否联网 | 公网 IP 不符或无法获取时应用阻断规则。应用单独走代理时，实际出口可能与整机不同。 |
+
+这个样本里，Clash Kill Switch 的特点是把**内核级配置联锁、指定应用的出口核验与临时授权、整机启动期阻断**放进同一套工具。各项需按场景启用。若工作流依赖通用子进程继承，请注意本项目按程序路径或包家族识别应用，包外辅助程序需要单独选择。
+
+[应用身份与放行条件](service/README.md) · [严格模式测试用例](tests/service/StrictExitTests.cs) · [隔离客机测试矩阵](tests/guest/README.md)
 
 ## 从源码验证
 
