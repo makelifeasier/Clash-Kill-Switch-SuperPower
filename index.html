@@ -81,15 +81,15 @@
     <div class="links"><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows">GitHub</a><a href="#english" lang="en">English</a></div>
   </nav>
   <header>
-    <div class="platform">WINDOWS 11 x64　 /　 v1.4.4</div>
+    <div class="platform">WINDOWS 11 x64　 /　 v1.4.5</div>
     <h1>Clash Kill Switch</h1>
     <p class="tagline">深度集成 Mihomo 内核的 Windows 多层网络防泄漏系统</p>
     <div class="links">
-      <a class="download" href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.4/Clash-Kill-Switch-v1.4.4-win-x64-Setup.exe">
+      <a class="download" href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.5/Clash-Kill-Switch-v1.4.5-win-x64-Setup.exe">
         <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
         下载 Windows 安装包
       </a>
-      <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.4">SHA-256 与源码</a>
+      <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.5">SHA-256 与源码</a>
       <a href="#setup">安装与恢复</a>
     </div>
     <small><span>免费开源 · GPLv3</span>　<span>安装器未签名，请先核对 SHA-256。</span></small>
@@ -129,9 +129,9 @@
   <section id="setup">
     <h2>安装前，请先核对文件</h2>
     <ol>
-      <li>使用 Windows 11 x64 和 Windows PowerShell 5.1。在安装包所在目录运行 <code>Get-FileHash .\安装包文件名.exe</code>，把示例文件名换成实际名称。结果应与<a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.4">发布页</a>的 SHA-256 一致。不一致时请勿运行。</li>
+      <li>使用 Windows 11 x64 和 Windows PowerShell 5.1。在安装包所在目录运行 <code>Get-FileHash .\安装包文件名.exe</code>，把示例文件名换成实际名称。结果应与<a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.5">发布页</a>的 SHA-256 一致。不一致时请勿运行。</li>
       <li>升级前备份配置，退出受保护应用。旧版用户请先按迁移说明处理原有规则和浏览器关联。首次启动默认关闭保护。</li>
-      <li>在 Clash Verge Rev 中选择 Rule 并打开 TUN，再点「选择规则保护」。v1.4.4 可自动适配 Clash Verge Rev 2.5.10 的稳定服务核心和 Mihomo v1.19.33。首次切换请按提示确认。切换会短暂断网并重启客户端，失败时会尝试回退。</li>
+      <li>在 Clash Verge Rev 中选择 Rule 并打开 TUN，再点「选择规则保护」。v1.4.5 可自动适配 Clash Verge Rev 2.5.10 的稳定服务核心和 Mihomo v1.19.33。首次切换请按提示确认。切换会短暂断网并重启客户端，失败时会尝试回退。配套核心已就绪时，再次开启规则保护无需重启客户端。</li>
       <li>「防护选项」里的「自动维护配套核心」默认关闭。授权后，若更新恢复了上次核准的同一原版核心，托盘会在保护空闲时自动换回配套核心。手动恢复原版或遇到不支持的版本时会跳过。</li>
       <li>严格出口保护需要服务托管的专用代理。请等到“已就绪”再启动应用。服务托管的应用规则在退出托盘后仍可生效。</li>
     </ol>
