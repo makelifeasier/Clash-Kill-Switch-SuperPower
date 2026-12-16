@@ -103,28 +103,49 @@ function Get-ManagedCoreCompatibility {
     } catch { return 'Unavailable' }
 }
 
+# Construct only a local lookup key. Read a fresh service instance on every check,
+# including immediately before stopping Verge. Do not enumerate unrelated services.
+function Get-ManagedVergeService {
+    $key = New-CimInstance -ClassName Win32_Service -Key Name -Property @{Name='clash_verge_service'} -ClientOnly -ErrorAction Stop
+    $service = Get-CimInstance -InputObject $key -ErrorAction Stop
+    if (!$service -or $service.Name -ine 'clash_verge_service') { throw 'The Clash Verge service could not be identified.' }
+    return $service
+}
+
+function Get-ManagedVergeProcess($paths) {
+    $gui = @(Get-Process -Name 'clash-verge' -ErrorAction SilentlyContinue)
+    if ($gui.Count -ne 1 -or $gui[0].Path -ine $paths.Gui -or
+        $gui[0].SessionId -ne (Get-Process -Id $PID).SessionId) { throw 'Open the installed Clash Verge in this Windows session first.' }
+    return $gui[0]
+}
+
 function Get-ManagedCoreBaseline($paths) {
     foreach ($path in @($paths.Gui,$paths.Installer,$paths.ServiceImage,$paths.Live,$paths.Original,$paths.Package)) {
         if (!(Test-ProtectedExecutablePath $path -RequireTrustedAncestors)) { throw 'Clash Verge or the managed core is not in its protected install directory.' }
     }
     $vergeVersion = (Get-Item -LiteralPath $paths.Gui).VersionInfo.ProductVersion
     if ($vergeVersion -ne '2.5.10') { throw (T '仅支持 Clash Verge Rev 2.5.10，未更换核心。' 'Automatic switching is validated for Clash Verge Rev 2.5.10 only.') }
-    $registered = Get-CimInstance Win32_Service -Filter "Name='clash_verge_service'"
+    $registered = Get-ManagedVergeService
     if (!$registered -or $registered.State -ne 'Running' -or $registered.StartName -ne 'LocalSystem' -or
         $registered.PathName.Trim('"') -ine $paths.ServiceImage) { throw 'The supported Clash Verge service is not running.' }
-    $gui = @(Get-Process -Name 'clash-verge' -ErrorAction SilentlyContinue)
-    if ($gui.Count -ne 1 -or $gui[0].Path -ine $paths.Gui -or
-        $gui[0].SessionId -ne (Get-Process -Id $PID).SessionId) { throw 'Open the installed Clash Verge in this Windows session first.' }
+    $gui = Get-ManagedVergeProcess $paths
     $identity = Get-ManagedCoreIdentity $paths
     $cfg = (Invoke-MihomoPipeRequest $identity.Pipe '/configs' -ExpectedCoreHash $identity.Hash) | ConvertFrom-Json
     if ($cfg.mode -notin 'global','rule','direct' -or $cfg.tun.enable -isnot [bool]) { throw 'Cannot verify the current mode and TUN status.' }
     @{
         Version = $vergeVersion
-        Gui = $gui[0]
+        Gui = $gui
         Identity = $identity
         Mode = [string]$cfg.mode
         Tun = [bool]$cfg.tun.enable
     }
+}
+
+# Space the starts of successive probes. A slow hash or adapter check already
+# accounts for part of the interval; never shorten the gap between start times.
+function Wait-ManagedCoreSample([long]$elapsedMs, [int]$intervalMs) {
+    $remaining = $intervalMs - $elapsedMs
+    if ($remaining -gt 0) { Start-Sleep -Milliseconds $remaining }
 }
 
 # During startup /configs can briefly report TUN off while the adapter is still up.
@@ -132,8 +153,10 @@ function Get-ManagedCoreBaseline($paths) {
 function Get-StableManagedCoreBaseline($paths) {
     $previous = $null
     $count = 0
+    $sampleTimer = [Diagnostics.Stopwatch]::new()
     for ($i = 0; $i -lt 6; $i++) {
-        if ($i) { Start-Sleep -Milliseconds 400 }
+        if ($i) { Wait-ManagedCoreSample $sampleTimer.ElapsedMilliseconds 400 }
+        $sampleTimer.Restart()
         $sample = Get-ManagedCoreBaseline $paths
         $id = $sample.Identity
         $key = '{0}:{1}:{2}:{3}:{4}' -f $id.Id,$id.Started,$id.Hash,$sample.Mode,$sample.Tun
@@ -145,24 +168,49 @@ function Get-StableManagedCoreBaseline($paths) {
     throw (T '核心、模式或 TUN 尚未稳定，未执行切换。请稍后重试。' 'Core, mode or TUN is not stable. No switch was made. Try again shortly.')
 }
 
+# Verge 2.5.10 publishes its runtime YAML before starting the session core.
+# This is only a timing hint. Never use the file contents as a trust decision.
+function Get-ManagedRuntimeStamp {
+    $file = Join-Path (Get-ClashAppDataDir) 'clash-verge.yaml'
+    return (Get-Item -LiteralPath $file -Force -ErrorAction Stop).LastWriteTimeUtc.Ticks
+}
+
 function Wait-ManagedCoreReady($paths, [string]$hash, [string]$mode, [bool]$tun, [bool]$managed) {
-    $deadline = [datetime]::UtcNow.AddSeconds(24)
+    $total = [Diagnostics.Stopwatch]::StartNew()
+    $sampleTimer = [Diagnostics.Stopwatch]::new()
     $observed = $null
     $healthy = 0
     do {
-        Start-Sleep -Milliseconds 700
+        if ($sampleTimer.IsRunning) { Wait-ManagedCoreSample $sampleTimer.ElapsedMilliseconds 700 }
+        if ($total.ElapsedMilliseconds -ge 24000) { break }
+        $sampleTimer.Restart()
         try {
+            # A temporary service core can answer for several seconds, even after
+            # the GUI opens. Avoid connecting until the new runtime is published.
+            $gui = Get-ManagedVergeProcess $paths
+            $guiStarted = $gui.StartTime.ToUniversalTime().Ticks
+            $stamp = Get-ManagedRuntimeStamp
+            if ($stamp -lt $guiStarted) { throw 'Waiting for Verge to publish the session configuration.' }
             $active = Get-ManagedCoreIdentity $paths
-            if ($active.Hash -cne $hash) { throw 'Another core still answers the controller.' }
+            if ($active.Started -lt $stamp -or $active.Hash -cne $hash) { throw 'Another core still answers the controller.' }
             $cfg = (Invoke-MihomoPipeRequest $active.Pipe '/configs' -ExpectedCoreHash $hash) | ConvertFrom-Json
             if ($cfg.mode -ine $mode -or $cfg.tun.enable -isnot [bool] -or $cfg.tun.enable -ne $tun) { throw 'Mode or TUN changed.' }
             if ($tun -and !(Test-TunReady)) { throw 'TUN is still starting.' }
             if ($managed) { $null = Get-ModeProtectionController }
-            $key = '{0}:{1}' -f $active.Id,$active.Started
+            if ($gui.HasExited) { throw 'Clash Verge exited during startup.' }
+            $key = '{0}:{1}:{2}:{3}:{4}' -f $gui.Id,$guiStarted,$stamp,$active.Id,$active.Started
             if ($key -ne $observed) { $observed = $key; $healthy = 0 }
-            if ((++$healthy) -ge 3) { return }
+            if ((++$healthy) -ge 3) {
+                # A replacement with the same hash can race the last controller call.
+                $owner = Get-ManagedCorePipeOwner $active.Pipe
+                if ($owner.Id -ne $active.Id -or $owner.StartTime.ToUniversalTime().Ticks -ne $active.Started -or
+                    $owner.Path -ine $paths.Live -or $owner.HasExited -or $gui.HasExited -or (Get-ManagedRuntimeStamp) -ne $stamp) {
+                    throw 'The controller changed during the final check.'
+                }
+                return
+            }
         } catch { $observed = $null; $healthy = 0 }
-    } while ([datetime]::UtcNow -lt $deadline)
+    } while ($total.ElapsedMilliseconds -lt 24000)
     throw 'Clash Verge did not return with the expected core, mode and TUN.'
 }
 
@@ -173,7 +221,7 @@ function Stop-ManagedVerge($paths) {
             throw 'An unrelated Clash Verge process is running.'
         }
     }
-    $svc = Get-CimInstance Win32_Service -Filter "Name='clash_verge_service'"
+    $svc = Get-ManagedVergeService
     if (!$svc -or $svc.PathName.Trim('"') -ine $paths.ServiceImage -or
         !(Test-ProtectedExecutablePath $paths.ServiceImage -RequireTrustedAncestors)) { throw 'The Clash Verge service changed.' }
     foreach ($item in $gui) {

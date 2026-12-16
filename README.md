@@ -2,7 +2,7 @@
 
 **深度集成 Mihomo 内核的 Windows 多层网络防泄漏系统**
 
-[下载安装包 v1.4.4](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.4/Clash-Kill-Switch-v1.4.4-win-x64-Setup.exe) · [SHA-256 与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.4) · [安装与恢复](installer/使用与应急恢复.md) · [同类项目对比](#同类项目对比) · [官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/)
+[下载安装包 v1.4.5](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.5/Clash-Kill-Switch-v1.4.5-win-x64-Setup.exe) · [SHA-256 与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.5) · [安装与恢复](installer/使用与应急恢复.md) · [同类项目对比](#同类项目对比) · [官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/)
 
 **代理还连着，出口 IP 却变了。谁来收回应用的联网权限？**
 
@@ -12,7 +12,7 @@ Clash Kill Switch 让 Clash Verge Rev 用户可以分别保护整机和指定应
 - **连续两次核验通过，才临时放行。** 开启服务托管的严格出口保护后，程序核对专用代理进程、首跳和预期出口 IP。首次核验超时或出口不符时，服务会尝试撤销许可并停止旧代理，切断已有连接。[严格策略实现](service/AppGuard.Strict.cs)
 - **重启后也能断网待命。** 可选的常驻严格保护使用 Windows 筛选平台（WFP）的启动期和持久规则，在托盘退出后继续限制整机外网。[常驻规则实现](KillSwitch.cs)
 
-正式版 **v1.4.4** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
+正式版 **v1.4.5** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
 
 **Multi-layer network protection for Clash Verge Rev and Mihomo on Windows 11.** The companion core requests a network hold before protected routing changes. Strict app protection grants temporary access to a dedicated proxy after two consecutive checks. A mismatch or timeout triggers isolation. Optional persistent rules can keep the PC offline across reboots.
 
@@ -30,6 +30,8 @@ Clash Kill Switch 让 Clash Verge Rev 用户可以分别保护整机和指定应
 只需要 Claude 和专用 Firefox 的保护时，也可单独安装 [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection)。
 
 ## 规则保护与自动维护配套核心
+
+v1.4.5 缩短了首次适配和自动维护时的等待。配套核心已就绪时，再次开启规则保护会复用当前核心，无需重启 Clash Verge。需要换核时，程序会等待 Clash Verge 加载本次配置，连续三次核验通过并复查控制连接属于同一核心后，才会继续交接。
 
 点击首页「选择规则保护」。当前核心已经通过联锁检查时，程序直接交接保护。需要适配时，程序先检查本地安装包、运行核心和服务。确认兼容后会询问是否允许本次切换，取消不会更换核心或修改现有保护。也可从「防护选项」手动启用或恢复核心。
 

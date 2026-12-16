@@ -155,4 +155,12 @@ Check (($events -join ',') -eq 'switch,controller,stage,confirm') 'switch before
 $events.Clear()
 Start-RulePlan (Get-RuleCorePlan)
 Check (!$queued.Original -and $queued.Action -eq 'SelectRuleProtection' -and ($events -join ',') -eq 'controller') 'ready core needs no switch'
+$events.Clear()
+$r = & $action $queued.Action @{} $queued.Original
+Check (($events -join ',') -eq 'controller,stage,confirm' -and !$r.CoreChange) 'warm activation verifies the live controller without replacing it'
+$events.Clear()
+$fixture.ready=$false
+function Get-ClientModeSnapshot { @{Mode='rule';Interlock=$false} }
+Denied { & $action $queued.Action @{} $queued.Original } 'stale ready hint cannot grant a switch or stage protection'
+Check (!$events.Count) 'no side effects when the live controller changed'
 "PASS $script:count Rule core checks"
