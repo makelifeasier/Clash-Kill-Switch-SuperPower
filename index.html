@@ -3,19 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Clash Kill Switch for Windows 11 · Block before Clash Verge Rev changes routes</title>
-  <meta name="description" content="Switch Rule and Global without restarting Clash Verge Rev. Block before route changes, check app exit IPs, and add boot protection or Claude Desktop integration.">
-  <link rel="canonical" href="https://makelifeasier.github.io/mihomo-kill-switch-windows/">
-  <link rel="alternate" hreflang="en" href="https://makelifeasier.github.io/mihomo-kill-switch-windows/">
-  <link rel="alternate" hreflang="zh-CN" href="https://makelifeasier.github.io/mihomo-kill-switch-windows/zh/">
-  <link rel="alternate" hreflang="x-default" href="https://makelifeasier.github.io/mihomo-kill-switch-windows/">
+  <title>Clash Kill Switch · Block direct fallback and verify the exit IP</title>
+  <meta name="description" content="Block direct fallback on Windows 11. Switch Rule and Global without restarting Clash Verge Rev. Check exit IPs for selected apps and optionally start Windows offline.">
+  <link rel="canonical" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
+  <link rel="alternate" hreflang="en" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
+  <link rel="alternate" hreflang="zh-CN" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/">
+  <link rel="alternate" hreflang="x-default" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Clash Kill Switch for Windows 11 · Block before Clash Verge Rev changes routes">
-  <meta property="og:description" content="Switch Rule and Global without restarting Clash Verge Rev. Block before route changes, check app exit IPs, and add boot protection or Claude Desktop integration.">
-  <meta property="og:url" content="https://makelifeasier.github.io/mihomo-kill-switch-windows/">
+  <meta property="og:title" content="Clash Kill Switch · Block direct fallback and verify the exit IP">
+  <meta property="og:description" content="Block direct fallback on Windows 11. Switch Rule and Global without restarting Clash Verge Rev. Check exit IPs for selected apps and optionally start Windows offline.">
+  <meta property="og:url" content="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="zh_CN">
-  <meta property="og:image" content="https://makelifeasier.github.io/mihomo-kill-switch-windows/cover.png?v=154">
+  <meta property="og:image" content="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/cover.png?v=154">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
   <meta property="og:image:alt" content="Clash Kill Switch on Windows 11 with an English interface preview">
@@ -26,7 +26,7 @@
 </head>
 <body>
   <nav aria-label="Main navigation">
-    <a href="https://makelifeasier.github.io/mihomo-kill-switch-windows/"><svg class="mark" viewBox="0 0 264 266" fill="none" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">
+    <a href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/"><svg class="mark" viewBox="0 0 264 266" fill="none" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">
       <g stroke="#c5b5ff" stroke-width="3">
         <path d="M22 172 132 116 242 172 132 230Z" fill="#38455d"/>
         <path d="M22 134 132 78 242 134 132 192Z" fill="#766ba5"/>
@@ -42,7 +42,7 @@
     <div>
       <a class="wide" href="#protection">Protection</a>
       <a class="wide" href="#setup">Setup</a>
-      <a class="nav-git" href="https://github.com/makelifeasier/mihomo-kill-switch-windows">GitHub ↗</a>
+      <a class="nav-git" href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower">GitHub ↗</a>
       <a href="zh/" lang="zh-CN" hreflang="zh-CN">简体中文</a>
     </div>
   </nav>
@@ -51,14 +51,14 @@
       <div>
         <p class="kicker">WINDOWS 11 x64　 /　 v1.5.4</p>
         <h1>Clash Kill Switch</h1>
-        <p class="lead">Block traffic before routes change.<br>Verify the exit before apps connect.</p>
-        <p class="summary">Switch between Rule and Global without restarting Clash Verge Rev. The managed Mihomo core waits for Windows to block traffic first. Add boot protection, strict exit IP checks or the separate Claude Desktop Protection tool.</p>
+        <p class="lead">Block direct fallback.<br>Verify the exit before apps connect.</p>
+        <p class="summary">Keep split routing in Clash Verge Rev. Switch to Global without a restart. The managed Mihomo core waits for Windows to block traffic first. Protect the PC at boot or require two matching exit IP checks for selected apps.</p>
         <div class="actions">
-          <a class="cta" href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> Download for Windows</a>
-          <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4">Release notes</a>
+          <a class="cta" href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> Download for Windows</a>
+          <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.5.4">Release notes</a>
           <a href="#setup">Setup</a>
         </div>
-        <p class="safety">Free · GPLv3 · Unsigned installer. Verify the <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/SHA256SUMS.txt">SHA-256</a> before running it.</p>
+        <p class="safety">Free · GPLv3 · Unsigned installer. Verify the <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.5.4/SHA256SUMS.txt">SHA-256</a> before running it.</p>
       </div>
       <figure>
         <a class="shot" href="images/protection-en.png?v=154"><img src="images/protection-en.png?v=154" width="952" height="845" alt="Clash Kill Switch showing verified Rule protection and the Switch to Global button"></a>
@@ -81,7 +81,7 @@
           <h2>Both directions were faster on our PC.</h2>
           <p>We compared v1.5.3 with the final v1.5.4 candidate on one PC running Clash Verge Rev 2.6.0. Each made two round trips. Switching from Rule to Global averaged <strong>4.809 → 4.068 seconds</strong>. Returning to Rule averaged <strong>4.272 → 3.277 seconds</strong>.</p>
           <p>Across all four candidate switches, the client, service and core kept running. All 10 IPv4 HTTPS checks passed on the first try.</p>
-          <p class="muted">Timing ran from queuing the confirmed action to lifting the temporary block. It excludes app reconnection. With just two samples per direction, your times may differ. We did not test public IPv6 or QUIC. <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4">Read the test report ↗</a></p>
+          <p class="muted">Timing ran from queuing the confirmed action to lifting the temporary block. It excludes app reconnection. With just two samples per direction, your times may differ. We did not test public IPv6 or QUIC. <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.5.4">Read the test report ↗</a></p>
         </div>
       </section>
       <section id="protection">
@@ -94,13 +94,13 @@
           <div><dt>Windows starts before Clash</dt><dd><strong>Always-on protection</strong> can keep the PC offline through sign-ins, tray exits and reboots. It is off by default and cannot run with Rule protection. Enable it only if you can recover locally.</dd></div>
         </dl>
         <p class="muted">Strict checks target a two-second interval. A successful result is valid for six seconds. Each probe observes its own route, and the exit can change between checks.</p>
-        <div class="meta"><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/README.md#compare-12-tools">Compare 12 tools ↗</a><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/service/README.md">How App Protection works ↗</a></div>
+        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.md#compare-12-tools">Compare 12 tools ↗</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/service/README.md">How App Protection works ↗</a></div>
       </section>
       <section id="setup">
         <p class="eyebrow">GET STARTED</p>
         <h2>From download to verified protection</h2>
         <ol>
-          <li>On Windows 11 x64, download the <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe">installer</a> and <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/SHA256SUMS.txt">checksums</a>. In Windows PowerShell 5.1, run <code>Get-FileHash .\Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe -Algorithm SHA256</code> in the download folder. Stop if the hash differs.</li>
+          <li>On Windows 11 x64, download the <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe">installer</a> and <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.5.4/SHA256SUMS.txt">checksums</a>. In Windows PowerShell 5.1, run <code>Get-FileHash .\Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe -Algorithm SHA256</code> in the download folder. Stop if the hash differs.</li>
           <li>Install in a dedicated Program Files folder. Save your work and close sensitive apps before setup. A fresh installation starts with protection off.</li>
           <li>For split routing, enable TUN and select Rule in Clash Verge Rev. Choose <strong>Select Rule Protection</strong> in the tray. Review any prompt to replace the core. Replacing the core restarts Clash Verge Rev. Wait for <strong>Rule protection active</strong>.</li>
           <li>For a specific app, configure a dedicated service-managed proxy in <strong>App Protection</strong>. Set an allowed TCP first hop, trusted HTTPS observer and expected exit IP for strict checks. Wait for readiness before launching the app.</li>
@@ -108,8 +108,8 @@
         <details><summary>Which versions are supported?</summary><p>v1.5.4 bundles the stable Windows x64 service core for Clash Verge Rev 2.6.0 and Mihomo v1.19.35. The approved 2.5.10 / v1.19.33 package is available on demand. We verified switching without a restart on Clash Verge Rev 2.6.0.</p><p>Auto-maintenance is optional. With permission, the tray checks the signed catalog and file hashes while protection is idle. Upgrading across versions requires another opt-in. Unknown builds, failed checks and manual restoration leave the current core in place.</p></details>
         <details><summary>How do I change the display language?</summary><p>The installer and tray default to English on non-Chinese Windows systems. In the tray, choose Appearance → Display language → English → Save appearance. The setting takes effect on the next launch.</p></details>
         <details><summary>What do I need to switch modes?</summary><p>Choose a fixed proxy for GLOBAL in Clash Verge Rev. Keep TUN, upstream IP pinning and packet blocking on. Rule protection is unavailable while Always-on is active. Windows may briefly show hidden tray icons. Save your work first because remote sessions can disconnect.</p></details>
-        <details><summary>What if my PC stays offline?</summary><p>Keep sensitive apps closed. If the tray menu was unavailable, close any open menus and check that the Verge icon is accessible. Verify your proxy, TUN and managed core, then retry or return to the previous mode. If Always-on is enabled, quitting the tray leaves the block in place. Releasing it can immediately restore direct access. <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/installer/Recovery.md">Read the recovery instructions</a> first.</p></details>
-        <div class="meta"><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/installer/Recovery.md">Installation &amp; recovery</a><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/SIGNING.md">Signing policy</a><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4">Release files &amp; source</a></div>
+        <details><summary>What if my PC stays offline?</summary><p>Keep sensitive apps closed. If the tray menu was unavailable, close any open menus and check that the Verge icon is accessible. Verify your proxy, TUN and managed core, then retry or return to the previous mode. If Always-on is enabled, quitting the tray leaves the block in place. Releasing it can immediately restore direct access. <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/installer/Recovery.md">Read the recovery instructions</a> first.</p></details>
+        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/installer/Recovery.md">Installation &amp; recovery</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/SIGNING.md">Signing policy</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.5.4">Release files &amp; source</a></div>
       </section>
       <section class="companion">
         <p class="eyebrow">SEPARATE DOWNLOAD</p>
@@ -127,9 +127,9 @@
   </main>
   <footer>
     <a href="/">← More projects by makelifeasier</a>
-    <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/README.md">Read the documentation ↗</a>
-    <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/1">Leave a message ↗</a>
-    <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/issues">Report an issue ↗</a>
+    <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.md">Read the documentation ↗</a>
+    <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1">Leave a message ↗</a>
+    <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/issues">Report an issue ↗</a>
   </footer>
 </body>
 </html>
