@@ -200,14 +200,11 @@ function Test-ProtectedExecutablePath([string]$Path, [switch]$RequireTrustedAnce
             if (!$owner -or $allowedSids -notcontains $owner.Value) { return $false }
         }
         $mask = if ($isLeafOrParent) { $leafWriteMask } else { $ancestorDangerMask }
-        foreach ($ace in $acl.Access) {
+        foreach ($ace in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
             if ($ace.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
             if (($ace.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
             if (([int64]$ace.FileSystemRights -band [int64]$mask) -eq 0) { continue }
-            try {
-                $sid = $ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
-                if ($allowedSids -notcontains $sid) { return $false }
-            } catch { return $false }
+            if ($allowedSids -notcontains $ace.IdentityReference.Value) { return $false }
         }
         $depth++
         $cur = if ($cur.PSIsContainer) { $cur.Parent } else { $cur.Directory }
@@ -254,8 +251,7 @@ function Read-MihomoConfigHeader([string]$path) {
     }
 }
 
-function Resolve-MihomoPipeName {
-    $appDir = Get-ClashAppDataDir
+function Resolve-MihomoPipeName([string]$appDir = (Get-ClashAppDataDir)) {
     $pipeFilter = if ($appDir -match 'mihomo-party') { 'mihomo-party|mihomo' }
         elseif ($appDir -match 'FlClash') { 'flclash|mihomo' }
         elseif ($appDir -match 'clash-nyanpasu') { 'clash-nyanpasu|nyanpasu|mihomo' }
@@ -295,7 +291,7 @@ function Get-MihomoClientContext {
         return @{
             Directory = $directory
             Config = Join-Path $directory 'clash-verge.yaml'
-            Pipe = Resolve-MihomoPipeName
+            Pipe = Resolve-MihomoPipeName $directory
         }
     }
 
@@ -381,12 +377,24 @@ function ConvertFrom-HttpResponseBytes([byte[]]$Bytes, [int]$ExpectedStatus = 20
     }
 }
 
-# Use larger reads for the full SHA-256 of each image. Never reuse a digest
-# between controller calls, even for the same path, PID or file timestamp.
+# The switching worker holds the original read handle without write/delete
+# sharing. Still reopen on every check, including every authenticated request.
 function Get-CoreImageHash([string]$path) {
     $stream = [IO.FileStream]::new($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read, 65536)
-    try { return (Get-FileHash -InputStream $stream -Algorithm SHA256 -ErrorAction Stop).Hash }
-    finally { $stream.Dispose() }
+    try {
+        $reads = $ExecutionContext.SessionState.PSVariable.GetValue('switchImageReads')
+        $scoped = $null -ne $reads -and $path -cmatch '\A[A-Za-z]:\\[^:]+\.exe\z'
+        if ($scoped -and $reads.ContainsKey($path)) {
+            $held = $reads[$path]
+            if ([ClashKillSwitch]::SameCoreImage($held.Stream, $stream)) { return $held.Hash }
+        }
+        $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256 -ErrorAction Stop).Hash
+        if ($scoped -and !$reads.ContainsKey($path)) {
+            $reads.Add($path, @{ Stream=$stream; Hash=$hash })
+            $stream = $null
+        }
+        return $hash
+    } finally { if ($stream) { $stream.Dispose() } }
 }
 
 function Invoke-MihomoPipeRequest(
@@ -1139,9 +1147,12 @@ function New-KillSwitchOptionsFromSettings([hashtable]$Settings, [uint32]$TunIfI
     }
 }
 
-function Get-SublayerAuditSummary([switch]$Chinese) {
+function Get-SublayerAuditSummary([switch]$Chinese, $PendingAudit = $null) {
     try {
-        $items = @([ClashKillSwitch]::AuditHighWeightSublayers([ClashKillSwitch]::SwitchSublayerWeight))
+        $items = @(
+            if ($null -ne $PendingAudit) { $PendingAudit.GetAwaiter().GetResult() }
+            else { [ClashKillSwitch]::AuditHighWeightSublayers([ClashKillSwitch]::SwitchSublayerWeight) }
+        )
         $conflicts = @($items | Where-Object { !$_.IsKnownGuard -and $_.HardPermitCount -gt 0 })
         $knownGuards = @($items | Where-Object { $_.IsKnownGuard })
         [pscustomobject]@{

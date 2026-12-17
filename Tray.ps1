@@ -99,7 +99,7 @@ $state = @{
 }
 
 $appName = 'Clash Kill Switch'
-$appVersion = '1.5.3'
+$appVersion = '1.5.4'
 $clientLabel = if ($MihomoConfig) {
     T '通用 Mihomo 配置' 'Custom Mihomo Config'
 } elseif (Test-Path -LiteralPath (Join-Path $env:APPDATA 'mihomo-party')) {
@@ -885,7 +885,7 @@ function Update-TrayState {
     $residentSwitch.CheckState = if ($residentView -in 'Unknown','Incomplete') { 'Indeterminate' } elseif ($resident) { 'Checked' } else { 'Unchecked' }
     $residentSwitch.Enabled = $managedModeInstalled -and !$busy -and $residentView -ne 'Unknown'
     $residentHint = switch ($residentView) {
-        'Unknown' { T '正在等待 1.5.3 服务确认。需要安装版。' 'Waiting for the installed 1.5.3 service.' }
+        'Unknown' { T '正在等待 1.5.4 服务确认。需要安装版。' 'Waiting for the installed 1.5.4 service.' }
         'Incomplete' { T '规则不完整，请停止敏感传输并检查服务。' 'Incomplete rules. Stop sensitive transfers and check the service.' }
         'Off' { T '默认关闭。启用会阻断整机外网及远程连接，重启后仍有效。' 'Off by default. Blocks external and remote traffic, including after restart.' }
         default { T '已启用。关闭全局保护或退出托盘后，外网仍会阻断。' 'Enabled. Exiting or turning off Global keeps traffic blocked.' }
@@ -1476,9 +1476,12 @@ $runWorkerAction = {
     # If the live switch returned but the final WFP handoff fails, keep
     # both the UI's dynamic block and a verified service-side block.
     $hotTarget = $null
+    $pendingAudit = $null
     trap {
+        $fault = $_
         if ($hotTarget) { Set-VerifiedModeHold $hotTarget }
-        throw $_
+        if ($pendingAudit) { try { $null = $pendingAudit.GetAwaiter().GetResult() } catch {} }
+        throw $fault
     }
     $replaceGlobal = {
         Save-KillSwitchSettings $settings
@@ -1490,7 +1493,14 @@ $runWorkerAction = {
         $TrayWorkerState.Session = $result.Started.Session
         $old.Dispose()
     }
-    switch ($kind) {
+    # Local to this invocation, even when the worker runspace is reused. Do
+    # not hold binaries open while installing or restoring a managed core.
+    $switchImageReads = $null
+    if (!$expectedOriginal -and ($kind -eq 'SelectGlobalProtection' -or
+        ($kind -eq 'SelectRuleProtection' -and ($TrayWorkerState.Session -or $settings.SwitchVergeMode -eq $true)))) {
+        $switchImageReads = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    }
+    try { switch ($kind) {
         'CheckRuleCore' {
             $result.RulePlan = Get-RuleCorePlan -InspectOnly
             return $result
@@ -1640,6 +1650,7 @@ $runWorkerAction = {
                 }
             }
             $result.ModeProtection = Invoke-ModeProtectionBroker status
+            if ($hotTarget) { try { $pendingAudit = [ClashKillSwitch]::BeginSwitchAudit() } catch {} }
             if ($switchMode) { $result.ClientMode = Assert-VergeMode $controller 'rule' -PassThru }
             $result.Message = if (!$controller) {
                 T '已选择规则保护，网络保持断开。请启动受信核心并在 Clash Verge 使用规则模式。' 'Rule protection selected. The network stays blocked until the approved core starts in Rule mode.'
@@ -1671,6 +1682,7 @@ $runWorkerAction = {
             # Confirm the existing mode only after WFP is installed. Never patch a hidden core mode.
             Assert-VergeMode $controller 'global'
             $null = Invoke-MihomoPipeRequest $controller.Pipe '/clashkill-interlock' -Method POST -ExpectedCoreHash $controller.Hash
+            if ($hotTarget) { try { $pendingAudit = [ClashKillSwitch]::BeginSwitchAudit() } catch {} }
             $result.ClientMode = Assert-VergeMode $controller 'global' -PassThru
             $result.ModeProtection = Invoke-ModeProtectionBroker status
             $result.Warning = [bool]$result.ModeProtection.Held
@@ -1725,6 +1737,11 @@ $runWorkerAction = {
                 } else { T 'TUN HTTPS 探活正常。' 'TUN HTTPS probe passed.' }
             }
         }
+    } } finally {
+        if ($null -ne $switchImageReads) {
+            foreach ($heldImage in $switchImageReads.Values) { $heldImage.Stream.Dispose() }
+            $switchImageReads.Clear()
+        }
     }
     if ($hotTarget -and (!$result.ModeProtection.ProtectionReady -or $result.ModeProtection.Held)) {
         throw (T '新保护尚未就绪，已保持阻断。请检查模式和 TUN 后重试。' 'New protection is not ready. Traffic stays blocked. Check mode and TUN, then retry.')
@@ -1736,7 +1753,7 @@ $runWorkerAction = {
         $result.ModeProtection = Invoke-ModeProtectionBroker status
     }
     if ($kind -ne 'Disable') {
-        try { $result.Audit = (Get-SublayerAuditSummary -Chinese:$script:IsZh).Summary }
+        try { $result.Audit = (Get-SublayerAuditSummary -Chinese:$script:IsZh -PendingAudit $pendingAudit).Summary }
         catch { $result.Audit = T "巡检暂不可用：$($_.Exception.Message)" "Audit unavailable: $($_.Exception.Message)" }
     }
     $result

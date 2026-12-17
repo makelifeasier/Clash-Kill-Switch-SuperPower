@@ -2,6 +2,15 @@
 
 [Releases](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases) · [English setup](installer/Recovery.md) · [简体中文](README.zh-CN.md)
 
+## v1.5.4
+
+**Faster Rule and Global switching.** During a switch, Clash Kill Switch keeps the original core file open for reading. It reopens the path on each check and reuses a SHA-256 result only if the file identity still matches. Otherwise it computes the full hash again. A read-only firewall inspection can run alongside status checks. The three stability checks, spaced at least 700 ms apart, still run before traffic resumes.
+
+Switching still briefly blocks traffic and closes existing proxy connections. The selected proxy stays in place and Verge, its service and the core keep running. [Windows 11 timings and limitations](README.md#windows-11-test-results)
+
+- **规则与全局保护免重启切换提速。** 每次切换期间只读持有原核心文件。每次检查都会重新打开路径，仅在确认仍为同一文件时复用本次切换内的 SHA-256 结果。无法确认时重新计算完整哈希。
+- **保留放行前的核验。** 只读防火墙巡检可与状态检查并行，仍连续核验三次，相邻检查的开始时间至少间隔 700 毫秒。切换时保留原节点，客户端、服务和核心持续运行。网络仍会短暂中断，已有代理连接会关闭。[实机计时与限制](README.zh-CN.md#保护真正生效了吗)
+
 ## v1.5.3
 
 **Switch between Rule and Global without restarting Clash Verge Rev.** Both directions use the Verge tray menu. Choose a fixed proxy for GLOBAL and save your work first. The client, service and core stay running. Existing Mihomo connections close, so remote sessions may need to reconnect. Replacing or restoring the core still restarts Verge.

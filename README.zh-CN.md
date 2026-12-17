@@ -6,27 +6,34 @@
 
 Clash Kill Switch 把保护做到了两个关键时刻。切换 Clash Verge Rev 路由模式时，**先阻断流量，再让 Mihomo 改配置**。指定应用必须走固定出口时，**连续两次核验通过，才临时放行**。整机保护和应用保护可分别启用。
 
-[**下载 Windows 11 x64 安装包 · v1.5.3**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.3/Clash-Kill-Switch-v1.5.3-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.3/SHA256SUMS.txt) · [更新说明与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.3) · [GPLv3](LICENSE)
+[**下载 Windows 11 x64 安装包 · v1.5.4**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/SHA256SUMS.txt) · [更新说明与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4) · [GPLv3](LICENSE)
 
-[**规则与全局保护双向切换，无需重启 Clash Verge Rev。** 查看 Windows 11 实测和故障恢复记录。](#保护真正生效了吗)
+[**规则与全局保护免重启切换提速。** 查看 Windows 11 实机对照数据和计时范围。](#保护真正生效了吗)
 
 <img src="docs/images/protection-zh.png" width="540" alt="Clash Kill Switch 中文界面，规则保护、TUN 与切换到全局保护按钮">
 
-*Clash Kill Switch v1.5.3 界面预览，使用模拟状态。蓝色按钮标明可切换到的保护模式。* [防护选项](docs/images/options-zh.png) · [界面设置](docs/images/appearance-zh.png) · [English UI](docs/images/protection-en.png)
+*Clash Kill Switch v1.5.4 界面预览，使用模拟状态。蓝色按钮标明可切换到的保护模式。* [防护选项](docs/images/options-zh.png) · [界面设置](docs/images/appearance-zh.png) · [English UI](docs/images/protection-en.png)
 
 安装器和托盘默认跟随系统语言。托盘可在「界面设置 → 界面语言」选择简体中文或 English，保存后下次打开程序生效，无需中断当前保护。
 
 ## 保护真正生效了吗？
 
-v1.5.3 打包前，在隔离 Windows 11 客机上使用 Clash Verge Rev 2.6.0 完成两轮「规则 → 全局 → 规则」。**四次切换均保留原节点，客户端、服务和核心均未重启。** 每次旧 TCP 连接都已关闭，新连接均收到回显。Windows 明确拒绝了全部 7 次直连探测，独立接收端在测试前后均可达。模拟托盘菜单不可用时仍保持阻断，重试成功后恢复联网。
+在同一台 Windows 11 实机上，使用 Clash Verge Rev 2.6.0 对比已安装的 v1.5.3 和两版 v1.5.4 候选代码。各方向每版测两次，表中为平均用时。从确认后托盘操作入队开始计时，到解除临时阻断为止。用户确认、界面绘制、放行后的独立复核和公网 HTTPS 请求均不计入。
 
-相同候选代码在实体电脑上完成一轮往返，原节点选择不变。向 Cloudflare 和 GitHub 发起的 6 次 IPv4 HTTPS 请求均首次成功。本轮未覆盖公网 IPv6 或 QUIC。[完整测试记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.3)
+| 切换方向 | v1.5.3 | 首轮候选 | 最终候选 | 最终候选较 v1.5.3 缩短 |
+| --- | ---: | ---: | ---: | ---: |
+| 规则 → 全局 | 4.809 秒 | 3.890 秒 | 4.068 秒 | 15.4% |
+| 全局 → 规则 | 4.272 秒 | 3.377 秒 | 3.277 秒 | 23.3% |
+
+首轮候选减少对同一核心文件的重复哈希计算，最终候选还允许防火墙巡检与状态检查并行。后一项改动在两个方向的结果有快有慢，样本不足以证明它能稳定提速。
+
+12 次切换均保留原节点，客户端、服务和核心均未重启，28 次 IPv4 HTTPS 请求均首次成功。切换时仍会短暂断网并关闭已有代理连接。本轮只在实体电脑上测试，未覆盖公网 IPv6、QUIC 或持续抓包。[完整测试记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4)
 
 - **先拦截，再切换。** 当路由配置变更触发联锁时，配套 Mihomo 内核会先请求服务阻断流量，确认后才应用变更。变更后核对运行模式、TUN 和防火墙状态，再按策略放行。[内核联锁补丁](core/Mihomo-v1.19.35-interlock.patch)
 - **连续两次核验通过，才临时放行。** 开启服务托管的严格出口保护后，程序核对专用代理进程、首跳和预期出口 IP。首次核验超时或出口不符时，服务会尝试撤销许可并停止旧代理，切断已有连接。[严格策略实现](service/AppGuard.Strict.cs)
 - **重启后也能断网待命。** 可选的常驻严格保护使用 Windows 筛选平台（WFP）的启动期和持久规则，在托盘退出后继续限制整机外网。[常驻规则实现](KillSwitch.cs)
 
-正式版 **v1.5.3** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
+正式版 **v1.5.4** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
 
 ## 选择保护模式
 
@@ -43,7 +50,7 @@ v1.5.3 打包前，在隔离 Windows 11 客机上使用 Clash Verge Rev 2.6.0 �
 
 ## 规则保护与自动维护配套核心
 
-v1.5.3 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定服务配套核心。首次适配这一组合无需下载。仍在使用 2.5.10 / v1.19.33 的用户可按需获取已核准的旧版配套包。[更新说明](CHANGELOG.md) · [核验与发布流程](core/UPDATES.md)
+v1.5.4 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定服务配套核心。首次适配这一组合无需下载。仍在使用 2.5.10 / v1.19.33 的用户可按需获取已核准的旧版配套包。[更新说明](CHANGELOG.md) · [核验与发布流程](core/UPDATES.md)
 
 使用配套核心、开启 TUN 并启用一种保护后，点「切换到全局保护」或「切换到规则保护」。确认后会暂时断网，通过 Clash Verge Rev 2.6.0 的托盘菜单切换，并关闭旧代理连接。客户端、服务和核心保持运行，远程会话可能需要重新连接。请为 GLOBAL 选择固定节点。首次使用时 Windows 可能短暂展开隐藏图标。程序核对原进程、节点、保存模式、运行模式、TUN 和防火墙规则后才恢复联网。无法识别菜单时会保持阻断，请收起已打开的菜单、确认 Verge 托盘图标可用后重试。
 

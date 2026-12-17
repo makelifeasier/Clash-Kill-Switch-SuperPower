@@ -248,6 +248,30 @@ public sealed partial class ClashKillSwitch : IDisposable
     [DllImport("fwpuclnt.dll")]
     private static extern uint FwpmFilterDestroyEnumHandle0(IntPtr engine, IntPtr enumHandle);
 
+    // FILE_ID_INFO contains the volume serial and a 128-bit identifier.
+    // Compare two open handles. A path, timestamp or process ID alone is insufficient.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileIdentity
+    {
+        public ulong Volume;
+        public Guid Id;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle handle,
+        int infoClass, out FileIdentity identity, uint bytes);
+
+    public static bool SameCoreImage(System.IO.FileStream held, System.IO.FileStream current)
+    {
+        const int FileIdInfo = 18;
+        FileIdentity left, right;
+        uint size = (uint)Marshal.SizeOf(typeof(FileIdentity));
+        return held.CanRead && current.CanRead && !held.CanWrite && !current.CanWrite &&
+            GetFileInformationByHandleEx(held.SafeFileHandle, FileIdInfo, out left, size) &&
+            GetFileInformationByHandleEx(current.SafeFileHandle, FileIdInfo, out right, size) &&
+            left.Volume != 0 && left.Id != Guid.Empty && left.Volume == right.Volume && left.Id == right.Id;
+    }
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeServerProcessId(IntPtr pipe, out uint pid);
 
@@ -337,6 +361,13 @@ public sealed partial class ClashKillSwitch : IDisposable
     public static int GetNextFreeSlot()
     {
         return GetActiveSlot() == 0 ? 1 : 0;
+    }
+
+    // Diagnostic only. Run after the policy change alongside the independent
+    // readbacks, never as evidence that the target policy is ready.
+    public static System.Threading.Tasks.Task<SublayerAuditItem[]> BeginSwitchAudit()
+    {
+        return System.Threading.Tasks.Task.Run(() => AuditHighWeightSublayers(SwitchSublayerWeight));
     }
 
     public static SublayerAuditItem[] AuditHighWeightSublayers(ushort minWeight)

@@ -6,15 +6,15 @@
 
 Clash Kill Switch gives Windows 11 users two ways to protect traffic in Clash Verge Rev. **Block traffic before a routing change** with a managed Mihomo core. **Make a verified exit IP a condition for app access** with a separate, service-managed proxy. You can use either feature on its own.
 
-[**Download for Windows x64 · v1.5.3**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.3/Clash-Kill-Switch-v1.5.3-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.3/SHA256SUMS.txt) · [Release notes & source](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.3) · [GPLv3](LICENSE)
+[**Download for Windows x64 · v1.5.4**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/SHA256SUMS.txt) · [Release notes & source](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4) · [GPLv3](LICENSE)
 
 The installer is unsigned. Verify its SHA-256 before running it. Protection is off on first launch.
 
-[**Switch between Rule and Global without restarting Clash Verge Rev.** See the Windows 11 tests, including a failed switch and recovery.](#windows-11-test-results)
+[**Faster Rule and Global switching without a restart.** See the Windows 11 timings and what they measure.](#windows-11-test-results)
 
 <img src="docs/images/protection-en.png" width="540" alt="English Clash Kill Switch panel showing Rule protection, TUN status and the Switch to Global button">
 
-*Clash Kill Switch v1.5.3 with a simulated Rule session. The blue button shows which mode you can switch to.* [Options](docs/images/options-en.png) · [Appearance](docs/images/appearance-en.png) · [中文界面](docs/images/protection-zh.png)
+*Clash Kill Switch v1.5.4 with a simulated Rule session. The blue button shows which mode you can switch to.* [Options](docs/images/options-en.png) · [Appearance](docs/images/appearance-en.png) · [中文界面](docs/images/protection-zh.png)
 
 ## What happens when something breaks?
 
@@ -27,18 +27,25 @@ The installer is unsigned. Verify its SHA-256 before running it. Protection is o
 
 ### Windows 11 test results
 
-Before packaging v1.5.3, we ran two Rule → Global → Rule round trips in an isolated Windows 11 guest with Clash Verge Rev 2.6.0. The client, service and core kept running and the selected proxy stayed the same. Each time, an existing TCP connection closed and a new connection received a reply. Windows explicitly rejected all seven direct attempts. An independent receiver was reachable before and after the test. When we simulated an unavailable tray menu, traffic stayed blocked until a successful retry.
+On one Windows 11 PC with Clash Verge Rev 2.6.0, both v1.5.4 candidates switched modes faster on average than the installed v1.5.3 baseline. Each cell averages two switches, timed from queuing the confirmed action until the temporary block lifted. The timer excludes the confirmation dialog, screen drawing, independent follow-up checks and public HTTPS requests.
 
-On a physical PC, the same candidate completed one round trip with the original proxy selection. All six IPv4 HTTPS requests to Cloudflare and GitHub succeeded on the first try. The tests did not cover public IPv6 or QUIC. [Test results and limitations](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.3) · [Guest test matrix](tests/guest/README.md)
+| Switch | v1.5.3 | First candidate | Final candidate | Reduction vs. v1.5.3 |
+| --- | ---: | ---: | ---: | ---: |
+| Rule → Global | 4.809 s | 3.890 s | 4.068 s | 15.4% |
+| Global → Rule | 4.272 s | 3.377 s | 3.277 s | 23.3% |
+
+The first candidate avoided repeated hashing of the same open core file. The final candidate also lets the firewall inspection run alongside status checks. The second change gave mixed results across directions. With only two samples each, the figures cannot predict performance on another PC.
+
+All 12 switches preserved the proxy selection and kept the client, service and core running. All 28 IPv4 HTTPS requests succeeded on the first try. Existing proxy connections still close during the brief network block. These tests ran on physical hardware only and did not cover public IPv6, QUIC or continuous packet capture. [Test results and limitations](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4) · [Separate guest test plan](tests/guest/README.md)
 
 ## Quick start
 
 Use Windows 11 x64 and Windows PowerShell 5.1. The bundled service core targets **Clash Verge Rev 2.6.0 with Mihomo v1.19.35**. The approved 2.5.10 / v1.19.33 combination is available on demand.
 
-1. Download the [installer](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.3/Clash-Kill-Switch-v1.5.3-win-x64-Setup.exe) and [checksums](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.3/SHA256SUMS.txt). Compare the output below with the matching filename. Stop if the values differ. [Signing policy](SIGNING.md)
+1. Download the [installer](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe) and [checksums](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/SHA256SUMS.txt). Compare the output below with the matching filename. Stop if the values differ. [Signing policy](SIGNING.md)
 
    ```powershell
-   Get-FileHash .\Clash-Kill-Switch-v1.5.3-win-x64-Setup.exe -Algorithm SHA256
+   Get-FileHash .\Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe -Algorithm SHA256
    ```
 
 2. Install in a dedicated folder under Program Files. Save your work and close sensitive apps. Work at the PC, since core changes can disconnect a remote session.

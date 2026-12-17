@@ -30,6 +30,93 @@ $failed=$false
 try { $null=Get-CoreImageHash $file } catch { $failed=$true }
 Check $failed 'no digest on missing image'
 
+# One live switch may reuse only an image that is still held read-only.
+Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $root 'KillSwitch.cs'))) -Language CSharp
+& {
+    $tray=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'Tray.ps1'),[ref]$null,[ref]$null)
+    $worker=($tray.EndBlock.Statements | Where-Object {
+        $_ -is [Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -eq '$runWorkerAction'
+    }).Right.Expression.ScriptBlock.GetScriptBlock()
+    $dir=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($dir)
+    $one=Join-Path $dir 'one.exe'
+    $two=Join-Path $dir 'two.exe'
+    $script:fullReads=0
+    function Get-FileHash($InputStream,$Algorithm) {
+        $script:fullReads++
+        Microsoft.PowerShell.Utility\Get-FileHash -InputStream $InputStream -Algorithm $Algorithm
+    }
+    function Get-ModeProtectionController {
+        $a=Get-CoreImageHash $one
+        $b=Get-CoreImageHash $one
+        Check ($a -ceq $b -and $script:fullReads -eq 1) 'locked identity reuses one read'
+        $pinned=$switchImageReads[$one].Stream
+        $current=[IO.File]::OpenRead($two)
+        try { Check (![ClashKillSwitch]::SameCoreImage($pinned,$current)) 'different file with identical attributes rejected' }
+        finally { $current.Dispose() }
+        $denied=$false
+        try { $writer=[IO.File]::OpenWrite($one); $writer.Dispose() } catch [IO.IOException] { $denied=$true }
+        Check $denied 'write blocked while worker owns the image'
+        $denied=$false
+        try { [IO.File]::Delete($one) } catch [IO.IOException] { $denied=$true }
+        Check $denied 'deletion blocked while worker owns the image'
+        Check ((Get-CoreImageHash $two) -cne $a -and $script:fullReads -eq 2) 'separate digest per file'
+        return @{Pipe='mock'}
+    }
+    function Get-ManagedCorePaths { @{} }
+    function Get-ManagedCoreRecord { $null }
+    function Test-ManagedCorePair { $true }
+    function Switch-ManagedVergeMode {
+        throw 'intentional handoff failure'
+    }
+    try {
+        [IO.File]::WriteAllBytes($one,[byte[]]@(0,1,2))
+        [IO.File]::WriteAllBytes($two,[byte[]]@(0,1,3))
+        [IO.File]::SetLastWriteTimeUtc($two,[IO.File]::GetLastWriteTimeUtc($one))
+        $TrayWorkerState=@{Session=$null}
+        $options=@{SwitchVergeMode=$true;PinUpstreamIps=$true;PacketLayerLock=$true}
+        foreach ($kind in 'SelectGlobalProtection','SelectRuleProtection') {
+            $script:fullReads=0
+            $failed=$false
+            try { $null=& $worker $kind $options '' } catch { $failed=$_.Exception.Message -like '*intentional handoff failure*' }
+            Check ($failed -and $script:fullReads -eq 2) "fresh scope for $kind"
+            foreach($path in $one,$two){
+                $ex=[IO.File]::Open($path,'Open','ReadWrite','None')
+                $ex.Dispose()
+                Check $true 'failure releases every pinned image'
+            }
+        }
+        $script:fullReads=0
+        $null=Get-CoreImageHash $one
+        $null=Get-CoreImageHash $one
+        Check ($script:fullReads -eq 2) 'non-switch operations always hash independently'
+    } finally {
+        [IO.File]::Delete($one)
+        [IO.File]::Delete($two)
+        [IO.Directory]::Delete($dir)
+    }
+}
+
+# The optional asynchronous audit may report conflicts or fail. Neither case
+# may silently turn into a clean audit or trigger a duplicate enumeration.
+& {
+    $audit=$impl.EndBlock.Statements | Where-Object {
+        $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -eq 'Get-SublayerAuditSummary'
+    }
+    . ([scriptblock]::Create($audit.Extent.Text))
+    $pending=[Threading.Tasks.TaskCompletionSource[object]]::new()
+    $pending.SetResult(@([pscustomobject]@{IsKnownGuard=$false;HardPermitCount=1;Name='test';Weight=61440}))
+    $view=Get-SublayerAuditSummary -PendingAudit $pending.Task
+    Check (!$view.Ok -and $view.ConflictCount -eq 1) 'parallel audit preserves conflict'
+    $pending=[Threading.Tasks.TaskCompletionSource[object]]::new()
+    $pending.SetResult(@())
+    Check (Get-SublayerAuditSummary -PendingAudit $pending.Task).Ok 'empty parallel audit'
+    $pending=[Threading.Tasks.TaskCompletionSource[object]]::new()
+    $pending.SetException([InvalidOperationException]::new('synthetic failure'))
+    $view=Get-SublayerAuditSummary -PendingAudit $pending.Task
+    Check (!$view.Ok -and $view.Summary -like 'Audit failed*') 'parallel audit propagates failure'
+}
+
 # Exercise a real Windows sharing violation without touching the user's profile.
 & {
     $originalAppData=$env:APPDATA
