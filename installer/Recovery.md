@@ -1,6 +1,6 @@
 # Clash Kill Switch for Windows 11 x64
 
-[English README](../README.md) · [简体中文安装与应急恢复](使用与应急恢复.md) · [Release and SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4)
+[English README](../README.md) · [简体中文安装与应急恢复](使用与应急恢复.md) · [Release and SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.5.4)
 
 ## Before installation
 

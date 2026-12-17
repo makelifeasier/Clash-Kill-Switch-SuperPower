@@ -1,12 +1,12 @@
-# Clash Kill Switch · Block before routes change. Verify before apps connect.
+# Clash Kill Switch · Block direct fallback and verify the exit IP
 
-**English** · [简体中文](README.zh-CN.md)　|　[Website](https://makelifeasier.github.io/mihomo-kill-switch-windows/) · [Setup & recovery](#quick-start) · [Compare 12 tools](#compare-12-tools) · [Leave a message](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/1) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com)
+**English** · [简体中文](README.zh-CN.md)　|　[Website](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/) · [Setup & recovery](#quick-start) · [Compare 12 tools](#compare-12-tools) · [Leave a message](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com)
 
-**Keep split routing. Switch to Global without restarting Clash Verge Rev.** In [12 switches on one Windows 11 PC](#windows-11-test-results), the selected proxy stayed in place and the client, service and core kept running. Switching briefly blocks traffic and closes existing proxy connections.
+**Protect the whole Windows 11 PC or just the apps you choose.** Keep split routing in Clash Verge Rev and switch to Global without restarting. For selected apps, strict mode grants access to a dedicated proxy only after two consecutive exit IP checks match.
 
-**Protect the whole PC or just one app.** Link the separate [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection) tool to disconnect Claude’s relay while protection is unavailable and verify the route before reconnecting.
+[**12 switches. Same proxy every time.**](#windows-11-test-results) On one Windows 11 PC, the client, service and Mihomo core stayed running throughout. Switching briefly blocks traffic and closes existing proxy connections.
 
-[**Download for Windows x64 · v1.5.4**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/SHA256SUMS.txt) · [Release notes & source](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4) · [GPLv3](LICENSE)
+[**Download for Windows x64 · v1.5.4**](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.5.4/SHA256SUMS.txt) · [Release notes & source](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.5.4) · [GPLv3](LICENSE)
 
 The installer is unsigned. Verify its SHA-256 before running it. Protection is off on first launch.
 
@@ -17,7 +17,7 @@ The installer is unsigned. Verify its SHA-256 before running it. Protection is o
 
 [Automatic core maintenance after Verge updates](#keep-the-right-core-after-a-client-update) is optional.
 
-**How does it compare?** [clash-egress-guard](https://github.com/tweetyluckless/clash-egress-guard/blob/cb4cdca848523623bfc5a85c5452cea87353ea2e/README.md) pins the exit and rejects UDP in protected mode. [Claude VPN Guard](https://github.com/tianhuojeff/claude-vpn-guard/blob/860452a04bd9d14416d18094ef6883f7922d0e0b/README.md) can switch nodes for Claude. Clash Kill Switch combines split routing, a block before route changes and separate exit checks for selected apps. [Compare 12 tools](#compare-12-tools)
+**Why check both the tunnel and the exit?** The exit IP can change while TUN stays up. [clash-egress-guard](https://github.com/tweetyluckless/clash-egress-guard/blob/cb4cdca848523623bfc5a85c5452cea87353ea2e/README.md) pins the exit in protected mode, and [IpLeash](https://github.com/hosseinnarimanirad/IpLeash/blob/a66e231875060bf9ab0615cab5d90ffbc99b91b9/README.md) bases app access on the public IP of the PC. Clash Kill Switch can block traffic before a route change and check the exit through the dedicated app proxy. [Compare 12 tools](#compare-12-tools)
 
 <img src="docs/images/protection-en.png" width="540" alt="English Clash Kill Switch panel showing Rule protection, TUN status and the Switch to Global button">
 
@@ -43,13 +43,13 @@ On one Windows 11 PC with Clash Verge Rev 2.6.0, both v1.5.4 candidates switched
 
 The first candidate avoided repeated hashing of the same open core file. The final candidate also lets the firewall inspection run alongside status checks. The second change gave mixed results across directions. With only two samples each, the figures cannot predict performance on another PC.
 
-All 12 switches preserved the proxy selection and kept the client, service and core running. All 28 IPv4 HTTPS requests succeeded on the first try. Existing proxy connections still close during the brief network block. These tests ran on physical hardware only and did not cover public IPv6, QUIC or continuous packet capture. [Test results and limitations](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4) · [Separate guest test plan](tests/guest/README.md)
+All 12 switches preserved the proxy selection and kept the client, service and core running. All 28 IPv4 HTTPS requests succeeded on the first try. Existing proxy connections still close during the brief network block. These tests ran on physical hardware only and did not cover public IPv6, QUIC or continuous packet capture. [Test results and limitations](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.5.4) · [Separate guest test plan](tests/guest/README.md)
 
 ## Quick start
 
 Use Windows 11 x64 and Windows PowerShell 5.1. The bundled service core targets **Clash Verge Rev 2.6.0 with Mihomo v1.19.35**. The approved 2.5.10 / v1.19.33 combination is available on demand.
 
-1. Download the [installer](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe) and [checksums](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/SHA256SUMS.txt). Compare the output below with the matching filename. Stop if the values differ. [Signing policy](SIGNING.md)
+1. Download the [installer](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe) and [checksums](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.5.4/SHA256SUMS.txt). Compare the output below with the matching filename. Stop if the values differ. [Signing policy](SIGNING.md)
 
    ```powershell
    Get-FileHash .\Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe -Algorithm SHA256
@@ -87,6 +87,8 @@ Use **Always-on** locally with upstream IP pinning and packet blocking enabled a
 Close sensitive apps before restoring ordinary connectivity. Use the tray to disable the relevant protection. If the tray is unavailable, the **Release Resident Strict Protection** Start menu shortcut, when installed, removes the always-on block. This can immediately allow direct traffic. Other filters may still apply. [Detailed recovery instructions](installer/Recovery.md)
 
 ### Claude Desktop
+
+With the optional integration enabled, the relay drops active connections if protection is unavailable during a mode switch. It checks the route again before allowing new connections.
 
 [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection/releases/latest) is a separate download. Enable its optional shortcut under **Options**. Migrate any legacy domain filters, browser associations and app policies before using it. Clash Kill Switch does not install Firefox. [Migration notes](installer/Recovery.md#upgrading-from-older-versions)
 
@@ -126,4 +128,4 @@ The offline checks build `payload-check.zip` and `setup-check.exe` and write `ve
 
 ## Questions and feedback
 
-[Leave a message](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/1) in English or Chinese, [ask a setup question](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/categories/q-a) or [report a bug](https://github.com/makelifeasier/mihomo-kill-switch-windows/issues). Posts are public. Please keep subscription links, tokens, IP addresses and raw logs out of posts and screenshots.
+[Leave a message](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1) in English or Chinese, [ask a setup question](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/categories/q-a) or [report a bug](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/issues). Posts are public. Please keep subscription links, tokens, IP addresses and raw logs out of posts and screenshots.

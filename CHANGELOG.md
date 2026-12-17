@@ -1,6 +1,6 @@
 # Clash Kill Switch
 
-[Releases](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases) · [English setup](installer/Recovery.md) · [简体中文](README.zh-CN.md)
+[Releases](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases) · [English setup](installer/Recovery.md) · [简体中文](README.zh-CN.md)
 
 ## v1.5.4
 
@@ -58,4 +58,4 @@ Keep the PC within reach. Verify readiness before reopening sensitive apps. Node
 
 **升级提示**　请在电脑前操作，切换会短暂断网。现有防护生效时不会强制换核。等待托盘确认就绪再启动敏感应用。Windows 安装器尚未签名，请先核对 SHA-256。
 
-[安装与应急恢复](installer/使用与应急恢复.md) · [更新机制与签名](core/UPDATES.md) · [历史版本](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
+[安装与应急恢复](installer/使用与应急恢复.md) · [更新机制与签名](core/UPDATES.md) · [历史版本](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases)

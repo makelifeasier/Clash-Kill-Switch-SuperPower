@@ -11,7 +11,7 @@ if ($Version -cnotmatch '^\d+\.\d+\.\d+$') { throw 'Supply a stable numeric vers
 $root = Split-Path -Parent $PSScriptRoot
 . "$root\CoreUpdates.ps1"
 $tag = "v$Version"
-$repo = 'https://github.com/makelifeasier/mihomo-kill-switch-windows'
+$repo = 'https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower'
 $setup = "Clash-Kill-Switch-$tag-win-x64-Setup.exe"
 $source = "mihomo-kill-switch-windows-$tag-source.zip"
 function Require-Text($file,[string[]]$expected) {

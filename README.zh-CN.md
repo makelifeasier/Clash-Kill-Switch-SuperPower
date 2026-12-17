@@ -1,12 +1,12 @@
-# Clash Kill Switch｜Clash Verge Rev 全链路防护，支持 Claude 专项联动
+# Clash Kill Switch｜Clash Verge Rev 全链路防护
 
-[English](README.md) · **简体中文**　|　[中文官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/zh/) · [安装与恢复](installer/使用与应急恢复.md) · [12 款同类工具对比](#同类项目对比) · [留言板](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/1) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com)
+[English](README.md) · **简体中文**　|　[中文官网](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/) · [安装与恢复](installer/使用与应急恢复.md) · [12 款同类工具对比](#同类项目对比) · [留言板](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com)
 
-**切换模式前先断流，严格模式下应用联网前先验出口。** 保留 Clash Verge Rev 的规则分流，也能免重启切到全局保护。[同一台 Windows 11 电脑实测 12 次](#保护真正生效了吗)，每次都保留原节点，客户端、服务和内核均未重启。切换时会短暂断网并关闭已有代理连接。
+**整机防直连，切换模式先断流，指定应用先验出口再联网。** 在 Windows 11 上保留 Clash Verge Rev 的规则分流，切到全局保护无需重启。也可以只保护指定应用，其他程序照常联网。开启严格出口保护后，专用代理的出口 IP 必须连续两次匹配才放行。
 
-**保护整台电脑，也能只管一个应用。** 使用 Claude 时，可联动独立安装的 [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection)。切换期间保护未就绪，中继就断开并等待，重新核验通过才允许重连。
+[**12 次切换，12 次保留原节点。**](#保护真正生效了吗) 同一台 Windows 11 电脑实测，客户端、服务和 Mihomo 内核均未重启。切换会短暂断网并关闭已有代理连接。
 
-[**下载 Windows 11 x64 安装包 · v1.5.4**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/SHA256SUMS.txt) · [更新说明与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4) · [GPLv3](LICENSE)
+[**下载 Windows 11 x64 安装包 · v1.5.4**](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.5.4/SHA256SUMS.txt) · [更新说明与源码](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.5.4) · [GPLv3](LICENSE)
 
 首次启动默认关闭保护。安装器未签名，运行前请核对 SHA-256。
 
@@ -17,7 +17,7 @@
 
 Verge 升级后可[自动维护配套核心](#规则保护与自动维护配套核心)，需先授权。
 
-**与同类工具有何不同？** [clash-egress-guard](https://github.com/tweetyluckless/clash-egress-guard/blob/cb4cdca848523623bfc5a85c5452cea87353ea2e/README.md) 在保护模式下固定出口并拒绝 UDP，[Claude VPN Guard](https://github.com/tianhuojeff/claude-vpn-guard/blob/860452a04bd9d14416d18094ef6883f7922d0e0b/README.md) 可在节点故障时为 Claude 切换线路。Clash Kill Switch 把规则分流、改路由前断流和按应用核验出口组合在一起。[查看 12 款工具对比](#同类项目对比)
+**为什么同时检查隧道和出口？** TUN 还在，代理出口也可能已经变了。[clash-egress-guard](https://github.com/tweetyluckless/clash-egress-guard/blob/cb4cdca848523623bfc5a85c5452cea87353ea2e/README.md) 在保护模式下固定出口，[IpLeash](https://github.com/hosseinnarimanirad/IpLeash/blob/a66e231875060bf9ab0615cab5d90ffbc99b91b9/README.md) 根据整机公网 IP 控制应用联网。Clash Kill Switch 在改路由前先阻断流量，还能经指定应用的专用代理核验出口。[对比 12 款工具](#同类项目对比)
 
 <img src="docs/images/protection-zh.png" width="540" alt="Clash Kill Switch 中文界面，规则保护、TUN 与切换到全局保护按钮">
 
@@ -36,9 +36,9 @@ Verge 升级后可[自动维护配套核心](#规则保护与自动维护配套�
 
 首轮候选减少对同一核心文件的重复哈希计算，最终候选还允许防火墙巡检与状态检查并行。后一项改动在两个方向的结果有快有慢，样本不足以证明它能稳定提速。
 
-12 次切换均保留原节点，客户端、服务和核心均未重启，28 次 IPv4 HTTPS 请求均首次成功。切换时仍会短暂断网并关闭已有代理连接。本轮只在实体电脑上测试，未覆盖公网 IPv6、QUIC 或持续抓包。[完整测试记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4)
+12 次切换均保留原节点，客户端、服务和核心均未重启，28 次 IPv4 HTTPS 请求均首次成功。切换时仍会短暂断网并关闭已有代理连接。本轮只在实体电脑上测试，未覆盖公网 IPv6、QUIC 或持续抓包。[完整测试记录](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.5.4)
 
-正式版 **v1.5.4** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
+正式版 **v1.5.4** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases)
 
 ## 选择保护模式
 
@@ -50,8 +50,6 @@ Verge 升级后可[自动维护配套核心](#规则保护与自动维护配套�
 | 重启后 Clash 尚未启动 | **常驻严格保护**，整机断网待命 | 默认关闭，与规则保护互斥，需在本机操作 |
 
 严格出口保护以每 2 秒核验一次为目标，成功记录有效 6 秒。每次核验只代表该次观测请求，不能保证每条连接都使用相同出口，也不能保证瞬时断流。请等到托盘显示“已就绪”再启动受保护应用。现有隔离测试未覆盖公网 IPv6 或公网 QUIC。
-
-只需要 Claude 和专用 Firefox 的保护时，也可单独安装 [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection)。
 
 ## 规则保护与自动维护配套核心
 
@@ -133,6 +131,8 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 ## Claude 专项保护联动
 
+可选联动需要独立安装 [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection)。联动开启后，切换模式期间如果整机保护尚未就绪，中继会断开连接并等待，重新核验通过才允许重连。
+
 [下载 Claude Desktop Protection 最新正式版](https://github.com/makelifeasier/claude-desktop-protection/releases/latest)
 
 「防护选项」里的 Claude 专项入口默认关闭。勾选后可从主页打开独立的 Claude Desktop Protection 面板。没有安装时可确认打开独立项目的 GitHub 下载页。配置、启用保护和打开 Claude 或专用 Firefox 均在专项面板操作。
@@ -178,4 +178,4 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 ## 留言与反馈
 
-欢迎在[留言板](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/1)用中文或英文分享体验、提建议。配置遇到困难可以[去问答区提问](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/categories/q-a)，遇到故障可以[提交 Issue](https://github.com/makelifeasier/mihomo-kill-switch-windows/issues)。内容公开可见，请勿在正文或截图中泄露订阅链接、令牌、IP 地址或原始日志。
+欢迎在[留言板](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)用中文或英文分享体验、提建议。配置遇到困难可以[去问答区提问](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/categories/q-a)，遇到故障可以[提交 Issue](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/issues)。内容公开可见，请勿在正文或截图中泄露订阅链接、令牌、IP 地址或原始日志。
