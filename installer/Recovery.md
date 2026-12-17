@@ -1,13 +1,13 @@
 # Clash Kill Switch for Windows 11 x64
 
-[English README](../README.md) · [简体中文安装与应急恢复](使用与应急恢复.md) · [Release and SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.1)
+[English README](../README.md) · [简体中文安装与应急恢复](使用与应急恢复.md) · [Release and SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.2)
 
 ## Before installation
 
 Work locally and save your edits. Changing cores or switching modes can disconnect remote sessions. Back up your existing settings and keep a known installer. Close sensitive apps and their background processes. The official Windows installer is unsigned. Compare the SHA-256 for the exact filename with the published checksum before running it.
 
 ```powershell
-Get-FileHash .\Clash-Kill-Switch-v1.5.1-win-x64-Setup.exe -Algorithm SHA256
+Get-FileHash .\Clash-Kill-Switch-v1.5.2-win-x64-Setup.exe -Algorithm SHA256
 ```
 
 Choose a dedicated folder under Program Files and keep the Start menu shortcuts for recovery. The default folder retains its historical name for upgrade compatibility. On first launch protection is off. [Choose a mode](../README.md#quick-start) and confirm the tray reports the expected state before launching protected apps.
@@ -25,7 +25,7 @@ Leave sensitive apps closed. Check which protection is active. Global, Rule, Alw
 
 ### Emergency release of Always-on
 
-**Releasing this block can immediately restore direct internet access, including after reboot.** Use the **Release Resident Strict Protection** shortcut in the Clash Kill Switch Start menu folder. The published v1.5.1 installer uses the older folder name, **Mihomo Kill Switch**. Read the prompt carefully. The default answer is No.
+**Releasing this block can immediately restore direct internet access, including after reboot.** Use the **Release Resident Strict Protection** shortcut in the Clash Kill Switch Start menu folder. On older installations, look for **Mihomo Kill Switch**. Read the prompt carefully. The default answer is No.
 
 If you did not install the shortcut, run the following locally in an administrator Windows PowerShell window. Adjust the path for a custom install.
 

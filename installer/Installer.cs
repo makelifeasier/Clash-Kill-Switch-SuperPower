@@ -16,9 +16,9 @@ using System.Windows.Forms;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("1.5.1.0")]
-[assembly: AssemblyFileVersion("1.5.1.0")]
-[assembly: AssemblyInformationalVersion("1.5.1")]
+[assembly: AssemblyVersion("1.5.2.0")]
+[assembly: AssemblyFileVersion("1.5.2.0")]
+[assembly: AssemblyInformationalVersion("1.5.2")]
 
 namespace MihomoKillSwitchSetup
 {
@@ -35,7 +35,7 @@ namespace MihomoKillSwitchSetup
         internal const string AppTitle = "Clash Kill Switch";
         internal const string LegacyTitle = "Mihomo Kill Switch";
         internal static string SetupTitle { get { return AppTitle + (IsZh ? " 安装向导" : " Setup"); } }
-        internal static string Subtitle { get { return IsZh ? "Windows WFP 内核级防直连保护 · v1.5.1" : "Windows WFP Kernel-Level Leak Protection · v1.5.1"; } }
+        internal static string Subtitle { get { return IsZh ? "Windows WFP 内核级防直连保护 · v1.5.2" : "Windows WFP Kernel-Level Leak Protection · v1.5.2"; } }
         internal static string Desc { get { return IsZh ? "为 Clash Verge Rev 提供整机断流、规则切换保护和指定应用的出口 IP 核验。" : "Protect your PC during Clash Verge Rev mode changes and verify the exit IP for selected apps."; } }
         internal static string PathLabel { get { return IsZh ? "安装位置（受保护目录）" : "Install Location (Protected Directory)"; } }
         internal static string Browse { get { return IsZh ? "浏览..." : "Browse..."; } }
@@ -599,7 +599,7 @@ namespace MihomoKillSwitchSetup
                     using (RegistryKey key = Registry.LocalMachine.CreateSubKey(Program.UninstallRegPath))
                     {
                         key.SetValue("DisplayName", L10n.AppTitle);
-                        key.SetValue("DisplayVersion", "1.5.1");
+                        key.SetValue("DisplayVersion", "1.5.2");
                         key.SetValue("Publisher", L10n.AppTitle);
                         key.SetValue("InstallLocation", targetDir);
                         key.SetValue("DisplayIcon", icoPath);

@@ -381,6 +381,14 @@ function ConvertFrom-HttpResponseBytes([byte[]]$Bytes, [int]$ExpectedStatus = 20
     }
 }
 
+# Use larger reads for the full SHA-256 of each image. Never reuse a digest
+# between controller calls, even for the same path, PID or file timestamp.
+function Get-CoreImageHash([string]$path) {
+    $stream = [IO.FileStream]::new($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read, 65536)
+    try { return (Get-FileHash -InputStream $stream -Algorithm SHA256 -ErrorAction Stop).Hash }
+    finally { $stream.Dispose() }
+}
+
 function Invoke-MihomoPipeRequest(
     [string]$PipeName,
     [string]$ApiPath,
@@ -397,7 +405,7 @@ function Invoke-MihomoPipeRequest(
             $serverProcessId = [ClashKillSwitch]::NamedPipeServerProcessId($pipe)
             $coreImage = (Get-Process -Id $serverProcessId).Path
             if (!$coreImage -or !(Test-ProtectedExecutablePath $coreImage) -or
-                (Get-FileHash -LiteralPath $coreImage -Algorithm SHA256).Hash -ine $ExpectedCoreHash) {
+                (Get-CoreImageHash $coreImage) -ine $ExpectedCoreHash) {
                 throw 'The live control pipe is not served by the installed, approved Mihomo core.'
             }
         }
@@ -500,7 +508,7 @@ function Get-InstalledModeProtectionCore([switch]$Bundled) {
     $hash = [IO.File]::ReadAllText($manifest.FullName).Trim()
     if ($hash -notmatch '^[0-9a-f]{64}$') { throw 'Invalid installed Mihomo core manifest.' }
     $path = if ($useSelected) { Join-Path $root "CoreSwitch\core-$hash\verge-mihomo.exe" } else { Join-Path $root 'verge-mihomo.exe' }
-    if (!(Test-ProtectedExecutablePath $path -RequireTrustedAncestors) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $hash) {
+    if (!(Test-ProtectedExecutablePath $path -RequireTrustedAncestors) -or (Get-CoreImageHash $path) -ine $hash) {
         throw 'The installed managed Mihomo core failed local verification.'
     }
     return @{ Path = $path; Hash = $hash }
@@ -513,7 +521,7 @@ function Get-ModeProtectionController {
     if (!$client.Pipe) { throw 'Rule protection requires an approved Mihomo local named pipe.' }
     $capability = (Invoke-MihomoPipeRequest $client.Pipe '/clashkill-interlock' -ExpectedCoreHash $hash) | ConvertFrom-Json
     if ($capability.version -ne 1) { throw 'The running Mihomo core does not support the required mode interlock.' }
-    return @{ Pipe = $client.Pipe; Hash = $hash }
+    return @{ Pipe = $client.Pipe; Hash = $hash; Interlock = ($capability.version -is [int] -and $capability.version -eq 1) }
 }
 
 function Invoke-ModeProtectionBroker(
@@ -903,10 +911,36 @@ function Assert-MihomoTun($Config, [string]$ExpectedAdapter) {
 
 function Get-PhysicalDhcpServerIps([uint32]$TunIfIndex) {
     $ips = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($cfg in (Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceIndex -ne $TunIfIndex })) {
-        if ($cfg.IPv4DefaultGateway -and $cfg.IPv4DefaultGateway.NextHop) {
-            $gw = $cfg.IPv4DefaultGateway.NextHop
-            if ($gw -ne '0.0.0.0') { [void]$ips.Add($gw) }
+    # Get-NetIPConfiguration also queries DNS, profiles and addresses for every
+    # adapter. Read just its active IPv4 gateways on unambiguous interfaces.
+    try {
+        $adapters = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop)
+        $interfaces = @(Get-NetIPInterface -PolicyStore ActiveStore -ErrorAction Stop)
+        $routes = @(Get-NetRoute -AddressFamily IPv4 -PolicyStore ActiveStore -ErrorAction Stop |
+            Where-Object DestinationPrefix -eq '0.0.0.0/0')
+        $gateways = @(foreach ($route in $routes) {
+            $index = $route.InterfaceIndex
+            if ($index -eq $TunIfIndex) { continue }
+            $alias = $route.InterfaceAlias
+            $nic = @($adapters | Where-Object InterfaceIndex -eq $index)
+            $bound = @($interfaces | Where-Object InterfaceIndex -eq $index)
+            if (!$index -or !$alias -or [Management.Automation.WildcardPattern]::Escape($alias) -cne $alias -or
+                $nic.Count -ne 1 -or $nic[0].Hidden -isnot [bool] -or !$bound.Count -or
+                @($bound | Where-Object InterfaceAlias -ne $alias).Count -or
+                @($interfaces | Where-Object InterfaceAlias -eq $alias).Count -ne $bound.Count -or
+                @($routes | Where-Object InterfaceIndex -eq $index).Count -ne 1) { throw 'Ambiguous gateway' }
+            if (!$nic[0].Hidden -and $route.NextHop -and $route.NextHop -ne '0.0.0.0') { $route.NextHop }
+        })
+        foreach ($gw in $gateways) { [void]$ips.Add($gw) }
+    } catch {
+        # VPN, multiple gateways, alias changes, or query failure: discard all
+        # partial results before using the original Windows query.
+        $ips.Clear()
+        foreach ($cfg in (Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceIndex -ne $TunIfIndex })) {
+            if ($cfg.IPv4DefaultGateway -and $cfg.IPv4DefaultGateway.NextHop) {
+                $gw = $cfg.IPv4DefaultGateway.NextHop
+                if ($gw -ne '0.0.0.0') { [void]$ips.Add($gw) }
+            }
         }
     }
     foreach ($nic in (Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'IPEnabled = True' -ErrorAction SilentlyContinue)) {

@@ -6,25 +6,25 @@
 
 Clash Kill Switch 把保护做到了两个关键时刻。切换 Clash Verge Rev 路由模式时，**先阻断流量，再让 Mihomo 改配置**。指定应用必须走固定出口时，**连续两次核验通过，才临时放行**。整机保护和应用保护可分别启用。
 
-[**下载 Windows 11 x64 安装包 · v1.5.1**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.1/Clash-Kill-Switch-v1.5.1-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.1/SHA256SUMS.txt) · [更新说明与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.1) · [GPLv3](LICENSE)
+[**下载 Windows 11 x64 安装包 · v1.5.2**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/Clash-Kill-Switch-v1.5.2-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/SHA256SUMS.txt) · [更新说明与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.2) · [GPLv3](LICENSE)
 
-[**7 次直连，全部被拒绝**。查看包含故障恢复的隔离测试记录。](#保护真正生效了吗)
+[**17 次直连，全部被拒绝**。查看两版开发构建的隔离对照和故障恢复记录。](#保护真正生效了吗)
 
 <img src="docs/images/protection-zh.png" width="540" alt="Clash Kill Switch 中文界面，规则保护、TUN 与切换到全局保护按钮">
 
-*主分支界面预览，使用模拟状态。已发布的 v1.5.1 安装器和托盘仍显示旧名称。* [防护选项](docs/images/options-zh.png) · [界面设置](docs/images/appearance-zh.png) · [English UI](docs/images/protection-en.png)
+*Clash Kill Switch v1.5.2 界面预览，使用模拟状态。蓝色按钮标明可切换到的保护模式。* [防护选项](docs/images/options-zh.png) · [界面设置](docs/images/appearance-zh.png) · [English UI](docs/images/protection-en.png)
 
 安装器和托盘默认跟随系统语言。托盘可在「界面设置 → 界面语言」选择简体中文或 English，保存后下次打开程序生效，无需中断当前保护。
 
 ## 保护真正生效了吗？
 
-**7 次直连尝试，Windows 全部拒绝。** 在 v1.5.1 的隔离 Windows 11 客机测试中，规则和全局保护往返两轮。模拟配置保存失败时仍保持阻断，重试后恢复。保护及故障恢复期间共 7 次直连被拒绝，独立接收端在保护前后均可达。四次切换耗时 7.6–9.9 秒，仅代表该测试环境，未覆盖公网 IPv6 或公网 QUIC。[完整测试记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.1)
+**两版开发构建合计 17 次直连探测，Windows 全部拒绝。** 打包前在隔离 Windows 11 客机上使用 Clash Verge Rev 2.6.0，优化后的代码往返四轮，上一轮开发版往返三轮。模拟配置保存失败时仍保持阻断，重试后恢复。独立接收端在测试前后均可达。优化版切到全局的中位耗时为 7.60 秒，切回规则为 6.67 秒。从请求临时阻断到确认接管并解除阻断计时，不含用户确认和界面绘制。未覆盖公网 IPv6 或公网 QUIC。[完整测试记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.2)
 
 - **先拦截，再切换。** 当路由配置变更触发联锁时，配套 Mihomo 内核会先请求服务阻断流量，确认后才应用变更。变更后核对运行模式、TUN 和防火墙状态，再按策略放行。[内核联锁补丁](core/Mihomo-v1.19.35-interlock.patch)
 - **连续两次核验通过，才临时放行。** 开启服务托管的严格出口保护后，程序核对专用代理进程、首跳和预期出口 IP。首次核验超时或出口不符时，服务会尝试撤销许可并停止旧代理，切断已有连接。[严格策略实现](service/AppGuard.Strict.cs)
 - **重启后也能断网待命。** 可选的常驻严格保护使用 Windows 筛选平台（WFP）的启动期和持久规则，在托盘退出后继续限制整机外网。[常驻规则实现](KillSwitch.cs)
 
-正式版 **v1.5.1** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
+正式版 **v1.5.2** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
 
 ## 选择保护模式
 
@@ -41,7 +41,7 @@ Clash Kill Switch 把保护做到了两个关键时刻。切换 Clash Verge Rev 
 
 ## 规则保护与自动维护配套核心
 
-v1.5.1 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定服务配套核心。首次适配这一组合无需下载。仍在使用 2.5.10 / v1.19.33 的用户可按需获取已核准的旧版配套包。[更新说明](CHANGELOG.md) · [核验与发布流程](core/UPDATES.md)
+v1.5.2 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定服务配套核心。首次适配这一组合无需下载。仍在使用 2.5.10 / v1.19.33 的用户可按需获取已核准的旧版配套包。[更新说明](CHANGELOG.md) · [核验与发布流程](core/UPDATES.md)
 
 使用配套核心、开启 TUN 并启用一种保护后，在首页左下角点「切换到全局保护」或「切换到规则保护」，确认后程序会先阻断流量，自动更改 Clash Verge 模式并按需重启客户端。程序核对保存的模式、运行核心、TUN 和对应的 Windows 防火墙规则，确认就绪后恢复联网。无需再到 Clash Verge 手动切换。切换前请保存编辑，远程连接会短暂中断。
 

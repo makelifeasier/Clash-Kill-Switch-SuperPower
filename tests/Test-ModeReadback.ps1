@@ -6,7 +6,7 @@ foreach($path in 'Clash-Kill-Switch.ps1','Tray.ps1'){
     $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root $path),[ref]$null,[ref]$null)
     foreach($def in $ast.EndBlock.Statements){
         if($def -is [Management.Automation.Language.FunctionDefinitionAst] -and $def.Name -in
-            'Read-MihomoConfigHeader','Get-ClientModeSnapshot','Get-ModeReadback','Get-ClientModeText','Get-RuleDisplay','Sync-GlobalSession','Get-CompletedTrayAction'){
+            'Read-MihomoConfigHeader','Get-ClientModeSnapshot','Get-ModeReadback','Get-ClientModeText','Get-RuleDisplay','Sync-GlobalSession','Get-CompletedTrayAction','Close-IdleTrayWorker'){
             . ([scriptblock]::Create($def.Extent.Text))
         }
     }
@@ -100,6 +100,24 @@ Assert-Status ($null -eq $state.ActiveSettings -and !$state.UpstreamFingerprint)
 $workerState.Session=$null
 Sync-GlobalSession
 Assert-Status (!$state.ActiveSettings -and !$state.Session) 'clear on disable'
+# Keep just the warm runspace after successful handoff. Never close the owner of a live mutex.
+foreach ($case in 'verified','failed','held','boundary','unready','wrong-mode','no-client','locked','active') {
+    $workerLifetime=@{Runspace=[PowerShell]::Create()}
+    $workerState=@{Session=($case -eq 'active');Lock=($case -eq 'locked')}
+    $completed=@{ClientMode=@{Mode='rule'};ModeProtection=@{Mode='rule';ProtectionReady=$true;RuleBoundary=$true;Held=$false}}
+    switch ($case) {
+        'failed' { $completed=$null }
+        'held' { $completed.ModeProtection.Held=$true }
+        'boundary' { $completed.ModeProtection.RuleBoundary=$false }
+        'unready' { $completed.ModeProtection.ProtectionReady=$false }
+        'wrong-mode' { $completed.ModeProtection.Mode='global' }
+        'no-client' { $completed.ClientMode=$null }
+    }
+    try {
+        Close-IdleTrayWorker $completed
+        Assert-Status (($null -ne $workerLifetime.Runspace) -eq ($case -in 'verified','locked','active')) "worker lifetime $case"
+    } finally { if ($workerLifetime.Runspace) { $workerLifetime.Runspace.Dispose() } }
+}
 # Simulate Verge replacing its runtime YAML during controller discovery.
 $file=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N')+'.yaml')
 $replacement=$file+'.new'

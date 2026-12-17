@@ -2,11 +2,15 @@
 
 [Releases](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases) · [English setup](installer/Recovery.md) · [简体中文](README.zh-CN.md)
 
-## On main · 主分支
+## v1.5.2
 
-The installer, tray and service display names now match **Clash Kill Switch**. The published v1.5.1 binary keeps its previous name. Installer paths and service identifiers stay compatible with existing installations.
+**Faster switching between Rule and Global.** The tray reuses its worker after a successful return to Rule. It checks for saved settings and service readiness sooner and displays the verified mode immediately. Core identity, TUN, firewall and stability checks still run before traffic resumes. Save your work first. Clash Verge Rev may restart and interrupt remote access.
 
-安装、卸载、托盘和服务显示名称统一为 **Clash Kill Switch**。已发布的 v1.5.1 安装包保留原名称，原安装路径和服务标识继续沿用。
+The Protection tab highlights the switch button, shows the target mode during a handoff and clears stale upstream details. The installer, tray, Start menu and service now display Clash Kill Switch. The existing install path and service identifiers stay in place.
+
+- **双向切换提速。** 切回规则保护后复用后台线程，减少等候配置保存和服务就绪的时间。接管成功后立即显示已核验的模式。保留临时阻断、核心身份、TUN、防火墙及连续稳定性检查。切换可能重启 Clash Verge Rev 并中断远程连接，请先保存编辑。
+- **界面微调。** 蓝色按钮标明可切换的模式，切换时显示目标，清除旧节点信息。规则保护就绪后显示分流说明。统一按钮高度与间距。
+- **统一显示名称。** 安装器、托盘、开始菜单和服务统一显示 Clash Kill Switch，保留原安装路径与服务标识。内置配套核心与跨版本维护许可机制保持不变。
 
 ## v1.5.1
 

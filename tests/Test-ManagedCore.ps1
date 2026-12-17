@@ -5,11 +5,75 @@ $root=Split-Path -Parent $PSScriptRoot
 . (Join-Path $root 'ManagedCore.ps1')
 $script:count=0
 function Check($ok,$case) { if (!$ok) { throw "Failed $case" }; $script:count++ }
+
+# Exercise the real image reader, including a change beyond its first buffer.
+$source=Join-Path $root 'Clash-Kill-Switch.ps1'
+$impl=[Management.Automation.Language.Parser]::ParseFile($source,[ref]$null,[ref]$null)
+foreach ($fn in $impl.EndBlock.Statements) {
+    if ($fn -is [Management.Automation.Language.FunctionDefinitionAst] -and
+        $fn.Name -in 'Get-CoreImageHash','Get-PhysicalDhcpServerIps') { . ([scriptblock]::Create($fn.Extent.Text)) }
+}
+$file=[IO.Path]::GetTempFileName()
+try {
+    $bytes=[byte[]]::new(65537)
+    [IO.File]::WriteAllBytes($file,$bytes)
+    $first=Get-CoreImageHash $file
+    Check ($first -ceq (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) 'full file digest'
+    $stamp=[IO.File]::GetLastWriteTimeUtc($file)
+    $bytes[65536]=1
+    [IO.File]::WriteAllBytes($file,$bytes)
+    [IO.File]::SetLastWriteTimeUtc($file,$stamp)
+    $next=Get-CoreImageHash $file
+    Check ($next -cne $first -and $next -ceq (Get-FileHash -LiteralPath $file).Hash) 'no reuse on same size and timestamp'
+} finally { [IO.File]::Delete($file) }
+$failed=$false
+try { $null=Get-CoreImageHash $file } catch { $failed=$true }
+Check $failed 'no digest on missing image'
+
+# Exercise a real Windows sharing violation without touching the user's profile.
+& {
+    $originalAppData=$env:APPDATA
+    $scratch=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+    $dir=Join-Path $scratch 'io.github.clash-verge-rev.clash-verge-rev'
+    $yaml=Join-Path $dir 'config.yaml'
+    $fixture=@{Waits=0;Release=$true}
+    function Start-Sleep([int]$Milliseconds) {
+        if ($Milliseconds -ne 40) { throw 'unexpected retry delay' }
+        $fixture.Waits++
+        if ($fixture.Release) { $fixture.Lock.Dispose() }
+    }
+    try {
+        $null=[IO.Directory]::CreateDirectory($dir)
+        $env:APPDATA=$scratch
+        [IO.File]::WriteAllText($yaml,'mode: rule')
+        $fixture.Lock=[IO.File]::Open($yaml,'Open','Read','None')
+        $pref=Get-VergeModePreference
+        Check ($pref.Mode -eq 'rule' -and $fixture.Waits -eq 1) 'successful reread after sharing violation'
+        $fixture.Release=$false
+        $fixture.Waits=0
+        $fixture.Lock=[IO.File]::Open($yaml,'Open','Read','None')
+        $rejected=$false
+        try { $null=Get-VergeModePreference } catch [IO.IOException] { $rejected=$true }
+        Check ($rejected -and $fixture.Waits -eq 5) 'persistent lock never accepted'
+        $fixture.Lock.Dispose()
+        $fixture.Waits=0
+        [IO.File]::WriteAllText($yaml,'mode: invalid')
+        $rejected=$false
+        try { $null=Get-VergeModePreference } catch { $rejected=$true }
+        Check ($rejected -and !$fixture.Waits) 'invalid content not retried'
+    } finally {
+        $env:APPDATA=$originalAppData
+        if ($fixture.Lock) { $fixture.Lock.Dispose() }
+        [IO.File]::Delete($yaml)
+        [IO.Directory]::Delete($dir)
+        [IO.Directory]::Delete($scratch)
+    }
+}
 function Get-ManagedCorePaths { return @{} }
 function Get-ManagedCoreRecord($paths) { return $script:record }
 function Get-InstalledModeProtectionCore { if ($script:damaged) {throw 'cache missing'}; return @{Hash='managed'} }
 function Get-Item { @{VersionInfo=@{ProductVersion=$script:version}} }
-function Get-FileHash { @{Hash=$script:original} }
+function Get-CoreImageHash { $script:original }
 $script:version='2.6.0'
 $script:original='stock'
 function Get-ManagedCoreIdentity($paths) {
@@ -148,6 +212,39 @@ function Get-ManagedCorePipeOwner($pipe) {
 Wait-ManagedCoreReady @{Live='fixture'} 'expected' 'rule' $true $true
 Check ($script:observations -eq 11 -and $script:finalReads -eq 2) 'same hash PID change on last read requires three new samples'
 
+
+# Only the initial wait can shorten. A failed hash discards the streak.
+$script:intervals=@()
+$script:observations=0
+function Wait-ManagedCoreSample($elapsed,$ms) { $script:intervals+=$ms }
+function Get-ManagedRuntimeStamp { 16 }
+function Get-ManagedVergeProcess($paths) {
+    @{Id=5;StartTime=[datetime]::new(12,[DateTimeKind]::Utc);HasExited=$false}
+}
+function Get-ManagedCoreIdentity($paths) {
+    $script:observations++
+    $hash=if ($script:observations -in 1,4) { 'bad' } else { 'expected' }
+    @{Id=20;Started=20;Pipe='fixture';Hash=$hash}
+}
+Wait-ManagedCoreReady @{Live='fixture'} 'expected' 'rule' $true $true -ModeSwitch
+Check ($script:observations -eq 7 -and ($script:intervals -join ',') -eq '120,700,700,120,700,700') 'mode switch never shortens a healthy streak'
+
+# Don't accept a cached Running/Stopped status or act on a pending transition.
+foreach ($goal in 'Running','Stopped') {
+    $control=[pscustomobject]@{Status=$goal;Goal=$goal;Reads=0}
+    Add-Member -InputObject $control -MemberType ScriptMethod -Name Refresh -Value {
+        $this.Reads++
+        if ($this.Reads -eq 1) { $this.Status='Pending' } else { $this.Status=$this.Goal }
+    }
+    $script:waits=@()
+    Wait-VergeServiceStatus $control $goal
+    Check ($control.Reads -eq 2 -and ($script:waits -join ',') -eq '30') "refresh before trusting service $goal"
+}
+Add-Member -InputObject $control -MemberType ScriptMethod -Name Refresh -Force -Value { throw 'lost service' }
+$denied=$false
+try { Wait-VergeServiceStatus $control 'Stopped' } catch { $denied=$true }
+Check $denied 'failed refresh cannot accept stale service status'
+
 # A transient TUN reading cannot become the rollback target.
 $script:samples=0
 $script:unstable=$false
@@ -197,13 +294,17 @@ function Test-TunReady { $script:tunUp }
 $script:persisted='global'
 $script:tunUp=$true
 $script:runtime='{"mode":"global","tun":{"enable":true}}'
-Assert-VergeMode @{} 'global'
-foreach($scenario in 'verge-rule','core-rule','tun-down','missing','weak') {
+Check ($null -eq (Assert-VergeMode @{} 'global')) 'intermediate validation returns no pipeline output'
+$view=Assert-VergeMode @{Interlock=$true} 'global' -PassThru
+Check ($view.Mode -ceq 'global' -and $view.Tun -and $view.Interlock) 'return authenticated client state'
+Check (!(Assert-VergeMode @{Interlock='false'} 'global' -PassThru).Interlock) 'do not invent interlock status'
+foreach($scenario in 'verge-rule','core-rule','tun-down','missing','weak','array') {
     $script:persisted=if($scenario -eq 'verge-rule'){'rule'}else{'global'}
     $script:tunUp=$scenario -ne 'tun-down'
     $script:runtime=switch($scenario){
         'core-rule' { '{"mode":"rule","tun":{"enable":true}}' }
         'weak' { '{"mode":"global","tun":{"enable":"true"}}' }
+        'array' { '{"mode":["global"],"tun":{"enable":true}}' }
         'missing' { '{"mode":"global"}' }
         default { '{"mode":"global","tun":{"enable":true}}' }
     }
@@ -211,4 +312,45 @@ foreach($scenario in 'verge-rule','core-rule','tun-down','missing','weak') {
     try { Assert-VergeMode @{} 'global' } catch { $denied=$true }
     Check $denied "no Global handoff on mismatch $scenario"
 }
+
+# Use different fallback values so partial results cannot pass unnoticed.
+function Get-NetAdapter { $script:cards }
+function Get-NetIPInterface { $script:bindings }
+function Get-NetRoute { if ($case -eq 'failed') { throw 'route query' }; $script:routes }
+function Get-NetIPConfiguration {
+    $script:fallback++
+    @{InterfaceIndex=6;IPv4DefaultGateway=@{NextHop='192.0.2.8'}}
+    @{InterfaceIndex=9;IPv4DefaultGateway=@{NextHop='192.0.2.99'}}
+}
+function Get-CimInstance {
+    @{InterfaceIndex=6;DHCPServer='192.0.2.2'}
+    @{InterfaceIndex=9;DHCPServer='192.0.2.99'}
+}
+foreach ($case in 'normal','hidden','onlink','multiple','missing','alias','duplicate','wildcard','failed') {
+    $script:fallback=0
+    $script:cards=@(@{InterfaceIndex=5;Hidden=$false},@{InterfaceIndex=6;Hidden=($case -eq 'hidden')})
+    $name=if ($case -eq 'wildcard') { 'B[1]' } else { 'B' }
+    $script:bindings=@(@{InterfaceIndex=5;InterfaceAlias='A'},@{InterfaceIndex=6;InterfaceAlias=$name})
+    $hop=if ($case -eq 'onlink') { '0.0.0.0' } else { '192.0.2.6' }
+    $script:routes=@(
+        @{InterfaceIndex=5;InterfaceAlias='A';DestinationPrefix='0.0.0.0/0';NextHop='192.0.2.5'}
+        @{InterfaceIndex=6;InterfaceAlias=$name;DestinationPrefix='0.0.0.0/0';NextHop=$hop}
+        @{InterfaceIndex=9;InterfaceAlias='Tun';DestinationPrefix='0.0.0.0/0';NextHop='192.0.2.99'}
+        @{InterfaceIndex=5;InterfaceAlias='A';DestinationPrefix='192.0.2.0/24';NextHop='192.0.2.7'}
+    )
+    switch ($case) {
+        'multiple' { $script:routes+=$script:routes[1] }
+        'missing' { $script:cards=@($script:cards[0]) }
+        'alias' { $script:bindings+=@{InterfaceIndex=6;InterfaceAlias='C'} }
+        'duplicate' { $script:bindings+=@{InterfaceIndex=8;InterfaceAlias='B'} }
+    }
+    $want=switch ($case) {
+        'normal' { '192.0.2.2,192.0.2.5,192.0.2.6' }
+        {$_ -in 'hidden','onlink'} { '192.0.2.2,192.0.2.5' }
+        default { '192.0.2.2,192.0.2.8' }
+    }
+    $got=(Get-PhysicalDhcpServerIps 9 | Sort-Object) -join ','
+    Check ($got -ceq $want -and $script:fallback -eq [int]($case -notin 'normal','hidden','onlink')) "gateway set $case"
+}
+
 "PASS $script:count managed core compatibility checks"

@@ -6,15 +6,15 @@
 
 Clash Kill Switch gives Windows 11 users two ways to protect traffic in Clash Verge Rev. **Block traffic before a routing change** with a managed Mihomo core. **Make a verified exit IP a condition for app access** with a separate, service-managed proxy. You can use either feature on its own.
 
-[**Download for Windows x64 · v1.5.1**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.1/Clash-Kill-Switch-v1.5.1-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.1/SHA256SUMS.txt) · [Release notes & source](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.1) · [GPLv3](LICENSE)
+[**Download for Windows x64 · v1.5.2**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/Clash-Kill-Switch-v1.5.2-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/SHA256SUMS.txt) · [Release notes & source](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.2) · [GPLv3](LICENSE)
 
 The installer is unsigned. Verify its SHA-256 before running it. Protection is off on first launch.
 
-[**7 of 7 direct attempts blocked** during an isolated Windows 11 test, including recovery from a failed save.](#windows-11-test-results)
+[**17 of 17 direct attempts blocked** in an isolated Windows 11 comparison of two development builds, including recovery from a failed save.](#windows-11-test-results)
 
 <img src="docs/images/protection-en.png" width="540" alt="English Clash Kill Switch panel showing Rule protection, TUN status and the Switch to Global button">
 
-*English preview from the main branch with a simulated Rule session. The published v1.5.1 installer and tray still use the former display name.* [Options](docs/images/options-en.png) · [Appearance](docs/images/appearance-en.png) · [中文界面](docs/images/protection-zh.png)
+*Clash Kill Switch v1.5.2 with a simulated Rule session. The blue button shows which mode you can switch to.* [Options](docs/images/options-en.png) · [Appearance](docs/images/appearance-en.png) · [中文界面](docs/images/protection-zh.png)
 
 ## What happens when something breaks?
 
@@ -27,18 +27,18 @@ The installer is unsigned. Verify its SHA-256 before running it. Protection is o
 
 ### Windows 11 test results
 
-An isolated Windows 11 guest switched from Rule to Global and back twice. The test also forced a settings save to fail. Windows rejected all seven direct attempts during protection and recovery. The independent receiver was reachable before and after. A retry restored Rule protection.
+An isolated Windows 11 guest ran seven round trips between Rule and Global with Clash Verge Rev 2.6.0. Four used the optimized switching code and three used the preceding development build. Windows rejected 17 direct attempts across the comparison, including a forced save failure and recovery. A separate receiver was reachable before and after. Retrying restored Rule protection.
 
-The four switches took 7.6–9.9 seconds in that setup. The separate host test completed ten HTTPS checks, one after a retry. These observations cover those tests only. Public IPv6 and public QUIC were outside their scope. [Test results and limitations](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.1) · [Guest test matrix](tests/guest/README.md)
+The optimized code took a median of 7.60 seconds to switch to Global and 6.67 seconds to return to Rule. Timing ran from the start of the temporary block request through verified handoff. This comparison preceded final packaging and excludes user confirmation and UI painting. Public IPv6 and public QUIC were outside their scope. [Test results and limitations](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.2) · [Guest test matrix](tests/guest/README.md)
 
 ## Quick start
 
 Use Windows 11 x64 and Windows PowerShell 5.1. The bundled service core targets **Clash Verge Rev 2.6.0 with Mihomo v1.19.35**. The approved 2.5.10 / v1.19.33 combination is available on demand.
 
-1. Download the [installer](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.1/Clash-Kill-Switch-v1.5.1-win-x64-Setup.exe) and [checksums](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.1/SHA256SUMS.txt). Compare the output below with the matching filename. Stop if the values differ. [Signing policy](SIGNING.md)
+1. Download the [installer](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/Clash-Kill-Switch-v1.5.2-win-x64-Setup.exe) and [checksums](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/SHA256SUMS.txt). Compare the output below with the matching filename. Stop if the values differ. [Signing policy](SIGNING.md)
 
    ```powershell
-   Get-FileHash .\Clash-Kill-Switch-v1.5.1-win-x64-Setup.exe -Algorithm SHA256
+   Get-FileHash .\Clash-Kill-Switch-v1.5.2-win-x64-Setup.exe -Algorithm SHA256
    ```
 
 2. Install in a dedicated folder under Program Files. Save your work and close sensitive apps. Work at the PC, since core changes can disconnect a remote session.

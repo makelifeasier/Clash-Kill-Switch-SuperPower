@@ -12,12 +12,23 @@ function Read-VergeModeText([string]$text) {
 
 function Get-VergeModePreference {
     $path = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev\config.yaml'
-    $file = Get-Item -LiteralPath $path -Force -ErrorAction Stop
-    if ($file.PSIsContainer -or $file.Length -gt 4MB -or
-        (($file.Attributes -bor $file.Directory.Attributes) -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected Clash Verge preferences.' }
-    $text = [Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes($path))
+    # Verge or the desktop helper can briefly own the file during replacement.
+    # Retry only Windows sharing/lock violations, validating the path on each read.
+    for ($attempt = 0; ; $attempt++) {
+        $file = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+        if ($file.PSIsContainer -or $file.Length -gt 4MB -or
+            (($file.Attributes -bor $file.Directory.Attributes) -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected Clash Verge preferences.' }
+        try {
+            $bytes = [IO.File]::ReadAllBytes($path)
+            break
+        } catch [IO.IOException] {
+            if ($attempt -ge 5 -or ($_.Exception.GetBaseException().HResult -band 0xFFFF) -notin 32,33) { throw }
+            Start-Sleep -Milliseconds 40
+        }
+    }
+    $text = [Text.UTF8Encoding]::new($false,$true).GetString($bytes)
     $field = Read-VergeModeText $text
-    return @{Path=$path;Text=$text;Mode=$field.Value.ToLowerInvariant();Field=$field}
+    return @{Path=$path;File=$file;Text=$text;Mode=$field.Value.ToLowerInvariant();Field=$field}
 }
 
 # Only Explorer's unelevated user session may edit user-owned files. No file
@@ -41,25 +52,35 @@ if ($SetVergeMode) {
     return
 }
 
-function Set-ManagedVergePreference([ValidateSet('global','rule')][string]$target) {
+function Set-ManagedVergePreference([ValidateSet('global','rule')][string]$target, [IO.FileInfo]$file) {
     $helper = Join-Path (Split-Path -Parent $script:SettingsPath) 'ManagedCore.ps1'
     if (!(Test-ProtectedExecutablePath $helper -RequireTrustedAncestors)) { throw 'Untrusted helper path.' }
     $desktop = (New-Object -ComObject Shell.Application).Windows().FindWindowSW([ref]0,[ref]$null,8,[ref]0,1)
+    $stamp = $file.LastWriteTimeUtc
+    $size = $file.Length
     $limit=[DateTime]::UtcNow.AddSeconds(8)
     $argsForMode='-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$helper+'" -SetVergeMode '+$target+' -ValidUntil '+$limit.Ticks
     $desktop.Document.Application.ShellExecute("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe",$argsForMode,"$env:SystemRoot\System32",'open',0)
+    # A read handle on the old YAML can block the user's atomic File.Replace.
+    # Only poll attributes until it changes. A timestamp never proves the mode.
     do {
-        Start-Sleep -Milliseconds 150
-        if ((Get-VergeModePreference).Mode -ceq $target) { return }
+        Start-Sleep -Milliseconds 40
+        $file.Refresh()
+        if ($file.LastWriteTimeUtc -ne $stamp -or $file.Length -ne $size) { break }
     } while ([DateTime]::UtcNow -lt $limit)
+    if ((Get-VergeModePreference).Mode -ceq $target) { return }
     throw (T '未能保存 Clash Verge 模式，已停止切换。' 'Could not save the Clash Verge mode.')
 }
 
-function Assert-VergeMode($controller,[string]$target) {
+function Assert-VergeMode($controller,[string]$target,[switch]$PassThru) {
     $cfg = (Invoke-MihomoPipeRequest $controller.Pipe '/configs' -ExpectedCoreHash $controller.Hash) | ConvertFrom-Json
-    if ($cfg.mode -ine $target -or $cfg.tun.enable -isnot [bool] -or !$cfg.tun.enable -or
+    if ($cfg.mode -isnot [string] -or $cfg.mode -ine $target -or $cfg.tun.enable -isnot [bool] -or !$cfg.tun.enable -or
         !(Test-TunReady) -or (Get-VergeModePreference).Mode -cne $target) {
         throw (T 'Clash Verge 保存的模式、运行核心或 TUN 未同步，未确认接管。' 'Saved and active mode or TUN not verified.')
+    }
+    if ($PassThru) {
+        # Display the authenticated reply, never a prediction from the clicked button.
+        return @{ Mode=$cfg.mode.ToLowerInvariant(); Tun=$cfg.tun.enable; Interlock=($controller.Interlock -is [bool] -and $controller.Interlock) }
     }
 }
 
@@ -84,9 +105,10 @@ function Switch-ManagedVergeMode($controller,[ValidateSet('global','rule')][stri
         Set-VerifiedModeHold $target
         if ($base.Mode -ine $target -or $saved -cne $target) {
             try {
-                Stop-ManagedVerge $paths
-                if ((Get-VergeModePreference).Mode -cne $saved) { throw 'Clash Verge mode changed before restart.' }
-                if ($saved -cne $target) { Set-ManagedVergePreference $target }
+                Stop-ManagedVerge $paths -ModeSwitch
+                $current = Get-VergeModePreference
+                if ($current.Mode -cne $saved) { throw 'Clash Verge mode changed before restart.' }
+                if ($saved -cne $target) { Set-ManagedVergePreference $target $current.File }
             } catch {
                 # The startup interlock rejects the original mode if saving failed
                 # but the service still expects the target. Keep both holds in place.
@@ -95,8 +117,8 @@ function Switch-ManagedVergeMode($controller,[ValidateSet('global','rule')][stri
                     Set-VerifiedModeHold $saved
                 }
                 throw
-            } finally { Start-ManagedVerge $paths }
-            Wait-ManagedCoreReady $paths $base.Identity.Hash $target $true $true
+            } finally { Start-ManagedVerge $paths -ModeSwitch }
+            Wait-ManagedCoreReady $paths $base.Identity.Hash $target $true $true -ModeSwitch
             $controller = Get-ModeProtectionController
             if ($controller.Hash -ine $base.Identity.Hash) { throw 'Core changed during mode switch.' }
         }
@@ -188,7 +210,7 @@ function Get-ManagedCoreIdentity($paths) {
         Pipe = $client.Pipe
         Id = $owner.Id
         Started = $owner.StartTime.ToUniversalTime().Ticks
-        Hash = (Get-FileHash -LiteralPath $paths.Live).Hash
+        Hash = Get-CoreImageHash $paths.Live
     }
 }
 
@@ -196,7 +218,7 @@ function Test-ManagedCorePair($paths,$record,[string]$hash) {
     if (!$record) { return $true }
     return ($record.Phase -eq 'Enabled' -and $hash -ieq $record.Managed -and
         (Get-Item -LiteralPath $paths.Gui).VersionInfo.ProductVersion -ceq $record.Verge -and
-        (Get-FileHash -LiteralPath $paths.Original).Hash -ceq $record.Original)
+        (Get-CoreImageHash $paths.Original) -ceq $record.Original)
 }
 
 function Get-ManagedCoreCompatibility {
@@ -291,13 +313,18 @@ function Get-ManagedRuntimeStamp {
     return (Get-Item -LiteralPath $file -Force -ErrorAction Stop).LastWriteTimeUtc.Ticks
 }
 
-function Wait-ManagedCoreReady($paths, [string]$hash, [string]$mode, [bool]$tun, [bool]$managed) {
+function Wait-ManagedCoreReady($paths, [string]$hash, [string]$mode, [bool]$tun, [bool]$managed, [switch]$ModeSwitch) {
     $total = [Diagnostics.Stopwatch]::StartNew()
     $sampleTimer = [Diagnostics.Stopwatch]::new()
     $observed = $null
     $healthy = 0
     do {
-        if ($sampleTimer.IsRunning) { Wait-ManagedCoreSample $sampleTimer.ElapsedMilliseconds 700 }
+        # Look for the new GUI and runtime promptly. Keep all three healthy
+        # observations spaced at least 700 ms apart, as for a full upgrade.
+        if ($sampleTimer.IsRunning) {
+            $interval = if ($ModeSwitch -and !$healthy) { 120 } else { 700 }
+            Wait-ManagedCoreSample $sampleTimer.ElapsedMilliseconds $interval
+        }
         if ($total.ElapsedMilliseconds -ge 24000) { break }
         $sampleTimer.Restart()
         try {
@@ -330,7 +357,19 @@ function Wait-ManagedCoreReady($paths, [string]$hash, [string]$mode, [bool]$tun,
     throw 'Clash Verge did not return with the expected core, mode and TUN.'
 }
 
-function Stop-ManagedVerge($paths) {
+# ServiceController.WaitForStatus sleeps in 250 ms steps. For mode changes
+# read fresh SCM status promptly, with the same deadline and exact end state.
+function Wait-VergeServiceStatus($control, [ValidateSet('Running','Stopped')][string]$wanted) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $control.Refresh()
+        if ($control.Status -eq $wanted) { return }
+        Start-Sleep -Milliseconds 30
+    } while ($timer.ElapsedMilliseconds -lt 10000)
+    throw "Clash Verge service did not reach $wanted."
+}
+
+function Stop-ManagedVerge($paths, [switch]$ModeSwitch) {
     $gui = @(Get-Process -Name 'clash-verge' -ErrorAction SilentlyContinue)
     foreach ($item in $gui) {
         if ($item.Path -ine $paths.Gui -or $item.SessionId -ne (Get-Process -Id $PID).SessionId) {
@@ -346,8 +385,9 @@ function Stop-ManagedVerge($paths) {
     }
     $control = Get-Service -Name 'clash_verge_service'
     if ($control.Status -ne 'Stopped') {
-        Stop-Service -InputObject $control -ErrorAction Stop
-        $control.WaitForStatus('Stopped',[timespan]::FromSeconds(10))
+        Stop-Service -InputObject $control -NoWait:$ModeSwitch -ErrorAction Stop
+        if ($ModeSwitch) { Wait-VergeServiceStatus $control 'Stopped' }
+        else { $control.WaitForStatus('Stopped',[timespan]::FromSeconds(10)) }
     }
     foreach ($item in @(Get-Process -Name 'verge-mihomo' -ErrorAction SilentlyContinue)) {
         if ($item.Path -ine $paths.Live) { throw 'An unrelated stable core is running.' }
@@ -356,9 +396,17 @@ function Stop-ManagedVerge($paths) {
     }
 }
 
-function Start-ManagedVerge($paths) {
+function Start-ManagedVerge($paths, [switch]$ModeSwitch) {
+    if ($ModeSwitch) {
+        $svc = Get-ManagedVergeService
+        if ($svc.StartName -ine 'LocalSystem' -or $svc.PathName.Trim('"') -ine $paths.ServiceImage -or
+            !(Test-ProtectedExecutablePath $paths.ServiceImage -RequireTrustedAncestors)) { throw 'The Clash Verge service changed.' }
+    }
     $control = Get-Service -Name 'clash_verge_service'
-    if ($control.Status -ne 'Running') {
+    if ($ModeSwitch -and $control.Status -eq 'Stopped') {
+        $control.Start()
+        Wait-VergeServiceStatus $control 'Running'
+    } elseif ($control.Status -ne 'Running') {
         Start-Service -InputObject $control -ErrorAction Stop
         $control.WaitForStatus('Running',[timespan]::FromSeconds(10))
     }

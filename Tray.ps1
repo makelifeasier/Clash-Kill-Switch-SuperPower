@@ -99,7 +99,7 @@ $state = @{
 }
 
 $appName = 'Clash Kill Switch'
-$appVersion = '1.5.1'
+$appVersion = '1.5.2'
 $clientLabel = if ($MihomoConfig) {
     T '通用 Mihomo 配置' 'Custom Mihomo Config'
 } elseif (Test-Path -LiteralPath (Join-Path $env:APPDATA 'mihomo-party')) {
@@ -255,6 +255,7 @@ $versionLabel.SetBounds(510, 24, 88, 22)
 $headerPanel.Controls.Add($versionLabel)
 
 $tabs = [Windows.Forms.TabControl]::new()
+$tabs.Padding = [Drawing.Point]::new(12, 4)
 $tabs.SetBounds(20, 86, 580, 394)
 $homePage = [Windows.Forms.TabPage]::new((T '保护' 'Protection'))
 $optionsPage = [Windows.Forms.TabPage]::new((T '防护选项' 'Options'))
@@ -284,7 +285,8 @@ $statusCaption = [Windows.Forms.Label]::new()
 $statusCaption.Text = T '当前防护状态' 'Protection Status'
 $statusCaption.ForeColor = $textMuted
 $statusCaption.Font = (New-AppearanceFont $appearance.Font $secondaryFontSize $script:IsZh)
-$statusCaption.SetBounds(20, 13, 200, 22)
+$statusCaption.TextAlign = 'MiddleLeft'
+$statusCaption.SetBounds(20, 13, 200, 24)
 $statusGroup.Controls.Add($statusCaption)
 
 # Only read-back from the service may change the check mark.
@@ -303,7 +305,8 @@ $residentSwitch.CheckState = 'Indeterminate'
 $residentSwitch.Enabled = $false
 $networkPage.Controls.Add($residentSwitch)
 $residentHelp = [Windows.Forms.LinkLabel]::new()
-$residentHelp.SetBounds(278, 9, 246, 26)
+$residentHelp.Font = $statusCaption.Font
+$residentHelp.SetBounds(278, 13, 246, 24)
 $residentHelp.TextAlign = 'MiddleRight'
 $residentHelp.Text = T '常驻保护说明' 'Always-on protection details'
 $residentHelp.LinkColor = $accentBlue
@@ -330,50 +333,54 @@ $residentHelp.Add_LinkClicked({
 
 $statusLabel = [Windows.Forms.Label]::new()
 $statusLabel.Font = (New-AppearanceFont $appearance.Font 13.5 $script:IsZh 'Bold')
-$statusLabel.SetBounds(18, 35, 510, 28)
+$statusLabel.SetBounds(18, 43, 508, 30)
 $statusGroup.Controls.Add($statusLabel)
 
 $statusHint = [Windows.Forms.Label]::new()
 $statusHint.ForeColor = $textMuted
-$statusHint.SetBounds(20, 68, 508, 64)
+$statusHint.SetBounds(20, 79, 504, 64)
 $statusGroup.Controls.Add($statusHint)
 
 $statusDivider = [Windows.Forms.Panel]::new()
 $statusDivider.BackColor = $cardBorder
-$statusDivider.SetBounds(20, 138, 506, 1)
+$statusDivider.SetBounds(20, 146, 504, 1)
 $statusGroup.Controls.Add($statusDivider)
 
 $upstreamLabel = [Windows.Forms.Label]::new()
 $upstreamLabel.ForeColor = $textPrimary
-$upstreamLabel.SetBounds(20, 148, 508, 58)
+$upstreamLabel.TextAlign = 'MiddleLeft'
+$upstreamLabel.SetBounds(20, 151, 504, 62)
 $statusGroup.Controls.Add($upstreamLabel)
 
 $toggleBtn = [Windows.Forms.Button]::new()
 $toggleBtn.Font = (New-AppearanceFont $appearance.Font $appearance.Size $script:IsZh 'Bold')
 $toggleBtn.Cursor = [Windows.Forms.Cursors]::Hand
-$toggleBtn.SetBounds(14, 250, 170, 40)
+$toggleBtn.SetBounds(14, 250, 170, 38)
 $networkPage.Controls.Add($toggleBtn)
 $applyBtn = [Windows.Forms.Button]::new()
 Set-SecondaryButtonStyle $applyBtn
-$applyBtn.SetBounds(201, 250, 170, 40)
+$applyBtn.SetBounds(201, 250, 170, 38)
 $networkPage.Controls.Add($applyBtn)
 $hideBtn = [Windows.Forms.Button]::new()
 $hideBtn.Text = T '收起到托盘' 'Hide to Tray'
 Set-SecondaryButtonStyle $hideBtn
-$hideBtn.SetBounds(388, 250, 170, 40)
+$hideBtn.SetBounds(388, 250, 170, 38)
 $hideBtn.Add_Click({ $form.Hide() })
 $networkPage.Controls.Add($hideBtn)
 
 $managedModeInstalled = Test-Path -LiteralPath (Join-Path $PSScriptRoot 'managed-core.sha256') -PathType Leaf
 $modeBtn = [Windows.Forms.Button]::new()
 Set-SecondaryButtonStyle $modeBtn
+$modeBtn.ForeColor = $accentBlue
+$modeBtn.FlatAppearance.BorderColor = [Drawing.Color]::FromArgb(160, 198, 232)
+$modeBtn.FlatAppearance.MouseOverBackColor = [Drawing.Color]::FromArgb(235, 245, 255)
 $modeBtn.SetBounds(14, 305, 170, 38)
 $modeBtn.Visible = $managedModeInstalled
 $networkPage.Controls.Add($modeBtn)
 $retryModeBtn = [Windows.Forms.Button]::new()
 $retryModeBtn.Text = T '重试全局保护' 'Retry Global'
 Set-SecondaryButtonStyle $retryModeBtn
-$retryModeBtn.SetBounds(20, 155, 208, 38)
+$retryModeBtn.SetBounds(20, 163, 170, 38)
 $retryModeBtn.Visible = $false
 $statusGroup.Controls.Add($retryModeBtn)
 
@@ -878,7 +885,7 @@ function Update-TrayState {
     $residentSwitch.CheckState = if ($residentView -in 'Unknown','Incomplete') { 'Indeterminate' } elseif ($resident) { 'Checked' } else { 'Unchecked' }
     $residentSwitch.Enabled = $managedModeInstalled -and !$busy -and $residentView -ne 'Unknown'
     $residentHint = switch ($residentView) {
-        'Unknown' { T '正在等待 1.5.1 服务确认。需要安装版。' 'Waiting for the installed 1.5.1 service.' }
+        'Unknown' { T '正在等待 1.5.2 服务确认。需要安装版。' 'Waiting for the installed 1.5.2 service.' }
         'Incomplete' { T '规则不完整，请停止敏感传输并检查服务。' 'Incomplete rules. Stop sensitive transfers and check the service.' }
         'Off' { T '默认关闭。启用会阻断整机外网及远程连接，重启后仍有效。' 'Off by default. Blocks external and remote traffic, including after restart.' }
         default { T '已启用。关闭全局保护或退出托盘后，外网仍会阻断。' 'Enabled. Exiting or turning off Global keeps traffic blocked.' }
@@ -891,13 +898,17 @@ function Update-TrayState {
         default { T '常驻严格保护 · 开' 'Always-on · On' }
     }
     $residentSwitch.ForeColor = if ($residentView -eq 'Incomplete') { $errRed } elseif ($resident) { $accentBlue } else { $textPrimary }
-    $modeBtn.Text = if ($resident) { T '规则保护（常驻时禁用）' 'Rule · Always-on active' } elseif ($ruleMode) { T '切换到全局保护' 'Switch to Global' } elseif ($hasProtection -or $globalPending) { T '切换到规则保护' 'Switch to Rule' } else { T '选择规则保护' 'Select Rule Protection' }
+    $modeBtn.Text = if ($resident) { T '常驻时禁用规则保护' 'Rule off · Always-on' } elseif ($ruleMode) { T '切换到全局保护' 'Switch to Global' } elseif ($hasProtection -or $globalPending) { T '切换到规则保护' 'Switch to Rule' } else { T '选择规则保护' 'Select Rule Protection' }
     $modeBtn.Visible = $managedModeInstalled
     $modeBtn.Enabled = !$busy -and !$resident -and !$state.CoreRecoveryHold -and !$state.ModeUnavailable
     $rulePending = $ruleMode -and ($state.ModeProtection.Held -or !$state.ModeProtection.ProtectionReady -or $state.ActivationHold -or $hasProtection)
-    $showRestore = $managedModeInstalled -and ($globalPending -or $rulePending)
+    $showRestore = $managedModeInstalled -and !$busy -and ($globalPending -or $rulePending)
     $retryModeBtn.Text = if ($rulePending) { T '重试规则保护' 'Retry Rule' } else { T '重试全局保护' 'Retry Global' }
-    $upstreamLabel.Visible = !$showRestore
+    # Early returns must not leave the last Global upstream on a new status.
+    $showDetails = !$showRestore -and !$busy -and !$state.ActivationHold -and !$state.ModeUnavailable
+    $statusDivider.Visible = $showRestore -or $showDetails
+    $upstreamLabel.Visible = $showDetails
+    if (!$showDetails) { $upstreamLabel.Text = '' }
     $retryModeBtn.Visible = $showRestore
     $retryModeBtn.Enabled = !$busy
     $dirty = $hasProtection -and !(Test-SettingsEqual $state.ActiveSettings $uiSettings)
@@ -955,7 +966,7 @@ function Update-TrayState {
         'RecoveryPending' { T '恢复原核心' 'Recover Original Core' }
         default { T '一键启用配套核心' 'Enable Managed Core' }
     }
-    if ($hasProtection -or $busy) {
+    if ($hasProtection -or $ruleMode -or $globalPending -or $busy) {
         Set-SecondaryButtonStyle $toggleBtn
     } else {
         $toggleBtn.FlatStyle = 'Flat'
@@ -968,8 +979,16 @@ function Update-TrayState {
     }
 
     if ($busy) {
-        $statusLabel.Text = T '正在处理' 'Working...'
-        $statusHint.Text = T '请等待此操作结束。你仍可以收起窗口。' 'Please wait for this operation to finish. You can hide this window.'
+        $toGlobal = $pendingAction.Kind -eq 'SelectGlobalProtection'
+        $toRule = $pendingAction.Kind -eq 'SelectRuleProtection' -and ($hasProtection -or $pendingAction.Settings.SwitchVergeMode)
+        if ($toGlobal -or $toRule) {
+            $statusLabel.Text = if ($toGlobal) { T '正在切换到全局保护' 'Switching to Global' } else { T '正在切换到规则保护' 'Switching to Rule' }
+            $statusHint.Text = T '切换会短暂断网，确认新保护生效后才会恢复连接。' 'Switching briefly blocks traffic. It resumes once protection is verified.'
+            $toggleBtn.Text = $toggleItem.Text = T '切换中…' 'Switching...'
+        } else {
+            $statusLabel.Text = T '正在处理' 'Working...'
+            $statusHint.Text = T '请等待此操作结束。你仍可以收起窗口。' 'Please wait for this operation to finish. You can hide this window.'
+        }
         $statusLabel.ForeColor = $textPrimary
         $statusAccentBar.BackColor = $accentBlue
         $trayIcon.Text = "$appName · $(T '正在处理' 'Working')"
@@ -999,10 +1018,10 @@ function Update-TrayState {
         $statusHint.Text = if ($residentView -eq 'Incomplete') { $residentHint }
             elseif ($globalPending) { T '常驻和全局保护都在限制联网。要恢复直连，需分别关闭全局保护和常驻严格保护。' 'Global and always-on both restrict traffic. Turn off both to restore direct access.' }
             elseif ($hasProtection) { T '常驻规则已阻断外网。请检查 TUN 和节点，刷新全局保护。' 'Traffic is blocked. Check TUN and the upstream, then refresh Global.' }
-            else { T '重启后仍会阻断外网。请启用 Global 和 TUN 后开启全局保护。要恢复直连，请取消勾选常驻严格保护。' 'External traffic stays blocked after restart. Start Global and TUN to connect. Uncheck always-on to remove this block.' }
+            else { T '重启后仍会阻断外网。请启用 Global 和 TUN 后开启全局保护。要恢复直连，请关闭常驻严格保护。' 'External traffic stays blocked after restart. Start Global and TUN to connect. Turn off always-on to remove this block.' }
         $statusLabel.ForeColor = if ($residentView -eq 'Incomplete') { $errRed } else { $warnAmber }
         $statusAccentBar.BackColor = $statusLabel.ForeColor
-        $upstreamLabel.Text = T '仅支持全局保护。远程连接也会中断。恢复方法见右上角「使用说明」。' 'Global only. Remote access is also blocked. See Details for recovery steps.'
+        $upstreamLabel.Text = T '仅支持全局保护。远程连接也会中断。恢复方法见右上角「常驻保护说明」。' 'Global only. Remote access is also blocked. See Always-on protection details for recovery steps.'
         $toggleBtn.Text = if ($hasProtection -or $globalPending) { T '关闭全局保护' 'Disable Global' } else { T '开启全局保护' 'Enable Global' }
         $toggleItem.Text = $toggleBtn.Text
         $trayIcon.Text = "$appName · $($statusLabel.Text)"
@@ -1033,7 +1052,12 @@ function Update-TrayState {
             $statusHint.Text = T '尚未接管。请检查固定节点和 TUN，再点「重试全局保护」或切回规则保护。' 'Check the fixed proxy and TUN. Retry Global or switch back to Rule.'
             $statusLabel.ForeColor = if ($held) { $errRed } else { $warnAmber }
         }
-        $upstreamLabel.Text = ''
+        if (!$showRestore) {
+            $upstreamLabel.Text = if ($ruleMode -and $view.Level -eq 'ready') {
+                T 'Clash Verge 的分流规则决定哪些连接走代理，哪些直连。' 'Clash Verge rules decide which connections go through the proxy.'
+            } else { '' }
+            $statusDivider.Visible = [bool]$upstreamLabel.Text
+        }
         $statusAccentBar.BackColor = $statusLabel.ForeColor
         $toggleBtn.Text = $offLabel
         $toggleItem.Text = $toggleBtn.Text
@@ -1381,8 +1405,13 @@ function Get-DriftWatcherRunspace {
     return $watcherLifetime.Runspace
 }
 
-function Close-IdleTrayWorker {
+function Close-IdleTrayWorker($completed = $null) {
     if ($workerLifetime.Runspace -and !$workerState.Session -and !$workerState.Lock) {
+        # Keep the loaded networking modules between verified switches. Each
+        # action still reads the live adapter, controller and policy again.
+        $policy = $completed.ModeProtection
+        if ($completed.ClientMode.Mode -eq 'rule' -and $policy.Mode -eq 'rule' -and
+            $policy.ProtectionReady -and $policy.RuleBoundary -and !$policy.Held) { return }
         $workerLifetime.Runspace.Dispose()
         $workerLifetime.Runspace = $null
     }
@@ -1557,7 +1586,7 @@ $runWorkerAction = {
                 }
             }
             $result.ModeProtection = Invoke-ModeProtectionBroker status
-            if ($switchMode) { Assert-VergeMode $controller 'rule' }
+            if ($switchMode) { $result.ClientMode = Assert-VergeMode $controller 'rule' -PassThru }
             $result.Message = if (!$controller) {
                 T '已选择规则保护，网络保持断开。请启动受信核心并在 Clash Verge 使用规则模式。' 'Rule protection selected. The network stays blocked until the approved core starts in Rule mode.'
             } elseif ($result.ModeProtection.Held) {
@@ -1587,7 +1616,7 @@ $runWorkerAction = {
             # Confirm the existing mode only after WFP is installed. Never patch a hidden core mode.
             Assert-VergeMode $controller 'global'
             $null = Invoke-MihomoPipeRequest $controller.Pipe '/clashkill-interlock' -Method POST -ExpectedCoreHash $controller.Hash
-            Assert-VergeMode $controller 'global'
+            $result.ClientMode = Assert-VergeMode $controller 'global' -PassThru
             $result.ModeProtection = Invoke-ModeProtectionBroker status
             $result.Warning = [bool]$result.ModeProtection.Held
             $result.Message = if ($result.Warning) {
@@ -1771,7 +1800,7 @@ function Queue-UiAction([string]$kind, [string]$caption, [string]$expectedOrigin
         }
         $pipeline = [PowerShell]::Create()
         $pipeline.Runspace = Get-TrayWorker
-        [void]$pipeline.AddScript($runWorkerAction.ToString()).AddArgument($kind).AddArgument($settings).AddArgument($expectedOriginal)
+        [void]$pipeline.AddScript($runWorkerAction.ToString(), $true).AddArgument($kind).AddArgument($settings).AddArgument($expectedOriginal)
         $async = $pipeline.BeginInvoke()
     } catch {
         $startFailure = $_.Exception.Message
@@ -1879,6 +1908,7 @@ $actionTimer.Add_Tick({
         }
         if ($result.Started) { Resume-ModeTransitionNetwork }
         if ($result.ModeProtection) { $state.ModeProtection = $result.ModeProtection; $state.ModeUnavailable = $false }
+        if ($result.ClientMode) { $state.ClientMode = $result.ClientMode }
         if ($result.Audit) { $state.AuditSummary = $result.Audit }
     } catch {
         $failure = $_.Exception.Message
@@ -1893,7 +1923,7 @@ $actionTimer.Add_Tick({
         $pendingAction.Pipeline = $null
         $pendingAction.Async = $null
         if (!$state.Session) { Prepare-ActivationHold }
-        Close-IdleTrayWorker
+        if ($failure) { Close-IdleTrayWorker } else { Close-IdleTrayWorker $result }
         if ($null -eq $state.Session) { Close-IdleDriftWatcher }
         $tunTimer.Enabled = $null -ne $state.Session
         if ($failure) {
@@ -2469,7 +2499,7 @@ try {
             catch { }
             finally { $pendingAction.Pipeline.Dispose() }
         }
-        if ($workerLifetime.Runspace) {
+        if ($workerLifetime.Runspace -and ($workerState.Session -or $workerState.Lock)) {
             $cleanup = [PowerShell]::Create()
             $cleanup.Runspace = $workerLifetime.Runspace
             try {
