@@ -1,6 +1,6 @@
 # Clash Kill Switch
 
-**English** · [简体中文](README.zh-CN.md)　|　[Website](https://makelifeasier.github.io/mihomo-kill-switch-windows/) · [Setup & recovery](#quick-start) · [Compare 12 tools](#compare-12-tools)
+**English** · [简体中文](README.zh-CN.md)　|　[Website](https://makelifeasier.github.io/mihomo-kill-switch-windows/) · [Setup & recovery](#quick-start) · [Compare 12 tools](#compare-12-tools) · [Leave a message](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/1)
 
 **Your proxy is still connected. Your exit IP just changed. Should your app stay online?**
 
@@ -115,4 +115,8 @@ Use a clean checkout, Windows PowerShell 5.1 and the .NET Framework 4.x compiler
 .\tests\Verify-Offline.ps1 -OutputDirectory "$PWD\build\offline" -ManagedCoreDirectory C:\build\managed-core
 ```
 
-The offline checks build `payload-check.zip` and `setup-check.exe` and write `verify-offline.json`. They do not install the service or modify WFP. Official builds are free. Third parties may redistribute under [GPLv3](LICENSE). [Report an issue](https://github.com/makelifeasier/mihomo-kill-switch-windows/issues) without posting private configuration or subscription URLs.
+The offline checks build `payload-check.zip` and `setup-check.exe` and write `verify-offline.json`. They do not install the service or modify WFP. Official builds are free. Third parties may redistribute under [GPLv3](LICENSE).
+
+## Questions and feedback
+
+[Leave a message](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/1) in English or Chinese, [ask a setup question](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/categories/q-a) or [report a bug](https://github.com/makelifeasier/mihomo-kill-switch-windows/issues). Posts are public. Please keep subscription links, tokens, IP addresses and raw logs out of posts and screenshots.

@@ -1,6 +1,6 @@
 # Clash Kill Switch
 
-[English](README.md) · **简体中文**　|　[中文官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/zh/) · [安装与恢复](installer/使用与应急恢复.md) · [12 款同类工具对比](#同类项目对比)
+[English](README.md) · **简体中文**　|　[中文官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/zh/) · [安装与恢复](installer/使用与应急恢复.md) · [12 款同类工具对比](#同类项目对比) · [留言板](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/1)
 
 **代理还在线，出口 IP 却变了。你会让应用继续联网吗？**
 
@@ -170,3 +170,7 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 ```
 
 构建脚本按白名单生成 `payload-check.zip` 和 `setup-check.exe`，报告写入 `verify-offline.json`。离线检查不安装服务或写入 WFP。实际协议验收另见 [guest](tests/guest/README.md)。源代码与受管 Mihomo 核心遵循随附的 [GPL v3](LICENSE)，上游与依赖信息见 [MIHOMO-NOTICE.md](core/MIHOMO-NOTICE.md)。
+
+## 留言与反馈
+
+欢迎在[留言板](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/1)用中文或英文分享体验、提建议。配置遇到困难可以[去问答区提问](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/categories/q-a)，遇到故障可以[提交 Issue](https://github.com/makelifeasier/mihomo-kill-switch-windows/issues)。内容公开可见，请勿在正文或截图中泄露订阅链接、令牌、IP 地址或原始日志。
