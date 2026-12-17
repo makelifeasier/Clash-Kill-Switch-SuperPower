@@ -1,6 +1,6 @@
 # Clash Kill Switch
 
-**English** · [简体中文](README.zh-CN.md)　|　[Website](https://makelifeasier.github.io/mihomo-kill-switch-windows/) · [Setup & recovery](#quick-start) · [Compare 12 tools](#compare-12-tools) · [Leave a message](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/1)
+**English** · [简体中文](README.zh-CN.md)　|　[Website](https://makelifeasier.github.io/mihomo-kill-switch-windows/) · [Setup & recovery](#quick-start) · [Compare 12 tools](#compare-12-tools) · [Leave a message](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/1) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com)
 
 **Your proxy is still connected. Your exit IP just changed. Should your app stay online?**
 

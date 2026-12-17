@@ -1,6 +1,6 @@
 # Clash Kill Switch
 
-[English](README.md) · **简体中文**　|　[中文官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/zh/) · [安装与恢复](installer/使用与应急恢复.md) · [12 款同类工具对比](#同类项目对比) · [留言板](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/1)
+[English](README.md) · **简体中文**　|　[中文官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/zh/) · [安装与恢复](installer/使用与应急恢复.md) · [12 款同类工具对比](#同类项目对比) · [留言板](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/1) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com)
 
 **代理还在线，出口 IP 却变了。你会让应用继续联网吗？**
 
