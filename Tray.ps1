@@ -99,7 +99,7 @@ $state = @{
 }
 
 $appName = 'Clash Kill Switch'
-$appVersion = '1.5.2'
+$appVersion = '1.5.3'
 $clientLabel = if ($MihomoConfig) {
     T '通用 Mihomo 配置' 'Custom Mihomo Config'
 } elseif (Test-Path -LiteralPath (Join-Path $env:APPDATA 'mihomo-party')) {
@@ -885,7 +885,7 @@ function Update-TrayState {
     $residentSwitch.CheckState = if ($residentView -in 'Unknown','Incomplete') { 'Indeterminate' } elseif ($resident) { 'Checked' } else { 'Unchecked' }
     $residentSwitch.Enabled = $managedModeInstalled -and !$busy -and $residentView -ne 'Unknown'
     $residentHint = switch ($residentView) {
-        'Unknown' { T '正在等待 1.5.2 服务确认。需要安装版。' 'Waiting for the installed 1.5.2 service.' }
+        'Unknown' { T '正在等待 1.5.3 服务确认。需要安装版。' 'Waiting for the installed 1.5.3 service.' }
         'Incomplete' { T '规则不完整，请停止敏感传输并检查服务。' 'Incomplete rules. Stop sensitive transfers and check the service.' }
         'Off' { T '默认关闭。启用会阻断整机外网及远程连接，重启后仍有效。' 'Off by default. Blocks external and remote traffic, including after restart.' }
         default { T '已启用。关闭全局保护或退出托盘后，外网仍会阻断。' 'Enabled. Exiting or turning off Global keeps traffic blocked.' }
@@ -1322,7 +1322,7 @@ $showWindow = { $form.Show(); $form.WindowState = 'Normal'; $form.Activate() }
 
 # The worker stays alive while protection holds its thread-owned mutex.
 $workerState = @{ Session = $null; Lock = $null; Started = $null }
-$workerLifetime = @{ Runspace = $null }
+$workerLifetime = @{ Runspace = $null; Warmup = $null; WarmupAttempted = $false }
 $watcherLifetime = @{ Runspace = $null }
 $watcherPending = @{ Pipeline = $null; Async = $null; Generation = 0 }
 $coreScriptPath = Join-Path $PSScriptRoot 'Clash-Kill-Switch.ps1'
@@ -1393,7 +1393,53 @@ function New-CoreHelperRunspace([bool]$IncludeWorkerState) {
     }
 }
 
+# Prepare a private worker once, while a verified Rule session is idle.
+# Import only Windows modules. Never carry a network observation into a switch.
+function Start-TrayWorkerWarmup($snapshot) {
+    if ($workerLifetime.WarmupAttempted -or $workerLifetime.Runspace -or $pendingAction.Pipeline -or
+        $workerState.Session -or $workerState.Lock -or $snapshot.Unavailable -or
+        $snapshot.CoreCompatibility -ne 'Ready' -or $snapshot.Policy.Mode -ne 'rule' -or
+        (Get-RuleDisplay $snapshot.Policy $snapshot.Client).Level -ne 'ready') { return }
+    $workerLifetime.WarmupAttempted = $true
+    $run = $pipe = $null
+    try {
+        $run = New-CoreHelperRunspace $true
+        $pipe = [PowerShell]::Create()
+        $pipe.Runspace = $run
+        [void]$pipe.AddScript({
+            Import-Module -Name "$PSHOME\Modules\NetAdapter\NetAdapter.psd1","$PSHOME\Modules\NetTCPIP\NetTCPIP.psd1" -Global -ErrorAction Stop
+        }.ToString(), $true)
+        $workerLifetime.Warmup = @{ Pipeline=$pipe; Runspace=$run; Async=$pipe.BeginInvoke(); Discard=$false }
+    } catch {
+        if ($pipe) { $pipe.Dispose() }
+        if ($run) { $run.Dispose() }
+    }
+}
+
+function Complete-TrayWorkerWarmup([switch]$Shutdown) {
+    $warm = $workerLifetime.Warmup
+    if (!$warm -or (!$Shutdown -and !$warm.Async.IsCompleted)) { return }
+    $workerLifetime.Warmup = $null
+    try {
+        if ($Shutdown) { return }
+        $null = $warm.Pipeline.EndInvoke($warm.Async)
+        if (!$warm.Discard -and !$warm.Pipeline.HadErrors -and !$workerLifetime.Runspace -and
+            !$workerState.Session -and !$workerState.Lock) {
+            $workerLifetime.Runspace = $warm.Runspace
+            $warm.Runspace = $null
+        }
+    } catch {
+        # A failed import is optional. Use the regular on-demand worker.
+    } finally {
+        $warm.Pipeline.Dispose()
+        if ($warm.Runspace) { $warm.Runspace.Dispose() }
+    }
+}
+
 function Get-TrayWorker {
+    Complete-TrayWorkerWarmup
+    # A click never waits for an import or lets a late result replace this worker.
+    if ($workerLifetime.Warmup) { $workerLifetime.Warmup.Discard = $true }
     if ($workerLifetime.Runspace) { return $workerLifetime.Runspace }
     $workerLifetime.Runspace = New-CoreHelperRunspace $true
     return $workerLifetime.Runspace
@@ -1427,6 +1473,13 @@ function Close-IdleDriftWatcher {
 $runWorkerAction = {
     param($kind, $settings, [string]$expectedOriginal)
     $result = @{ Started = $null; Audit = $null; Message = $null; Warning = $false; ModeProtection = $null }
+    # If the live switch returned but the final WFP handoff fails, keep
+    # both the UI's dynamic block and a verified service-side block.
+    $hotTarget = $null
+    trap {
+        if ($hotTarget) { Set-VerifiedModeHold $hotTarget }
+        throw $_
+    }
     $replaceGlobal = {
         Save-KillSwitchSettings $settings
         $old = $TrayWorkerState.Session
@@ -1568,6 +1621,7 @@ $runWorkerAction = {
             if ($switchMode) {
                 if (!$controller) { throw (T '正在切换保护，请先启动配套核心。' 'Start the managed core before switching.') }
                 $controller = Switch-ManagedVergeMode $controller 'rule'
+                if ($controller.HotSwitch) { $hotTarget = 'rule' }
             } else { $null = Invoke-ModeProtectionBroker stage -Mode rule }
             # The system service must own a verified packet hold before the old session is closed.
             try {
@@ -1601,6 +1655,7 @@ $runWorkerAction = {
             }
             $controller = Get-ModeProtectionController
             $controller = Switch-ManagedVergeMode $controller 'global'
+            if ($controller.HotSwitch) { $hotTarget = 'global' }
             if ($null -eq $TrayWorkerState.Session) {
                 Save-KillSwitchSettings $settings
                 $mutex = Enter-NamedMutex 'Global\ClashManualKillSwitch' 'The kill switch is already running.'
@@ -1671,6 +1726,9 @@ $runWorkerAction = {
             }
         }
     }
+    if ($hotTarget -and (!$result.ModeProtection.ProtectionReady -or $result.ModeProtection.Held)) {
+        throw (T '新保护尚未就绪，已保持阻断。请检查模式和 TUN 后重试。' 'New protection is not ready. Traffic stays blocked. Check mode and TUN, then retry.')
+    }
     # The broker's off reply precedes disposal of the old dynamic TUN exceptions.
     # Return the status after the session closes instead of displaying that stale receipt.
     if ($kind -in 'Disable','DisableManagedProtection' -and
@@ -1730,6 +1788,7 @@ function Exit-ActivationHold {
     if ($null -ne $state.ActivationHold) {
         $state.ActivationHold.Dispose()
         $state.ActivationHold = $null
+        if ($workerState) { $workerState.ActivationHold = $null }
     }
 }
 function Start-ActivationGuard([string]$kind) {
@@ -1738,6 +1797,7 @@ function Start-ActivationGuard([string]$kind) {
         ($kind -eq 'Enable' -and ($state.Standby -or $state.ActivationHold -or
             ($chkPinUpstream.Checked -and $chkPacketLayer.Checked)))) {
         Enter-ActivationHold
+        if ($workerState) { $workerState.ActivationHold = $state.ActivationHold }
     }
 }
 function Test-ActivationReplacement([string]$kind, $result) {
@@ -2106,7 +2166,7 @@ function Request-ProtectionSwitch([string]$target) {
         return
     }
     $title = if ($toGlobal) { T '切换到全局保护' 'Switch to Global' } else { T '切换到规则保护' 'Switch to Rule' }
-    $notice = T '请先保存 Clash Verge 中的编辑。切换会先断网，自动更改模式，必要时重启 Clash Verge。确认新保护生效后才联网。失败时保持阻断，远程连接可能中断。继续吗？' 'Save any edits in Clash Verge first. Switching blocks traffic, changes the saved mode and may restart Verge. Traffic stays blocked until verified. Remote access may disconnect. Continue?'
+    $notice = T '切换时将暂时断网，通过 Clash Verge 托盘更改模式并关闭旧连接。不会重启客户端、服务或核心。节点和新保护核验通过后才恢复联网，失败时保持阻断。继续吗？' 'Switch through the Verge tray without restarting the app, service or core? Traffic is blocked and existing connections are closed. Access resumes only after the node and new protection are verified.'
     if ([Windows.Forms.MessageBox]::Show($form,$notice,$title,'YesNo','Warning','Button2') -ne 'Yes') { return }
     if ($toGlobal) {
         Queue-UiAction 'SelectGlobalProtection' (T '正在阻断联网并切换到全局保护…' 'Blocking traffic and switching to Global...')
@@ -2384,6 +2444,7 @@ $modeRead = @{ Runspace = $null; Pipeline = $null; Async = $null; Generation = 0
 $modeTimer = [Windows.Forms.Timer]::new()
 $modeTimer.Interval = 1200
 $modeTimer.Add_Tick({
+    Complete-TrayWorkerWarmup
     if (!$modeRead.Pipeline) {
         if ($pendingAction.Pipeline) { return }
         if (!$modeRead.Runspace) { $modeRead.Runspace = New-CoreHelperRunspace $false }
@@ -2433,6 +2494,8 @@ $modeTimer.Add_Tick({
             $state.NextCoreRetry = $null
             $state.MaintenanceAttempted = $true
             Queue-UiAction 'MaintainManagedCore' (T '正在检查并适配已核准的配套核心…' 'Checking and adapting the approved core...')
+        } else {
+            Start-TrayWorkerWarmup $snapshot
         }
     } catch {
         if (!$pendingAction.Pipeline -and $modeRead.RequestGeneration -eq $modeRead.Generation) {
@@ -2467,6 +2530,7 @@ try {
     if (Get-Command Stop-AppProtectionUi -ErrorAction SilentlyContinue) { Stop-AppProtectionUi }
     $modeTimer.Stop()
     $modeTimer.Dispose()
+    Complete-TrayWorkerWarmup -Shutdown
     if ($modeRead.Pipeline) { $modeRead.Pipeline.Dispose() }
     if ($modeRead.Runspace) { $modeRead.Runspace.Dispose() }
     $autoTaskTimer.Stop()

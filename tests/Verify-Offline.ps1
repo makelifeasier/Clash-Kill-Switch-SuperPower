@@ -89,6 +89,8 @@ Step 'Resident installer safety' { Invoke-Child (Join-Path $PSScriptRoot 'Test-R
 Step 'Activation barrier handoff' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ActivationHold.ps1') @() }
 
 Step 'Tray status and mode readback' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ModeReadback.ps1') @() }
+Step 'Hot mode handoff' { Invoke-Child (Join-Path $PSScriptRoot 'Test-HotHandoff.ps1') @() }
+Step 'Hot switch selection and connection cleanup' { Invoke-Child (Join-Path $PSScriptRoot 'Test-HotConnections.ps1') @() }
 
 Step 'Compile guest tooling (no execution)' {
     foreach ($src in @('GuestProbe.cs', 'EchoPeer.cs')) {

@@ -1,13 +1,13 @@
 # Clash Kill Switch for Windows 11 x64
 
-[English README](../README.md) · [简体中文安装与应急恢复](使用与应急恢复.md) · [Release and SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.2)
+[English README](../README.md) · [简体中文安装与应急恢复](使用与应急恢复.md) · [Release and SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.3)
 
 ## Before installation
 
 Work locally and save your edits. Changing cores or switching modes can disconnect remote sessions. Back up your existing settings and keep a known installer. Close sensitive apps and their background processes. The official Windows installer is unsigned. Compare the SHA-256 for the exact filename with the published checksum before running it.
 
 ```powershell
-Get-FileHash .\Clash-Kill-Switch-v1.5.2-win-x64-Setup.exe -Algorithm SHA256
+Get-FileHash .\Clash-Kill-Switch-v1.5.3-win-x64-Setup.exe -Algorithm SHA256
 ```
 
 Choose a dedicated folder under Program Files and keep the Start menu shortcuts for recovery. The default folder retains its historical name for upgrade compatibility. On first launch protection is off. [Choose a mode](../README.md#quick-start) and confirm the tray reports the expected state before launching protected apps.
@@ -16,7 +16,7 @@ Choose a dedicated folder under Program Files and keep the Start menu shortcuts 
 
 - Select Rule in Clash Verge Rev, turn on TUN, then select Rule protection. Review any prompt to switch to the managed core. Keep active protection in place until you can stop sensitive transfers and safely perform the change locally. Core replacement requires Global, Rule and Always-on protection to be off.
 - Core replacement backs up the original, holds network traffic and restarts Clash Verge Rev. If startup fails, the app attempts to restore the original. A switch started through Rule protection can leave traffic blocked if the handoff cannot be verified.
-- With a supported managed core, switch between Rule and Global from the Protection tab. Global requires a suitable fixed node, upstream pinning and packet blocking. If switching fails, check TUN, the selected node and the managed core. Start Clash Verge Rev if needed. Use **Retry** or return to the previous mode. Wait for verification before resuming work.
+- With a supported managed core, switch between Rule and Global from the Protection tab. Global requires upstream pinning and packet blocking. Choose a fixed proxy for GLOBAL before switching in either direction. Clash Kill Switch uses the Verge 2.6.0 tray menu. Windows may briefly show hidden icons. The app, service and core stay running, but existing proxy connections close. If switching fails, keep the block in place, close any open menu and check the tray icon, TUN, the selected node and the managed core. Start Clash Verge Rev if needed. Use **Retry** or return to the previous mode. Wait for verification before resuming work.
 - **Auto-maintain core** is optional. An upgrade to a different supported build requires explicit permission. If no approved match is available, wait for support. Avoid replacing the service executable manually.
 
 ## If the PC stays offline

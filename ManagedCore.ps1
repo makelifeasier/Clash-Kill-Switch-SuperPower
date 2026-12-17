@@ -1,6 +1,4 @@
 ﻿# Windows Clash Verge service-mode core switching. Loaded by the elevated tray.
-param([ValidateSet('rule','global')][string]$SetVergeMode, [long]$ValidUntil)
-
 # A change made only through Mihomo /configs is invisible to Verge. Read just
 # its root mode, preserving all user settings byte for byte, including the BOM.
 function Read-VergeModeText([string]$text) {
@@ -12,7 +10,7 @@ function Read-VergeModeText([string]$text) {
 
 function Get-VergeModePreference {
     $path = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev\config.yaml'
-    # Verge or the desktop helper can briefly own the file during replacement.
+    # Verge can briefly own the file while saving the new mode.
     # Retry only Windows sharing/lock violations, validating the path on each read.
     for ($attempt = 0; ; $attempt++) {
         $file = Get-Item -LiteralPath $path -Force -ErrorAction Stop
@@ -31,52 +29,16 @@ function Get-VergeModePreference {
     return @{Path=$path;File=$file;Text=$text;Mode=$field.Value.ToLowerInvariant();Field=$field}
 }
 
-# Only Explorer's unelevated user session may edit user-owned files. No file
-# path, subscription or command is passed to this helper.
-if ($SetVergeMode) {
-    $ErrorActionPreference = 'Stop'
-    if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Use the interactive desktop user.' }
-    $pref = Get-VergeModePreference
-    $temp = Join-Path (Split-Path -Parent $pref.Path) ([guid]::NewGuid().ToString('N')+'.tmp')
-    $utf8 = [Text.UTF8Encoding]::new($false,$true)
-    $target = $pref.Text.Remove($pref.Field.Index,$pref.Field.Length).Insert($pref.Field.Index,$SetVergeMode)
-    try {
-        $file = [IO.File]::Open($temp,'CreateNew','Write','None')
-        try { $bytes=$utf8.GetBytes($target); $file.Write($bytes,0,$bytes.Length); $file.Flush($true) } finally { $file.Dispose() }
-        if ((Get-Process -Name 'clash-verge' -ErrorAction SilentlyContinue) -or
-            (Get-VergeModePreference).Text -cne $pref.Text -or [DateTime]::UtcNow.Ticks -gt $ValidUntil) { throw 'Preferences changed during the switch.' }
-        $backup=$temp+'.previous'
-        [IO.File]::Replace($temp,$pref.Path,$backup)
-        [IO.File]::Delete($backup)
-    } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
-    return
-}
-
-function Set-ManagedVergePreference([ValidateSet('global','rule')][string]$target, [IO.FileInfo]$file) {
-    $helper = Join-Path (Split-Path -Parent $script:SettingsPath) 'ManagedCore.ps1'
-    if (!(Test-ProtectedExecutablePath $helper -RequireTrustedAncestors)) { throw 'Untrusted helper path.' }
-    $desktop = (New-Object -ComObject Shell.Application).Windows().FindWindowSW([ref]0,[ref]$null,8,[ref]0,1)
-    $stamp = $file.LastWriteTimeUtc
-    $size = $file.Length
-    $limit=[DateTime]::UtcNow.AddSeconds(8)
-    $argsForMode='-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$helper+'" -SetVergeMode '+$target+' -ValidUntil '+$limit.Ticks
-    $desktop.Document.Application.ShellExecute("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe",$argsForMode,"$env:SystemRoot\System32",'open',0)
-    # A read handle on the old YAML can block the user's atomic File.Replace.
-    # Only poll attributes until it changes. A timestamp never proves the mode.
-    do {
-        Start-Sleep -Milliseconds 40
-        $file.Refresh()
-        if ($file.LastWriteTimeUtc -ne $stamp -or $file.Length -ne $size) { break }
-    } while ([DateTime]::UtcNow -lt $limit)
-    if ((Get-VergeModePreference).Mode -ceq $target) { return }
-    throw (T '未能保存 Clash Verge 模式，已停止切换。' 'Could not save the Clash Verge mode.')
-}
-
 function Assert-VergeMode($controller,[string]$target,[switch]$PassThru) {
     $cfg = (Invoke-MihomoPipeRequest $controller.Pipe '/configs' -ExpectedCoreHash $controller.Hash) | ConvertFrom-Json
     if ($cfg.mode -isnot [string] -or $cfg.mode -ine $target -or $cfg.tun.enable -isnot [bool] -or !$cfg.tun.enable -or
         !(Test-TunReady) -or (Get-VergeModePreference).Mode -cne $target) {
         throw (T 'Clash Verge 保存的模式、运行核心或 TUN 未同步，未确认接管。' 'Saved and active mode or TUN not verified.')
+    }
+    if ($PassThru -and $controller.HotSwitch) {
+        Assert-HotSwitchHold
+        Assert-HotSwitchSelection $controller.HotSwitch $controller
+        Assert-HotSwitchOwner $controller.HotSwitch $controller
     }
     if ($PassThru) {
         # Display the authenticated reply, never a prediction from the clicked button.
@@ -91,41 +53,134 @@ function Set-VerifiedModeHold([ValidateSet('global','rule')][string]$target) {
     }
 }
 
+function Assert-HotSwitchHold {
+    $hold = $TrayWorkerState.ActivationHold
+    if (!$hold -or !$hold.IsActivationHoldVerified()) { throw 'No verified outer packet hold.' }
+}
+
+# Explorer may not have assigned a rectangle to a folded icon since sign-in.
+# Open only Explorer's one verified overflow control, without global keystrokes.
+function Initialize-VergeTray {
+    $bar = [VergeModeMenu]::ExplorerWindow($false)
+    if (!$bar.ToInt64() -or [VergeModeMenu]::ExplorerWindow($true).ToInt64()) { return $false }
+    Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes -ErrorAction Stop
+    $uia = [Windows.Automation.AutomationElement]
+    $shell = $uia::FromHandle($bar)
+    $filter = [Windows.Automation.PropertyCondition]::new($uia::ClassNameProperty, 'SystemTray.NormalButton')
+    $matches = @($shell.FindAll([Windows.Automation.TreeScope]::Descendants, $filter) | Where-Object {
+        $_.Current.AutomationId -ceq 'SystemTrayIcon' -and $_.Current.IsEnabled -and !$_.Current.IsOffscreen -and
+        $_.Current.Name -in 'Show hidden icons','显示隐藏的图标','显示隐藏图标','顯示隱藏的圖示','顯示隱藏圖示'
+    })
+    if ($matches.Count -ne 1 -or $bar -ne [VergeModeMenu]::ExplorerWindow($false)) { return $false }
+    $button = $matches[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+    $button.Invoke()
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        Start-Sleep -Milliseconds 30
+        if ([VergeModeMenu]::ExplorerWindow($true).ToInt64()) {
+            Start-Sleep -Milliseconds 120
+            if ([VergeModeMenu]::ExplorerWindow($true).ToInt64()) { $button.Invoke() }
+            return $true
+        }
+    } while ($timer.ElapsedMilliseconds -lt 1200)
+    return $false
+}
+
+function Invoke-VergeModeMenu($gui, [string]$from, [string]$target) {
+    try {
+        if ([VergeModeMenu]::TrySwitch($gui, $from, $target)) { return }
+        if (!(Initialize-VergeTray) -or ![VergeModeMenu]::TrySwitch($gui, $from, $target)) {
+            throw 'Verge menu unavailable.'
+        }
+    }
+    catch {
+        throw ((T '未能确认 Clash Verge 托盘菜单，请关闭已展开的菜单后重试。' 'Cannot verify the Clash Verge tray menu. Close any open menu and retry.') + ' ' + $_.Exception.GetBaseException().Message)
+    }
+}
+
+# A hot change must keep the ORIGINAL owner. A replacement with the same
+# executable hash is a different session, even if it reports the correct mode.
+function Assert-HotSwitchOwner($ticket, $controller) {
+    $base = $ticket.Base
+    $paths = $ticket.Paths
+    $gui = Get-ManagedVergeProcess $paths
+    $svc = Get-ManagedVergeService
+    $identity = Get-ManagedCoreIdentity $paths
+    if ($base.Gui.HasExited -or $base.Service.HasExited -or $gui.Id -ne $base.Gui.Id -or
+        $gui.StartTime.ToUniversalTime().Ticks -ne $base.GuiStarted -or $svc.State -ne 'Running' -or
+        (Get-Process -Id $svc.ProcessId -ErrorAction Stop).StartTime.ToUniversalTime().Ticks -ne $base.ServiceStarted -or
+        $svc.StartName -ine 'LocalSystem' -or $svc.PathName.Trim('"') -ine $paths.ServiceImage -or
+        $svc.ProcessId -ne $base.Service.Id -or $identity.Id -ne $base.Identity.Id -or
+        $identity.Started -ne $base.Identity.Started -or $identity.Pipe -cne $base.Identity.Pipe -or
+        $identity.Hash -cne $base.Identity.Hash -or $controller.Hash -ine $identity.Hash -or
+        $controller.Pipe -cne $identity.Pipe -or !$controller.Interlock) {
+        throw 'Clash Verge, service or core changed during live handoff.'
+    }
+}
+
+function Assert-HotSwitchSelection($ticket, $controller) {
+    if ($ticket.Selection -cne (Get-HotSwitchSelection $controller)) {
+        throw (T '节点选择已变化，已停止切换。请检查 Clash Verge。' 'Proxy selection changed during the switch. Check Clash Verge.')
+    }
+}
+
+function Wait-VergeModeSaved([string]$target) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        if ((Get-VergeModePreference).Mode -ceq $target) { return }
+        Start-Sleep -Milliseconds 40
+    } while ($clock.ElapsedMilliseconds -lt 4500)
+    throw (T 'Clash Verge 未确认保存目标模式，已保持阻断。' 'Verge did not save the requested mode. Traffic stays blocked.')
+}
+
 function Switch-ManagedVergeMode($controller,[ValidateSet('global','rule')][string]$target) {
+    Assert-HotSwitchHold
     $lock = [Threading.Mutex]::new($false,'Global\MihomoKillSwitch.ManagedCore')
-    $owns = $false
+    $owns = $staged = $false
     try {
         try { $owns=$lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $owns=$true }
         if (!$owns) { throw 'Another core switch is in progress.' }
         $paths = Get-ManagedCorePaths
         $base = Get-ManagedCoreBaseline $paths
-        if ($base.Identity.Hash -ine $controller.Hash -or !$base.Tun -or !(Test-TunReady) -or
+        if ($base.Identity.Hash -ine $controller.Hash -or $base.Identity.Pipe -cne $controller.Pipe -or
+            !$controller.Interlock -or !$base.Tun -or !(Test-TunReady) -or
             !(Test-ManagedCorePair $paths (Get-ManagedCoreRecord $paths) $controller.Hash)) { throw 'Core identity or TUN changed.' }
         $saved = (Get-VergeModePreference).Mode
-        Set-VerifiedModeHold $target
-        if ($base.Mode -ine $target -or $saved -cne $target) {
-            try {
-                Stop-ManagedVerge $paths -ModeSwitch
-                $current = Get-VergeModePreference
-                if ($current.Mode -cne $saved) { throw 'Clash Verge mode changed before restart.' }
-                if ($saved -cne $target) { Set-ManagedVergePreference $target $current.File }
-            } catch {
-                # The startup interlock rejects the original mode if saving failed
-                # but the service still expects the target. Keep both holds in place.
-                if ($saved -in 'rule','global' -and $base.Mode -ieq $saved -and
-                    $saved -cne $target -and (Get-VergeModePreference).Mode -ceq $saved) {
-                    Set-VerifiedModeHold $saved
-                }
-                throw
-            } finally { Start-ManagedVerge $paths -ModeSwitch }
-            Wait-ManagedCoreReady $paths $base.Identity.Hash $target $true $true -ModeSwitch
-            $controller = Get-ModeProtectionController
-            if ($controller.Hash -ine $base.Identity.Hash) { throw 'Core changed during mode switch.' }
+        if ($saved -notin 'rule','global' -or $base.Mode -ine $saved) {
+            throw (T '请先确认 Clash Verge 中的模式和已保存的设置一致。' 'Confirm the saved and active Verge modes match first.')
         }
-        Assert-VergeMode $controller $target
+        $ticket = @{ Base=$base; Paths=$paths; Selection=(Get-HotSwitchSelection $controller) }
+        if (!$ticket.Selection) { throw 'Missing proxy selection.' }
+        Set-VerifiedModeHold $target
+        $staged = $true
+        if ($saved -cne $target) {
+            Invoke-VergeModeMenu $base.Gui $saved $target
+            Wait-VergeModeSaved $target
+        }
+        # Never carry old TCP/UDP flows across a mode boundary. Verge's own
+        # automatic disconnection is optional and cannot be assumed.
+        Assert-HotSwitchHold
+        Close-HotSwitchConnections $controller
+        $timer = [Diagnostics.Stopwatch]::new()
+        for ($n=0; $n -lt 3; $n++) {
+            if ($n) { Wait-ManagedCoreSample $timer.ElapsedMilliseconds 700 }
+            $timer.Restart()
+            $controller = Get-ModeProtectionController
+            Assert-HotSwitchOwner $ticket $controller
+            Assert-VergeMode $controller $target
+            Assert-HotSwitchSelection $ticket $controller
+        }
+        Assert-HotSwitchHold
+        $controller.HotSwitch = $ticket
         return $controller
+    } catch {
+        # The interlock may have acknowledged Rule already. Reassert a
+        # persistent hold before reporting failure. Keep the outer hold too.
+        if ($staged) { Set-VerifiedModeHold $target }
+        throw
     } finally { if ($owns) { $lock.ReleaseMutex() }; $lock.Dispose() }
 }
+
 function Get-ManagedCorePaths {
     $product = Split-Path -Parent $script:SettingsPath
     $verge = Join-Path $env:ProgramFiles 'Clash Verge'
@@ -267,12 +322,18 @@ function Get-ManagedCoreBaseline($paths) {
     if (!$registered -or $registered.State -ne 'Running' -or $registered.StartName -ne 'LocalSystem' -or
         $registered.PathName.Trim('"') -ine $paths.ServiceImage) { throw 'The supported Clash Verge service is not running.' }
     $gui = Get-ManagedVergeProcess $paths
+    $service = Get-Process -Id $registered.ProcessId -ErrorAction Stop
+    $guiStarted = $gui.StartTime.ToUniversalTime().Ticks
+    $serviceStarted = $service.StartTime.ToUniversalTime().Ticks
     $identity = Get-ManagedCoreIdentity $paths
     $cfg = (Invoke-MihomoPipeRequest $identity.Pipe '/configs' -ExpectedCoreHash $identity.Hash) | ConvertFrom-Json
     if ($cfg.mode -notin 'global','rule','direct' -or $cfg.tun.enable -isnot [bool]) { throw 'Cannot verify the current mode and TUN status.' }
     @{
         Version = $vergeVersion
+        Service = $service
+        ServiceStarted = $serviceStarted
         Gui = $gui
+        GuiStarted = $guiStarted
         Identity = $identity
         Mode = [string]$cfg.mode
         Tun = [bool]$cfg.tun.enable

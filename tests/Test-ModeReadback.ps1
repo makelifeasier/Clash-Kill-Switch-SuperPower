@@ -6,7 +6,7 @@ foreach($path in 'Clash-Kill-Switch.ps1','Tray.ps1'){
     $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root $path),[ref]$null,[ref]$null)
     foreach($def in $ast.EndBlock.Statements){
         if($def -is [Management.Automation.Language.FunctionDefinitionAst] -and $def.Name -in
-            'Read-MihomoConfigHeader','Get-ClientModeSnapshot','Get-ModeReadback','Get-ClientModeText','Get-RuleDisplay','Sync-GlobalSession','Get-CompletedTrayAction','Close-IdleTrayWorker'){
+            'Read-MihomoConfigHeader','Get-ClientModeSnapshot','Get-ModeReadback','Get-ClientModeText','Get-RuleDisplay','Sync-GlobalSession','Get-CompletedTrayAction','Close-IdleTrayWorker','Get-TrayWorker','Start-TrayWorkerWarmup','Complete-TrayWorkerWarmup'){
             . ([scriptblock]::Create($def.Extent.Text))
         }
     }
@@ -117,6 +117,85 @@ foreach ($case in 'verified','failed','held','boundary','unready','wrong-mode','
         Close-IdleTrayWorker $completed
         Assert-Status (($null -ne $workerLifetime.Runspace) -eq ($case -in 'verified','locked','active')) "worker lifetime $case"
     } finally { if ($workerLifetime.Runspace) { $workerLifetime.Runspace.Dispose() } }
+}
+# Use local runspaces. A late or failed import cannot own the worker.
+function New-CoreHelperRunspace { $run=[RunspaceFactory]::CreateRunspace(); $run.Open(); return $run }
+$pendingAction=@{Pipeline=$null}
+$workerState=@{Session=$null;Lock=$null}
+$workerLifetime=@{Runspace=$null;Warmup=$null;WarmupAttempted=$false}
+$fixture.config='{"mode":"rule","tun":{"enable":true}}'
+foreach($case in 'held','no-tun','unknown','unavailable','busy','locked','unpaired'){
+    $bad=Get-ModeReadback $true
+    $bad.CoreCompatibility='Ready'
+    switch($case){
+        'held'        { $bad.Policy.Held=$true }
+        'no-tun'      { $bad.Client.Tun=$false }
+        'unknown'     { $bad.Client.Mode='unknown' }
+        'unavailable' { $bad.Unavailable=$true }
+        'busy'        { $pendingAction.Pipeline=$true }
+        'locked'      { $workerState.Lock=$true }
+        'unpaired'    { $bad.CoreCompatibility='Changed' }
+    }
+    Start-TrayWorkerWarmup $bad
+    Assert-Status (!$workerLifetime.WarmupAttempted) "skip worker warmup $case"
+    $workerState.Lock=$pendingAction.Pipeline=$null
+}
+foreach($case in 'ready','error','early','exit'){
+    $run=New-CoreHelperRunspace
+    $pipe=[PowerShell]::Create()
+    $pipe.Runspace=$run
+    $signal=[Threading.ManualResetEventSlim]::new($false)
+    try {
+        $null=$pipe.AddScript('param($gate,$fail) $gate.Wait(5000); if ($fail) { throw "fixture" }').AddArgument($signal).AddArgument($case -eq 'error')
+        $async=$pipe.BeginInvoke()
+        $workerLifetime.Warmup=@{Pipeline=$pipe;Runspace=$run;Async=$async;Discard=$false}
+        if ($case -eq 'early') {
+            $immediate=Get-TrayWorker
+            Assert-Status ($immediate -ne $run -and !$async.IsCompleted -and $workerLifetime.Warmup.Discard) 'click never waits for warmup'
+        }
+        $signal.Set()
+        Assert-Status ($async.AsyncWaitHandle.WaitOne(5000)) 'fixture completed'
+        Complete-TrayWorkerWarmup -Shutdown:($case -eq 'exit')
+        Assert-Status (!$workerLifetime.Warmup -and (($workerLifetime.Runspace -eq $run) -eq ($case -eq 'ready'))) "adopt only completed worker $case"
+        if ($case -eq 'early') { Assert-Status ($workerLifetime.Runspace -eq $immediate) 'late result cannot replace active worker' }
+        if ($case -ne 'ready') { Assert-Status ($run.RunspaceStateInfo.State -eq 'Closed') "discard $case" }
+    } finally {
+        $signal.Set()
+        Complete-TrayWorkerWarmup -Shutdown
+        Close-IdleTrayWorker
+        $signal.Dispose()
+    }
+}
+# Feed synthetic pipe paths to the real selection code, without contacting a controller.
+$defs=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'Clash-Kill-Switch.ps1'),[ref]$null,[ref]$null)
+foreach($def in $defs.EndBlock.Statements){
+    if($def -is [Management.Automation.Language.FunctionDefinitionAst] -and $def.Name -in 'Get-ClashAppDataDir','Resolve-MihomoPipeName'){
+        $body=$def.Extent.Text.Replace("[System.IO.Directory]::GetFiles('\\.\pipe\')",'$fakePipes')
+        if($body -eq $def.Extent.Text){throw 'Pipe fixture substitution missing'}
+        . ([scriptblock]::Create($body))
+    }
+}
+& {
+    function Test-Path { $false }
+    $fakePipes=[string[]]@()
+    Assert-Status ($null -eq (Resolve-MihomoPipeName)) 'no live pipe'
+    $fakePipes=[string[]]@('\\.\pipe\VeRgE-Mihomo-A')
+    Assert-Status ((Resolve-MihomoPipeName) -ceq 'VeRgE-Mihomo-A') 'single live pipe'
+    $fakePipes+='\\.\pipe\other','\\.\pipe\verge-mihomo-bad name'
+    Assert-Status ((Resolve-MihomoPipeName) -ceq 'VeRgE-Mihomo-A') 'ignore unrelated and invalid pipes'
+    $fakePipes+='\\.\pipe\verge-mihomo-b'
+    $rejected=$false
+    try { Resolve-MihomoPipeName } catch { $rejected=$_.Exception.Message -like 'Multiple Mihomo controllers*' }
+    Assert-Status $rejected 'ambiguous controllers'
+    $fakePipes+='\\.\pipe\verge-mihomo-production-01'
+    Assert-Status ((Resolve-MihomoPipeName) -ceq 'verge-mihomo-production-01') 'unique production pipe'
+    function Test-Path($LiteralPath) { $LiteralPath -match '\\(FlClash|mihomo-party)$' }
+    $fakePipes=[string[]]@('\\.\pipe\FlClash-1')
+    Assert-Status ((Get-ClashAppDataDir) -like '*\FlClash') 'one active client'
+    $fakePipes+='\\.\pipe\mihomo-party-2'
+    $rejected=$false
+    try { Get-ClashAppDataDir } catch { $rejected=$_.Exception.Message -like 'Multiple active Mihomo clients*' }
+    Assert-Status $rejected 'ambiguous clients'
 }
 # Simulate Verge replacing its runtime YAML during controller discovery.
 $file=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N')+'.yaml')

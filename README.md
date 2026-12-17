@@ -6,44 +6,45 @@
 
 Clash Kill Switch gives Windows 11 users two ways to protect traffic in Clash Verge Rev. **Block traffic before a routing change** with a managed Mihomo core. **Make a verified exit IP a condition for app access** with a separate, service-managed proxy. You can use either feature on its own.
 
-[**Download for Windows x64 · v1.5.2**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/Clash-Kill-Switch-v1.5.2-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/SHA256SUMS.txt) · [Release notes & source](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.2) · [GPLv3](LICENSE)
+[**Download for Windows x64 · v1.5.3**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.3/Clash-Kill-Switch-v1.5.3-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.3/SHA256SUMS.txt) · [Release notes & source](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.3) · [GPLv3](LICENSE)
 
 The installer is unsigned. Verify its SHA-256 before running it. Protection is off on first launch.
 
-[**17 of 17 direct attempts blocked** in an isolated Windows 11 comparison of two development builds, including recovery from a failed save.](#windows-11-test-results)
+[**Switch between Rule and Global without restarting Clash Verge Rev.** See the Windows 11 tests, including a failed switch and recovery.](#windows-11-test-results)
 
 <img src="docs/images/protection-en.png" width="540" alt="English Clash Kill Switch panel showing Rule protection, TUN status and the Switch to Global button">
 
-*Clash Kill Switch v1.5.2 with a simulated Rule session. The blue button shows which mode you can switch to.* [Options](docs/images/options-en.png) · [Appearance](docs/images/appearance-en.png) · [中文界面](docs/images/protection-zh.png)
+*Clash Kill Switch v1.5.3 with a simulated Rule session. The blue button shows which mode you can switch to.* [Options](docs/images/options-en.png) · [Appearance](docs/images/appearance-en.png) · [中文界面](docs/images/protection-zh.png)
 
 ## What happens when something breaks?
 
 | Event | What Clash Kill Switch does | What you need |
 | --- | --- | --- |
 | A tunnel drops | **Global** restricts direct traffic over physical adapters and pins the proxy to its selected upstream. | TUN, a fixed proxy, upstream IP pinning and packet blocking. A stock core can work here. |
-| You switch between Rule and Global | The [managed core](core/Mihomo-v1.19.35-interlock.patch) asks for a network block before protected changes. Traffic resumes after the saved mode, running core, TUN and Windows Filtering Platform (WFP) filters agree. | A supported service core. Switching may restart Clash Verge Rev and interrupt remote sessions. |
+| You switch between Rule and Global | The [managed core](core/Mihomo-v1.19.35-interlock.patch) asks for a network block before protected changes. Traffic resumes after the saved mode, running core, TUN and Windows Filtering Platform (WFP) filters agree. | Set GLOBAL to a fixed proxy. Clash Kill Switch uses the Verge 2.6.0 tray menu. The app, service and core stay running. Existing proxy connections close, so remote sessions may disconnect. |
 | The proxy stays up but its exit changes | **Strict app protection** grants temporary access after two consecutive successful checks. On the first mismatch or timeout the service attempts to revoke access and stop the old proxy. | Selected apps, service hosting, a dedicated proxy, a TCP first hop and an expected IP. [See the implementation](service/AppGuard.Strict.cs). |
 | Windows restarts before your proxy is ready | **Always-on** can keep the PC offline across sign-ins, tray exits and reboots. | Local access for recovery. This is optional and cannot be combined with Rule protection. |
 
 ### Windows 11 test results
 
-An isolated Windows 11 guest ran seven round trips between Rule and Global with Clash Verge Rev 2.6.0. Four used the optimized switching code and three used the preceding development build. Windows rejected 17 direct attempts across the comparison, including a forced save failure and recovery. A separate receiver was reachable before and after. Retrying restored Rule protection.
+Before packaging v1.5.3, we ran two Rule → Global → Rule round trips in an isolated Windows 11 guest with Clash Verge Rev 2.6.0. The client, service and core kept running and the selected proxy stayed the same. Each time, an existing TCP connection closed and a new connection received a reply. Windows explicitly rejected all seven direct attempts. An independent receiver was reachable before and after the test. When we simulated an unavailable tray menu, traffic stayed blocked until a successful retry.
 
-The optimized code took a median of 7.60 seconds to switch to Global and 6.67 seconds to return to Rule. Timing ran from the start of the temporary block request through verified handoff. This comparison preceded final packaging and excludes user confirmation and UI painting. Public IPv6 and public QUIC were outside their scope. [Test results and limitations](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.2) · [Guest test matrix](tests/guest/README.md)
+On a physical PC, the same candidate completed one round trip with the original proxy selection. All six IPv4 HTTPS requests to Cloudflare and GitHub succeeded on the first try. The tests did not cover public IPv6 or QUIC. [Test results and limitations](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.3) · [Guest test matrix](tests/guest/README.md)
 
 ## Quick start
 
 Use Windows 11 x64 and Windows PowerShell 5.1. The bundled service core targets **Clash Verge Rev 2.6.0 with Mihomo v1.19.35**. The approved 2.5.10 / v1.19.33 combination is available on demand.
 
-1. Download the [installer](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/Clash-Kill-Switch-v1.5.2-win-x64-Setup.exe) and [checksums](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/SHA256SUMS.txt). Compare the output below with the matching filename. Stop if the values differ. [Signing policy](SIGNING.md)
+1. Download the [installer](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.3/Clash-Kill-Switch-v1.5.3-win-x64-Setup.exe) and [checksums](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.3/SHA256SUMS.txt). Compare the output below with the matching filename. Stop if the values differ. [Signing policy](SIGNING.md)
 
    ```powershell
-   Get-FileHash .\Clash-Kill-Switch-v1.5.2-win-x64-Setup.exe -Algorithm SHA256
+   Get-FileHash .\Clash-Kill-Switch-v1.5.3-win-x64-Setup.exe -Algorithm SHA256
    ```
 
 2. Install in a dedicated folder under Program Files. Save your work and close sensitive apps. Work at the PC, since core changes can disconnect a remote session.
-3. For split routing, select **Rule** in Clash Verge Rev and enable TUN. Choose **Select Rule Protection** in the tray. Review the prompt before changing the core. The switch backs up the original and can restart Clash Verge Rev.
-4. Wait for **Rule protection active**. To use Global instead, choose a fixed node, keep upstream pinning and packet blocking enabled, then choose **Switch to Global**. If a switch fails, keep the block in place, check TUN, the core and the node, then retry or return to the previous mode.
+3. For split routing, select **Rule** in Clash Verge Rev and enable TUN. Choose **Select Rule Protection** in the tray. Review the prompt before changing the core. Replacing the core backs up the original and restarts Clash Verge Rev.
+4. Wait for **Rule protection active**. Set GLOBAL to a fixed proxy, keep upstream pinning and packet blocking enabled, then choose **Switch to Global**. Use **Switch to Rule** to return. Both actions use the Verge tray menu and briefly block traffic. Windows may briefly show hidden tray icons.
+5. If the switch fails, leave the block in place. Close open menus, check the Verge tray icon, TUN, the managed core and your fixed proxy, then retry or return to the previous mode.
 
 **Language.** Setup and the tray default to English on non-Chinese Windows installations. To switch manually, open **Appearance** (界面设置), select **English** under **Display language** (界面语言), then **Save appearance** (保存界面设置). The change takes effect on the next launch. There is no need to interrupt a protection session.
 

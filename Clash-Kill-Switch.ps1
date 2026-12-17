@@ -226,8 +226,8 @@ function Get-ClashAppDataDir {
     $present = @($clientDefs | Where-Object { Test-Path -LiteralPath $_.Dir })
     if ($present.Count -eq 0) { return $null }
     if ($present.Count -eq 1) { return $present[0].Dir }
-    $pipes = @([System.IO.Directory]::GetFiles('\\.\pipe\') | ForEach-Object { $_ -replace '^\\\\\.\\pipe\\', '' })
-    $active = @($present | Where-Object { $pat = $_.PipePat; @($pipes | Where-Object { $_ -match $pat }).Count -gt 0 })
+    $pipes = @([System.IO.Directory]::GetFiles('\\.\pipe\') -replace '^\\\\\.\\pipe\\', '')
+    $active = @($present | Where-Object { ($pipes -match $_.PipePat).Count -gt 0 })
     if ($active.Count -eq 1) { return $active[0].Dir }
     if ($active.Count -gt 1) { throw 'Multiple active Mihomo clients detected. Specify -MihomoConfig and -ClashExe explicitly.' }
     return $present[0].Dir
@@ -260,9 +260,9 @@ function Resolve-MihomoPipeName {
         elseif ($appDir -match 'FlClash') { 'flclash|mihomo' }
         elseif ($appDir -match 'clash-nyanpasu') { 'clash-nyanpasu|nyanpasu|mihomo' }
         else { 'verge-mihomo' }
-    $pipes = @([System.IO.Directory]::GetFiles('\\.\pipe\') |
-        ForEach-Object { $_ -replace '^\\\\\.\\pipe\\', '' } |
-        Where-Object { $_ -match '^[a-zA-Z0-9_.-]+$' -and $_ -match "(?i)$pipeFilter" })
+    # Filter the fresh enumeration in bulk. Keep the array even with a single match.
+    $names = @([System.IO.Directory]::GetFiles('\\.\pipe\') -replace '^\\\\\.\\pipe\\', '')
+    $pipes = @(($names -match $pipeFilter) -match '^[a-zA-Z0-9_.-]+$')
     if ($pipes.Count -eq 1) { return $pipes[0] }
     if ($appDir) {
         foreach ($cfgName in @('clash-verge.yaml', 'config.yaml', 'mihomo.yaml')) {
@@ -392,10 +392,20 @@ function Get-CoreImageHash([string]$path) {
 function Invoke-MihomoPipeRequest(
     [string]$PipeName,
     [string]$ApiPath,
-    [ValidateSet('GET', 'PATCH', 'PUT', 'POST')][string]$Method = 'GET',
+    [ValidateSet('GET', 'PATCH', 'PUT', 'POST', 'DELETE')][string]$Method = 'GET',
     [string]$Body = '',
     [string]$ExpectedCoreHash = ''
 ) {
+    # Disconnect only through the authenticated, local core used for this handoff.
+    if ($Method -eq 'DELETE' -or $ApiPath -eq '/connections') {
+        if (![string]::Equals($ApiPath, '/connections', [StringComparison]::Ordinal) -or
+            $Method -cnotin 'GET','DELETE' -or $Body.Length -or
+            $ExpectedCoreHash -notmatch '\A[0-9A-F]{64}\z' -or $PipeName -notmatch '\A[a-z0-9_.-]+\z') {
+            throw 'Invalid connection handoff request.'
+        }
+    } elseif ($ApiPath -notin '/configs', '/proxies', '/rules', '/clashkill-interlock') {
+        throw 'Unexpected local Mihomo controller resource.'
+    }
     $pipe = [System.IO.Pipes.NamedPipeClientStream]::new('.', $PipeName,
         [System.IO.Pipes.PipeDirection]::InOut, [System.IO.Pipes.PipeOptions]::Asynchronous)
     $ms = [System.IO.MemoryStream]::new()
@@ -408,9 +418,6 @@ function Invoke-MihomoPipeRequest(
                 (Get-CoreImageHash $coreImage) -ine $ExpectedCoreHash) {
                 throw 'The live control pipe is not served by the installed, approved Mihomo core.'
             }
-        }
-        if ($ApiPath -notin '/configs', '/proxies', '/rules', '/clashkill-interlock') {
-            throw 'Unexpected local Mihomo controller resource.'
         }
         $eol = [string][char]13 + [char]10
         $bodyBytes = [Text.Encoding]::UTF8.GetBytes($Body)
@@ -438,6 +445,81 @@ function Invoke-MihomoPipeRequest(
         $pipe.Dispose()
         $ms.Dispose()
     }
+}
+
+# Include every manual selector, plus the fixed GLOBAL chain. The live proxy
+# identity detects a replaced node with an unchanged display name. Exclude RTT,
+# traffic and other changing metadata. No node names leave this function.
+function Get-HotSwitchSelection($controller) {
+    if (!$controller.Pipe -or $controller.Hash -notmatch '\A[0-9A-F]{64}\z') { throw 'Invalid switch controller.' }
+    $raw = Invoke-MihomoPipeRequest $controller.Pipe '/proxies' -ExpectedCoreHash $controller.Hash
+    try {
+        $snapshot = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
+        if ($snapshot.proxies -isnot [System.Management.Automation.PSCustomObject]) { throw 'proxies' }
+        $nodes = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        $rows = [Collections.Generic.List[string]]::new()
+        foreach ($entry in $snapshot.proxies.PSObject.Properties) {
+            $node = $entry.Value
+            if ($node.type -isnot [string] -or !$node.type) { throw 'proxy' }
+            $nodes.Add($entry.Name, $node)
+            if ($node.type -ceq 'Selector') {
+                if ($node.now -isnot [string] -or [string]::IsNullOrWhiteSpace($node.now)) { throw 'selection' }
+                $rows.Add(('{0}:{1}{2}:{3}' -f $entry.Name.Length,$entry.Name,$node.now.Length,$node.now))
+            }
+        }
+        $rows.Sort([StringComparer]::Ordinal)
+    } catch { throw 'Could not verify the live proxy selections.' }
+
+    # Verge may automatically move GLOBAL off DIRECT or REJECT when entering
+    # Global mode. Refuse before requesting a change, including indirect bypasses.
+    if ($nodes['GLOBAL'].type -cne 'Selector') { throw 'Missing GLOBAL selector.' }
+    $visited = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $name = 'GLOBAL'
+    while ($true) {
+        $node = $nodes[$name]
+        if (!$node -or !$visited.Add($name) -or $name -in 'DIRECT','REJECT','REJECT-DROP','PASS','COMPATIBLE' -or
+            $node.type -in 'Direct','Reject','RejectDrop','Pass','PassRule','Compatible','Dns','URLTest','Fallback','LoadBalance','Relay','Smart') {
+            throw 'Select a fixed proxy for GLOBAL before switching.'
+        }
+        if ($node.type -ceq 'Selector') { $name = $node.now; continue }
+        foreach ($field in $name,$node.type,$node.id,$node.'dialer-proxy') {
+            if ($null -ne $field -and $field -isnot [string]) { throw 'Invalid live proxy identity.' }
+            $rows.Add(('{0}:{1}' -f ([string]$field).Length,$field))
+        }
+        if (!$node.'dialer-proxy') { break }
+        $name = $node.'dialer-proxy'
+    }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($rows -join '|')))).Replace('-', '') }
+    finally { $sha.Dispose() }
+}
+
+function Get-HotSwitchConnectionIds($controller) {
+    $raw = Invoke-MihomoPipeRequest $controller.Pipe '/connections' -ExpectedCoreHash $controller.Hash
+    try {
+        $snapshot = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
+        # Mihomo's empty snapshot serializes a nil slice as null. A missing
+        # property, malformed ID or partial response cannot prove disconnection.
+        if ($snapshot -isnot [System.Management.Automation.PSCustomObject] -or !$snapshot.PSObject.Properties['connections'] -or
+            ($null -ne $snapshot.connections -and $snapshot.connections -isnot [array])) { throw 'snapshot' }
+        $ids = [Collections.Generic.HashSet[guid]]::new()
+        foreach ($item in $snapshot.connections) {
+            $id = [guid]::Empty
+            if ($item.id -isnot [string] -or ![guid]::TryParseExact($item.id, 'D', [ref]$id) -or
+                $id -eq [guid]::Empty -or !$ids.Add($id)) { throw 'id' }
+        }
+        return ,$ids
+    } catch { throw 'Could not verify the active Mihomo connections.' }
+}
+
+# Called after the mode has changed, before releasing the outer packet hold.
+# DELETE returns 204 even on individual close failures. Re-read the tracker
+# list and reject any surviving old ID, allowing new target-mode connections.
+function Close-HotSwitchConnections($controller) {
+    $old = Get-HotSwitchConnectionIds $controller
+    $null = Invoke-MihomoPipeRequest $controller.Pipe '/connections' -Method DELETE -ExpectedCoreHash $controller.Hash
+    $current = Get-HotSwitchConnectionIds $controller
+    if ($old.Overlaps($current)) { throw 'Old Mihomo connections remain after switching.' }
 }
 
 function Invoke-MihomoPipeGet([string]$PipeName, [string]$ApiPath) {

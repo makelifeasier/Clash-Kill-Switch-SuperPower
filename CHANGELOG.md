@@ -2,6 +2,15 @@
 
 [Releases](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases) · [English setup](installer/Recovery.md) · [简体中文](README.zh-CN.md)
 
+## v1.5.3
+
+**Switch between Rule and Global without restarting Clash Verge Rev.** Both directions use the Verge tray menu. Choose a fixed proxy for GLOBAL and save your work first. The client, service and core stay running. Existing Mihomo connections close, so remote sessions may need to reconnect. Replacing or restoring the core still restarts Verge.
+
+Clash Kill Switch blocks traffic before changing modes. It checks that the original processes and proxy selections are unchanged, existing connections have closed, and the saved mode, active mode, TUN and Windows filters agree. If the menu cannot be verified or a check fails during the handoff, traffic stays blocked. Check the tray icon and close open menus before retrying.
+
+- **规则与全局双向切换免重启。** 两个方向都使用 Clash Verge Rev 托盘菜单，客户端、服务和核心保持运行。请先为 GLOBAL 选择固定节点并保存工作。旧代理连接会关闭，远程会话可能需要重连。更换或恢复核心仍会重启 Verge。
+- **切换前阻断，接管确认后放行。** 核对原进程和节点、旧连接关闭情况、保存模式与运行模式、TUN 及防火墙规则。无法核验托盘菜单或接管检查失败时保持阻断。请确认托盘图标可用，收起已打开的菜单后重试。
+
 ## v1.5.2
 
 **Faster switching between Rule and Global.** The tray reuses its worker after a successful return to Rule. It checks for saved settings and service readiness sooner and displays the verified mode immediately. Core identity, TUN, firewall and stability checks still run before traffic resumes. Save your work first. Clash Verge Rev may restart and interrupt remote access.

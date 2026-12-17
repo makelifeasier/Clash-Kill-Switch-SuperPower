@@ -1509,3 +1509,154 @@ public sealed partial class ClashKillSwitch : IDisposable
         ActiveSlot = -1;
     }
 }
+
+// Verge 2.6.0 uses tray-icon 0.27 and muda 0.22. The native menu calls
+// change_clash_mode, which updates Verge's draft, saved mode, UI and core.
+// Only inspect the fixed slots preceding profiles, never names supplied by a subscription.
+public static class VergeModeMenu
+{
+    const uint TrayCallback = 6002, RightUp = 0x205, Cancel = 0x1f, Command = 0x111;
+    const uint ByPosition = 0x400, Separator = 0x800, Checked = 8, Disabled = 3;
+    delegate bool EnumProc(IntPtr hwnd, IntPtr context);
+    [StructLayout(LayoutKind.Sequential)]
+    struct Rect { public int left, top, right, bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Bar { public int size; public Rect area; public IntPtr menu, window; public int flags; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiInfo {
+        public int size, flags;
+        public IntPtr active, focus, capture, menuOwner, moveSize, caret;
+        public Rect rect;
+    }
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, IntPtr context);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder name, int capacity);
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint tid, ref GuiInfo info);
+    [DllImport("user32.dll")] static extern bool GetMenuBarInfo(IntPtr h, int obj, int item, ref Bar bar);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetSubMenu(IntPtr menu, int pos);
+    [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll")] static extern uint GetMenuItemID(IntPtr menu, int pos);
+    [DllImport("user32.dll")] static extern uint GetMenuState(IntPtr menu, int pos, uint flags);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetMenuString(IntPtr menu, int pos, System.Text.StringBuilder text, int capacity, uint flags);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool PostMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr wp, IntPtr lp, uint flags, uint timeout, out IntPtr result);
+
+    static void Require(bool ok, string reason)
+    {
+        if (!ok) throw new InvalidOperationException("Verge menu: " + reason);
+    }
+    static IntPtr Find(int pid, uint thread, string cls)
+    {
+        var name = new System.Text.StringBuilder(128);
+        IntPtr found = IntPtr.Zero;
+        int count = 0;
+        EnumProc visit = delegate(IntPtr w, IntPtr unused) {
+            int owner;
+            uint tid = GetWindowThreadProcessId(w, out owner);
+            if (owner == pid && (thread == 0 || (thread == tid && IsWindowVisible(w))) &&
+                GetClassName(w, name, name.Capacity) > 0 && name.ToString() == cls) {
+                found = w;
+                count++;
+            }
+            return true;
+        };
+        Require(EnumWindows(visit, IntPtr.Zero) && count <= 1, "ambiguous window");
+        return found;
+    }
+    static IntPtr Owner(uint thread)
+    {
+        GuiInfo info = new GuiInfo();
+        info.size = Marshal.SizeOf(info);
+        Require(GetGUIThreadInfo(thread, ref info), "cannot verify menu owner");
+        return info.menuOwner;
+    }
+    static string Label(IntPtr menu, int pos)
+    {
+        var s = new System.Text.StringBuilder(128);
+        int len = GetMenuString(menu, pos, s, s.Capacity, ByPosition);
+        Require(len > 0 && len < s.Capacity - 1, "missing label");
+        return s.ToString().Split('\t')[0].Replace("&","").Trim();
+    }
+    static readonly string[] Labels = {
+        "\u0648\u0636\u0639 \u0627\u0644\u0642\u0648\u0627\u0639\u062f|\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u0639\u0627\u0645|\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u0645\u0628\u0627\u0634\u0631", // ar
+        "Regelmodus|Globaler Modus|Direktmodus", // de
+        "Rule Mode|Global Mode|Direct Mode", // en
+        "Modo de reglas|Modo global|Modo directo", // es
+        "\u062d\u0627\u0644\u062a \u0642\u0648\u0627\u0646\u06cc\u0646|\u062d\u0627\u0644\u062a \u0633\u0631\u0627\u0633\u0631\u06cc|\u062d\u0627\u0644\u062a \u0645\u0633\u062a\u0642\u06cc\u0645", // fa
+        "Mode Aturan|Mode Global|Mode Langsung", // id
+        "\u30eb\u30fc\u30eb\u30e2\u30fc\u30c9|\u30b0\u30ed\u30fc\u30d0\u30eb\u30e2\u30fc\u30c9|\u30c0\u30a4\u30ec\u30af\u30c8\u30e2\u30fc\u30c9", // jp
+        "\uaddc\uce59 \ubaa8\ub4dc|\uc804\uc5ed \ubaa8\ub4dc|\uc9c1\uc811 \ubaa8\ub4dc", // ko
+        "Modo regra|Modo global|Modo direto", // pt
+        "\u0420\u0435\u0436\u0438\u043c \u043f\u0440\u0430\u0432\u0438\u043b|\u0413\u043b\u043e\u0431\u0430\u043b\u044c\u043d\u044b\u0439 \u0440\u0435\u0436\u0438\u043c|\u041f\u0440\u044f\u043c\u043e\u0439 \u0440\u0435\u0436\u0438\u043c", // ru
+        "Kural Modu|K\u00fcresel Mod|Do\u011frudan Mod", // tr
+        "\u041a\u0430\u0433\u044b\u0439\u0434\u04d9 \u0440\u0435\u0436\u0438\u043c\u044b|\u0413\u043b\u043e\u0431\u0430\u043b\u044c \u0440\u0435\u0436\u0438\u043c|\u0422\u0443\u0440\u044b\u0434\u0430\u043d-\u0442\u0443\u0440\u044b \u0440\u0435\u0436\u0438\u043c", // tt
+        "Ch\u1ebf \u0111\u1ed9 quy t\u1eafc|Ch\u1ebf \u0111\u1ed9 to\u00e0n c\u1ea7u|Ch\u1ebf \u0111\u1ed9 tr\u1ef1c ti\u1ebfp", // vi
+        "\u89c4\u5219\u6a21\u5f0f|\u5168\u5c40\u6a21\u5f0f|\u76f4\u8fde\u6a21\u5f0f", // zh
+        "\u898f\u5247\u6a21\u5f0f|\u5168\u57df\u6a21\u5f0f|\u76f4\u9023\u6a21\u5f0f", // zhtw
+    };
+    static uint ReadCommand(IntPtr popup, bool fromRule)
+    {
+        Bar b = new Bar();
+        b.size = Marshal.SizeOf(b);
+        Require(GetMenuBarInfo(popup, -4, 0, ref b) && b.menu != IntPtr.Zero, "cannot read popup");
+        IntPtr root = b.menu;
+        IntPtr sub = GetSubMenu(root, 2);
+        bool inline = sub == IntPtr.Zero;
+        IntPtr modes = inline ? root : sub;
+        int first = inline ? 2 : 0;
+        Require(GetMenuItemCount(root) >= 8 && (GetMenuState(root, 1, ByPosition) & Separator) != 0 &&
+            (GetMenuState(root, inline ? 5 : 3, ByPosition) & Separator) != 0 &&
+            (inline || (GetMenuItemCount(sub) == 3 && (GetMenuState(root, 2, ByPosition) & Disabled) == 0)), "unrecognized layout");
+        string labels = Label(modes, first) + "|" + Label(modes, first+1) + "|" + Label(modes, first+2);
+        Require(Array.IndexOf(Labels, labels) >= 0, "unrecognized mode labels");
+        var ids = new HashSet<uint>();
+        for (int i=0; i<3; i++) {
+            uint id = GetMenuItemID(modes, first+i);
+            uint flags = GetMenuState(modes, first+i, ByPosition);
+            Require(id > 0 && id < 65535 && ids.Add(id) && (flags & Disabled) == 0 &&
+                ((flags & Checked) != 0) == (i == (fromRule ? 0 : 1)), "inconsistent current mode");
+        }
+        return GetMenuItemID(modes, first + (fromRule ? 1 : 0));
+    }
+    [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+    public static IntPtr ExplorerWindow(bool overflow)
+    {
+        int pid;
+        Require(GetWindowThreadProcessId(GetShellWindow(), out pid) != 0 && pid != 0, "no desktop shell");
+        IntPtr hwnd = Find(pid, 0, overflow ? "TopLevelWindowForOverflowXamlIsland" : "Shell_TrayWnd");
+        return hwnd != IntPtr.Zero && IsWindowVisible(hwnd) ? hwnd : IntPtr.Zero;
+    }
+    public static bool TrySwitch(System.Diagnostics.Process gui, string from, string to)
+    {
+        Require((from == "rule" && to == "global") || (from == "global" && to == "rule"), "invalid request");
+        int pid = gui.Id, owner;
+        IntPtr tray = Find(pid, 0, "tray_icon_app");
+        uint thread = GetWindowThreadProcessId(tray, out owner);
+        Require(!gui.HasExited && owner == pid && thread != 0 && Owner(thread) == IntPtr.Zero &&
+            Find(pid, thread, "#32768") == IntPtr.Zero, "tray unavailable or busy");
+        Require(PostMessage(tray, TrayCallback, IntPtr.Zero, (IntPtr)RightUp), "cannot open");
+        IntPtr popup = IntPtr.Zero, unused;
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        uint id;
+        try {
+            while (timer.ElapsedMilliseconds < 700 && !gui.HasExited) {
+                if (Owner(thread) == tray && (popup = Find(pid, thread, "#32768")) != IntPtr.Zero) break;
+                System.Threading.Thread.Sleep(12);
+            }
+            if (popup == IntPtr.Zero && Owner(thread) == IntPtr.Zero && !gui.HasExited) return false;
+            Require(popup != IntPtr.Zero && !gui.HasExited && Owner(thread) == tray, "not opened");
+            id = ReadCommand(popup, from == "rule");
+            Require(Owner(thread) == tray && id == ReadCommand(popup, from == "rule"), "layout changed");
+        } finally {
+            if (!gui.HasExited && Owner(thread) == tray)
+                SendMessageTimeout(tray, Cancel, IntPtr.Zero, IntPtr.Zero, 0x22, 600, out unused);
+        }
+        timer.Restart();
+        while (Owner(thread) == tray && timer.ElapsedMilliseconds < 600) System.Threading.Thread.Sleep(10);
+        Require(!gui.HasExited && Owner(thread) == IntPtr.Zero && Find(pid, thread, "#32768") == IntPtr.Zero &&
+            GetWindowThreadProcessId(tray, out owner) == thread && owner == pid, "tray changed");
+        Require(SendMessageTimeout(tray, Command, (IntPtr)id, IntPtr.Zero, 0x22, 1200, out unused) != IntPtr.Zero, "command failed");
+        return true;
+    }
+}
