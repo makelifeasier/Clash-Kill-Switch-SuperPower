@@ -1,4 +1,109 @@
 ﻿# Windows Clash Verge service-mode core switching. Loaded by the elevated tray.
+param([ValidateSet('rule','global')][string]$SetVergeMode, [long]$ValidUntil)
+
+# A change made only through Mihomo /configs is invisible to Verge. Read just
+# its root mode, preserving all user settings byte for byte, including the BOM.
+function Read-VergeModeText([string]$text) {
+    $keys = [regex]::Matches($text,'(?im)^(?:\uFEFF)?(?:mode|''mode''|"mode")[ \t]*:')
+    $items = [regex]::Matches($text,'(?im)^(?:\uFEFF)?mode:[ \t]*(?<quote>[''"]?)(?<value>global|rule|direct)\k<quote>[ \t]*(?:#[^\r\n]*)?\r?$')
+    if ($keys.Count -ne 1 -or $items.Count -ne 1) { throw 'Cannot identify the saved Clash Verge mode.' }
+    return $items[0].Groups['value']
+}
+
+function Get-VergeModePreference {
+    $path = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev\config.yaml'
+    $file = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+    if ($file.PSIsContainer -or $file.Length -gt 4MB -or
+        (($file.Attributes -bor $file.Directory.Attributes) -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected Clash Verge preferences.' }
+    $text = [Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes($path))
+    $field = Read-VergeModeText $text
+    return @{Path=$path;Text=$text;Mode=$field.Value.ToLowerInvariant();Field=$field}
+}
+
+# Only Explorer's unelevated user session may edit user-owned files. No file
+# path, subscription or command is passed to this helper.
+if ($SetVergeMode) {
+    $ErrorActionPreference = 'Stop'
+    if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Use the interactive desktop user.' }
+    $pref = Get-VergeModePreference
+    $temp = Join-Path (Split-Path -Parent $pref.Path) ([guid]::NewGuid().ToString('N')+'.tmp')
+    $utf8 = [Text.UTF8Encoding]::new($false,$true)
+    $target = $pref.Text.Remove($pref.Field.Index,$pref.Field.Length).Insert($pref.Field.Index,$SetVergeMode)
+    try {
+        $file = [IO.File]::Open($temp,'CreateNew','Write','None')
+        try { $bytes=$utf8.GetBytes($target); $file.Write($bytes,0,$bytes.Length); $file.Flush($true) } finally { $file.Dispose() }
+        if ((Get-Process -Name 'clash-verge' -ErrorAction SilentlyContinue) -or
+            (Get-VergeModePreference).Text -cne $pref.Text -or [DateTime]::UtcNow.Ticks -gt $ValidUntil) { throw 'Preferences changed during the switch.' }
+        $backup=$temp+'.previous'
+        [IO.File]::Replace($temp,$pref.Path,$backup)
+        [IO.File]::Delete($backup)
+    } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
+    return
+}
+
+function Set-ManagedVergePreference([ValidateSet('global','rule')][string]$target) {
+    $helper = Join-Path (Split-Path -Parent $script:SettingsPath) 'ManagedCore.ps1'
+    if (!(Test-ProtectedExecutablePath $helper -RequireTrustedAncestors)) { throw 'Untrusted helper path.' }
+    $desktop = (New-Object -ComObject Shell.Application).Windows().FindWindowSW([ref]0,[ref]$null,8,[ref]0,1)
+    $limit=[DateTime]::UtcNow.AddSeconds(8)
+    $argsForMode='-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$helper+'" -SetVergeMode '+$target+' -ValidUntil '+$limit.Ticks
+    $desktop.Document.Application.ShellExecute("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe",$argsForMode,"$env:SystemRoot\System32",'open',0)
+    do {
+        Start-Sleep -Milliseconds 150
+        if ((Get-VergeModePreference).Mode -ceq $target) { return }
+    } while ([DateTime]::UtcNow -lt $limit)
+    throw (T '未能保存 Clash Verge 模式，已停止切换。' 'Could not save the Clash Verge mode.')
+}
+
+function Assert-VergeMode($controller,[string]$target) {
+    $cfg = (Invoke-MihomoPipeRequest $controller.Pipe '/configs' -ExpectedCoreHash $controller.Hash) | ConvertFrom-Json
+    if ($cfg.mode -ine $target -or $cfg.tun.enable -isnot [bool] -or !$cfg.tun.enable -or
+        !(Test-TunReady) -or (Get-VergeModePreference).Mode -cne $target) {
+        throw (T 'Clash Verge 保存的模式、运行核心或 TUN 未同步，未确认接管。' 'Saved and active mode or TUN not verified.')
+    }
+}
+
+function Set-VerifiedModeHold([ValidateSet('global','rule')][string]$target) {
+    $stage = Invoke-ModeProtectionBroker stage -Mode $target
+    if ($stage.Mode -ine $target -or $stage.Held -isnot [bool] -or !$stage.Held -or ![ClashKillSwitch]::PersistentModeHoldVerified()) {
+        throw 'Could not verify the persistent network hold.'
+    }
+}
+
+function Switch-ManagedVergeMode($controller,[ValidateSet('global','rule')][string]$target) {
+    $lock = [Threading.Mutex]::new($false,'Global\MihomoKillSwitch.ManagedCore')
+    $owns = $false
+    try {
+        try { $owns=$lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $owns=$true }
+        if (!$owns) { throw 'Another core switch is in progress.' }
+        $paths = Get-ManagedCorePaths
+        $base = Get-ManagedCoreBaseline $paths
+        if ($base.Identity.Hash -ine $controller.Hash -or !$base.Tun -or !(Test-TunReady) -or
+            !(Test-ManagedCorePair $paths (Get-ManagedCoreRecord $paths) $controller.Hash)) { throw 'Core identity or TUN changed.' }
+        $saved = (Get-VergeModePreference).Mode
+        Set-VerifiedModeHold $target
+        if ($base.Mode -ine $target -or $saved -cne $target) {
+            try {
+                Stop-ManagedVerge $paths
+                if ((Get-VergeModePreference).Mode -cne $saved) { throw 'Clash Verge mode changed before restart.' }
+                if ($saved -cne $target) { Set-ManagedVergePreference $target }
+            } catch {
+                # The startup interlock rejects the original mode if saving failed
+                # but the service still expects the target. Keep both holds in place.
+                if ($saved -in 'rule','global' -and $base.Mode -ieq $saved -and
+                    $saved -cne $target -and (Get-VergeModePreference).Mode -ceq $saved) {
+                    Set-VerifiedModeHold $saved
+                }
+                throw
+            } finally { Start-ManagedVerge $paths }
+            Wait-ManagedCoreReady $paths $base.Identity.Hash $target $true $true
+            $controller = Get-ModeProtectionController
+            if ($controller.Hash -ine $base.Identity.Hash) { throw 'Core changed during mode switch.' }
+        }
+        Assert-VergeMode $controller $target
+        return $controller
+    } finally { if ($owns) { $lock.ReleaseMutex() }; $lock.Dispose() }
+}
 function Get-ManagedCorePaths {
     $product = Split-Path -Parent $script:SettingsPath
     $verge = Join-Path $env:ProgramFiles 'Clash Verge'

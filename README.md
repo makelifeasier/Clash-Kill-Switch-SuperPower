@@ -2,7 +2,7 @@
 
 **深度集成 Mihomo 内核的 Windows 多层网络防泄漏系统**
 
-[下载安装包 v1.5.0](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.0/Clash-Kill-Switch-v1.5.0-win-x64-Setup.exe) · [SHA-256 与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.0) · [安装与恢复](installer/使用与应急恢复.md) · [同类项目对比](#同类项目对比) · [官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/)
+[下载安装包 v1.5.1](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.1/Clash-Kill-Switch-v1.5.1-win-x64-Setup.exe) · [SHA-256 与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.1) · [安装与恢复](installer/使用与应急恢复.md) · [同类项目对比](#同类项目对比) · [官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/)
 
 **代理还连着，出口 IP 却变了。谁来收回应用的联网权限？**
 
@@ -12,7 +12,7 @@ Clash Kill Switch 让 Clash Verge Rev 用户可以分别保护整机和指定应
 - **连续两次核验通过，才临时放行。** 开启服务托管的严格出口保护后，程序核对专用代理进程、首跳和预期出口 IP。首次核验超时或出口不符时，服务会尝试撤销许可并停止旧代理，切断已有连接。[严格策略实现](service/AppGuard.Strict.cs)
 - **重启后也能断网待命。** 可选的常驻严格保护使用 Windows 筛选平台（WFP）的启动期和持久规则，在托盘退出后继续限制整机外网。[常驻规则实现](KillSwitch.cs)
 
-正式版 **v1.5.0** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
+正式版 **v1.5.1** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
 
 **Multi-layer network protection for Clash Verge Rev and Mihomo on Windows 11.** The companion core requests a network hold before protected routing changes. Strict app protection grants temporary access to a dedicated proxy after two consecutive checks. A mismatch or timeout triggers isolation. Optional persistent rules can keep the PC offline across reboots.
 
@@ -31,7 +31,11 @@ Clash Kill Switch 让 Clash Verge Rev 用户可以分别保护整机和指定应
 
 ## 规则保护与自动维护配套核心
 
-v1.5.0 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定服务配套核心。首次适配这一组合无需下载。仍在使用 2.5.10 / v1.19.33 的用户可按需获取已核准的旧版配套包。[更新说明](CHANGELOG.md) · [核验与发布流程](core/UPDATES.md)
+v1.5.1 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定服务配套核心。首次适配这一组合无需下载。仍在使用 2.5.10 / v1.19.33 的用户可按需获取已核准的旧版配套包。[更新说明](CHANGELOG.md) · [核验与发布流程](core/UPDATES.md)
+
+使用配套核心、开启 TUN 并启用一种保护后，在首页左下角点「切换到全局保护」或「切换到规则保护」，确认后程序会先阻断流量，自动更改 Clash Verge 模式并按需重启客户端。程序核对保存的模式、运行核心、TUN 和对应的 Windows 防火墙规则，确认就绪后恢复联网。无需再到 Clash Verge 手动切换。切换前请保存编辑，远程连接会短暂中断。
+
+切到全局需要开启上游 IP 锁定和包层拦截，并选择可用的代理节点。常驻严格保护期间禁用规则保护。切换中断时，先检查配套核心、TUN 和节点，按界面提示重试或切回原保护。未确认接管前保持阻断，请勿直接解除阻断。
 
 1. 在 Clash Verge 中选择 Rule 并开启 TUN，再点首页「选择规则保护」。核心已就绪时直接复用。首次切换前会询问本次授权，也可从「防护选项」手动启用或恢复原核心。
 2. 经常使用规则保护、能接受短时断网的用户可以在「防护选项」启用「自动维护配套核心」。默认关闭。旧版的授权只适用于同版恢复，升级后请点「自动维护（仅同版）」重新确认跨版本更新。关闭开关会保留当前核心。

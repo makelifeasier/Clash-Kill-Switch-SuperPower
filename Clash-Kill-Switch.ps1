@@ -447,8 +447,8 @@ function Get-ClientModeSnapshot {
             $settings.tun.enable -isnot [bool]) { return $view }
         $view.Mode = $settings.mode.ToLowerInvariant()
         $view.Tun = $settings.tun.enable
-        if ($client.Pipe -and $view.Mode -eq 'rule') {
-            # Read-only hint. Applying Rule independently verifies the server image and hash.
+        if ($client.Pipe -and $view.Mode -in 'rule','global') {
+            # Both switch directions need the hint. The worker verifies the server image and hash.
             $capability = (Invoke-MihomoPipeGet $client.Pipe '/clashkill-interlock') | ConvertFrom-Json
             $view.Interlock = $capability.version -is [int] -and $capability.version -eq 1
         }

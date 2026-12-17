@@ -182,4 +182,33 @@ try {
     [IO.File]::Delete($recordPaths.Record)
     [IO.Directory]::Delete($scratch)
 }
+# Only the exact root field may be changed. Never touch nested keys or comments.
+$sample = [string][char]0xFEFF + "mode: 'rule'  # saved" + [Environment]::NewLine + '  mode: direct'
+$modeField = Read-VergeModeText $sample
+Check ($modeField.Value -ceq 'rule' -and ($sample.Remove($modeField.Index,$modeField.Length).Insert($modeField.Index,'global') -ceq $sample.Replace("'rule'","'global'"))) 'exact mode field and BOM'
+foreach ($bad in @('  mode: rule', 'mode: not-global', 'mode: [global]', ('mode: rule'+[char]10+'mode: global'),('mode: rule'+[char]10+'"mode": global'))) {
+    $denied=$false
+    try { $null=Read-VergeModeText $bad } catch { $denied=$true }
+    Check $denied 'missing or ambiguous mode rejected'
+}
+function Get-VergeModePreference { @{Mode=$script:persisted} }
+function Invoke-MihomoPipeRequest { $script:runtime }
+function Test-TunReady { $script:tunUp }
+$script:persisted='global'
+$script:tunUp=$true
+$script:runtime='{"mode":"global","tun":{"enable":true}}'
+Assert-VergeMode @{} 'global'
+foreach($scenario in 'verge-rule','core-rule','tun-down','missing','weak') {
+    $script:persisted=if($scenario -eq 'verge-rule'){'rule'}else{'global'}
+    $script:tunUp=$scenario -ne 'tun-down'
+    $script:runtime=switch($scenario){
+        'core-rule' { '{"mode":"rule","tun":{"enable":true}}' }
+        'weak' { '{"mode":"global","tun":{"enable":"true"}}' }
+        'missing' { '{"mode":"global"}' }
+        default { '{"mode":"global","tun":{"enable":true}}' }
+    }
+    $denied=$false
+    try { Assert-VergeMode @{} 'global' } catch { $denied=$true }
+    Check $denied "no Global handoff on mismatch $scenario"
+}
 "PASS $script:count managed core compatibility checks"

@@ -121,6 +121,13 @@ try {
         function Get-ManagedCorePaths { @{} }
         function Get-ManagedCoreRecord { return $null }
         function Test-ManagedCorePair { return !$fixture.PairChanged }
+        function Switch-ManagedVergeMode($controller,$target) {
+            $null = Invoke-ModeProtectionBroker stage -Mode $target
+            $calls.Add("switch-$target")
+            $fixture.ConfigMode=$target
+            return $controller
+        }
+        function Assert-VergeMode($controller,$target) { if ($fixture.ConfigMode -ne $target) { throw 'Unconfirmed mode' } }
         function Get-ModeProtectionController {
             $calls.Add('check-core')
             if ($fixture.CoreOffline) { throw 'No running controller.' }
@@ -142,8 +149,9 @@ try {
         function Enter-NamedMutex { $calls.Add('acquire-global'); 'fixture-mutex' }
         function Start-Protection { $calls.Add('install-global'); [pscustomobject]@{ Session = $session } }
         function Invoke-MihomoPipeRequest($PipeName,$ApiPath,$Method,$Body,$ExpectedCoreHash) {
-            if (!$Method) { $calls.Add('read-controller'); return '{"mode":"global","tun":{"enable":true}}' }
-            $calls.Add("confirm-$((ConvertFrom-Json $Body).mode)")
+            if (!$Method) { $calls.Add('read-controller'); return (@{mode=$fixture.ConfigMode;tun=@{enable=$true}}|ConvertTo-Json) }
+            if ($Method -ne 'POST') {throw 'Unexpected core-only mode patch'}
+            $calls.Add("confirm-$($fixture.ConfigMode)")
         }
         function Get-SublayerAuditSummary { [pscustomobject]@{ Summary = '' } }
         function T($zh,$en) { $en }
@@ -162,12 +170,15 @@ try {
         $fixture.RejectStage = $false
         $calls.Clear()
         $selected = & $action 'SelectRuleProtection' @{}
-        Check (($calls -join ',') -eq 'check-core,stage-rule,dispose-global,release-fixture-mutex,read-controller,status-' -and $selected.ModeProtection.Held) 'Rule selection closes the service hold before releasing the old Global WFP session'
+        Check (($calls -join ',') -eq 'check-core,stage-rule,switch-rule,dispose-global,release-fixture-mutex,read-controller,confirm-rule,status-' -and $selected.ModeProtection.Held) 'Rule selection closes the service hold before releasing the old Global WFP session'
 
         $calls.Clear()
         $restored = & $action 'SelectGlobalProtection' @{ PinUpstreamIps = $true; PacketLayerLock = $true }
-        Check (($calls -join ',') -eq 'check-core,stage-global,confirm-global,acquire-global,install-global,confirm-global,status-' -and $restored.Started.Session -eq $session) 'Returning to Global installs its WFP session before requesting gate release again'
+        Check (($calls -join ',') -eq 'check-core,stage-global,switch-global,acquire-global,install-global,confirm-global,status-' -and $restored.Started.Session -eq $session) 'Returning to Global installs its WFP session before requesting gate release again'
 
+        $calls.Clear()
+        $retried = & $action 'SelectGlobalProtection' @{ PinUpstreamIps = $true; PacketLayerLock = $true }
+        Check (($calls -join ',') -eq 'check-core,stage-global,switch-global,install-global,dispose-global,confirm-global,status-' -and $retried.Started.Session -eq $session) 'Global retry replaces stale filters before releasing the network hold'
         $calls.Clear()
         $fixture.CoreOffline = $true
         $fixture.InstalledCoreTrusted = $false
@@ -183,8 +194,13 @@ try {
         Check (($calls -join ',') -eq 'check-core,check-installed-core' -and $TrayWorkerState.Session -eq $session) 'An installed managed core cannot stage a disconnect over a live stock Rule controller'
         $calls.Clear()
         $fixture.StockRunning = $false
+        $unsupported = $false
+        try { $null = & $action 'SelectRuleProtection' @{} } catch { $unsupported = $true }
+        Check ($unsupported -and $TrayWorkerState.Session -eq $session) 'Offline transition retains the existing Global session'
+        $TrayWorkerState.Session=$null
+        $calls.Clear()
         $pending = & $action 'SelectRuleProtection' @{}
-        Check (($calls -join ',') -eq 'check-core,check-installed-core,stage-rule,dispose-global,release-fixture-mutex,status-' -and $pending.ModeProtection.Held) 'Offline approved core allows selecting Rule while retaining the service hold until startup'
+        Check (($calls -join ',') -eq 'check-core,check-installed-core,stage-rule,release-fixture-mutex,status-' -and $pending.ModeProtection.Held) 'Offline approved core allows selecting Rule while retaining the service hold until startup'
     }
 
 } finally {

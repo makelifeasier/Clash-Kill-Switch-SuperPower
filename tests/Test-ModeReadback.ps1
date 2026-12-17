@@ -36,7 +36,13 @@ $s=Get-ModeReadback $true
 Assert-Status ($s.Client.Mode -eq 'rule' -and $s.Client.Tun -and !$s.Client.Interlock) 'stock Rule read without capability'
 Assert-Status ((Get-ClientModeText $s.Client) -eq 'Rule · TUN on') 'separate routing mode display'
 Assert-Status ((Get-RuleDisplay $s.Policy $s.Client).Level -ne 'ready') 'stock reply never authorizes green'
+$fixture.config='{"mode":"Global","tun":{"enable":true}}'
+$s=Get-ModeReadback $true
+Assert-Status ($s.Client.Mode -eq 'global' -and $s.Client.Tun -and !$s.Client.Interlock) 'stock Global cannot advertise the switch to Rule'
 $fixture.stock=$false
+$s=Get-ModeReadback $true
+Assert-Status ($s.Client.Mode -eq 'global' -and $s.Client.Interlock) 'managed Global advertises the switch back to Rule'
+$fixture.config='{"mode":"Rule","tun":{"enable":true}}'
 $s=Get-ModeReadback $true
 Assert-Status ((Get-RuleDisplay $s.Policy $s.Client).Level -eq 'ready') 'verified Rule requires both sources'
 foreach($property in 'ProtectionReady','RuleBoundary','Held','LegacySpecializedPolicy'){
