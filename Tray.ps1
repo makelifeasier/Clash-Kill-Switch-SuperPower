@@ -99,7 +99,7 @@ $state = @{
 }
 
 $appName = T 'Mihomo 断线保护' 'Mihomo Kill Switch'
-$appVersion = '1.4.5'
+$appVersion = '1.5.0'
 $clientLabel = if ($MihomoConfig) {
     T '通用 Mihomo 配置' 'Custom Mihomo Config'
 } elseif (Test-Path -LiteralPath (Join-Path $env:APPDATA 'mihomo-party')) {
@@ -411,8 +411,12 @@ $chkAutoMaintainCore = [Windows.Forms.CheckBox]::new()
 $chkAutoMaintainCore.Text = T '自动维护配套核心' 'Auto-maintain core'
 $chkAutoMaintainCore.AutoCheck = $false
 $chkAutoMaintainCore.Checked = [bool]$savedSettings.AutoMaintainCore
+$script:allowCoreUpdates = [bool]$savedSettings.AllowCoreUpdates
+if ($chkAutoMaintainCore.Checked -and !$script:allowCoreUpdates) {
+    $chkAutoMaintainCore.Text = T '自动维护（仅同版）' 'Maintain same build'
+}
 $chkAutoMaintainCore.SetBounds(146, 7, 190, 26)
-$detailsTip.SetToolTip($chkAutoMaintainCore, (T '经常使用规则保护时可开启。允许适配和恢复已核准的同版核心，期间会断网并重启 Clash Verge。' 'For frequent Rule use. Allows switching and restoring a verified matching core. This interrupts networking and restarts Clash Verge.'))
+$detailsTip.SetToolTip($chkAutoMaintainCore, (T '经常使用规则保护时建议开启。点击可授权下载已签名的跨版本更新。仅在保护空闲时切换，会短时断网并重启 Clash Verge。' 'For frequent Rule use. Click to authorize signed updates. Switching when idle interrupts networking and restarts Clash Verge.'))
 $coreOptsCard.Controls.Add($chkAutoMaintainCore)
 
 $chkPinUpstream = [Windows.Forms.CheckBox]::new()
@@ -737,6 +741,7 @@ function Get-UiSelectedSettings {
     $extra = @($extraBox.Text -split '[,;\s]+' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
     [ordered]@{
         AutoMaintainCore  = $chkAutoMaintainCore.Checked
+        AllowCoreUpdates  = ($chkAutoMaintainCore.Checked -and $script:allowCoreUpdates)
         PinUpstreamIps    = $chkPinUpstream.Checked
         PacketLayerLock   = ($chkPacketLayer.Checked -and $chkPinUpstream.Checked)
         BlockPhysicalIpv6 = $true
@@ -873,7 +878,7 @@ function Update-TrayState {
     $residentSwitch.CheckState = if ($residentView -in 'Unknown','Incomplete') { 'Indeterminate' } elseif ($resident) { 'Checked' } else { 'Unchecked' }
     $residentSwitch.Enabled = $managedModeInstalled -and !$busy -and $residentView -ne 'Unknown'
     $residentHint = switch ($residentView) {
-        'Unknown' { T '正在等待 1.4.5 服务确认。需要安装版。' 'Waiting for the installed 1.4.5 service.' }
+        'Unknown' { T '正在等待 1.5.0 服务确认。需要安装版。' 'Waiting for the installed 1.5.0 service.' }
         'Incomplete' { T '规则不完整，请停止敏感传输并检查服务。' 'Incomplete rules. Stop sensitive transfers and check the service.' }
         'Off' { T '默认关闭。启用会阻断整机外网及远程连接，重启后仍有效。' 'Off by default. Blocks external and remote traffic, including after restart.' }
         default { T '已启用。关闭全局保护或退出托盘后，外网仍会阻断。' 'Enabled. Exiting or turning off Global keeps traffic blocked.' }
@@ -1221,7 +1226,7 @@ $updateAutoStartTask = {
         try {
             $trustedStartup = (Test-ProtectedExecutablePath $PSScriptRoot -RequireTrustedAncestors) -and (Test-ProtectedExecutablePath $scriptTarget -RequireTrustedAncestors)
             $requiredFiles = @('Clash-Kill-Switch.ps1', 'Tray.ps1', 'KillSwitch.cs')
-            $optionalFiles = @('AppProtection.ps1', 'DesktopIntegration.ps1', 'MihomoAppGuard.exe', 'managed-core.sha256', 'settings.json', 'client.local.json')
+            $optionalFiles = @('AppProtection.ps1', 'DesktopIntegration.ps1', 'ManagedCore.ps1', 'CoreUpdates.ps1', 'MihomoAppGuard.exe', 'managed-core.sha256', 'settings.json', 'client.local.json')
             if ($scriptTarget -eq $trayEntry) { $requiredFiles += 'MihomoGuard.ico' }
             else { $optionalFiles += 'MihomoGuard.ico' }
             foreach ($name in $requiredFiles + $optionalFiles) {
@@ -1301,8 +1306,10 @@ function Get-CoreHelperFunctions {
     $tokens = $null
     $errors = $null
     $paths = @($coreScriptPath)
-    $extra = Join-Path $PSScriptRoot 'ManagedCore.ps1'
-    if (Test-Path -LiteralPath $extra -PathType Leaf) { $paths += $extra }
+    foreach ($helper in 'ManagedCore.ps1','CoreUpdates.ps1') {
+        $extra = Join-Path $PSScriptRoot $helper
+        if (Test-Path -LiteralPath $extra -PathType Leaf) { $paths += $extra }
+    }
     $statements = foreach ($helperPath in $paths) {
         $parsed = [Management.Automation.Language.Parser]::ParseFile($helperPath, [ref]$tokens, [ref]$errors)
         if ($errors) { throw 'Unable to parse the protection helpers.' }
@@ -1389,7 +1396,12 @@ $runWorkerAction = {
     $result = @{ Started = $null; Audit = $null; Message = $null; Warning = $false; ModeProtection = $null }
     switch ($kind) {
         'CheckRuleCore' {
+            $result.RulePlan = Get-RuleCorePlan -InspectOnly
+            return $result
+        }
+        'PrepareRuleCore' {
             $result.RulePlan = Get-RuleCorePlan
+            if ($expectedOriginal -cnotmatch '^[A-F0-9]{64}$' -or $result.RulePlan -cne $expectedOriginal) { throw 'The original core changed. Retry Rule protection.' }
             return $result
         }
         { $_ -in 'EnableManagedCore','RestoreOriginalCore','MaintainManagedCore' } {
@@ -1499,6 +1511,12 @@ $runWorkerAction = {
                         }
                         throw (T '无法确认运行核心，请重新选择规则保护以检查适配。' 'Cannot verify the running core. Select Rule again to check compatibility.')
                     }
+                }
+            }
+            if ($controller) {
+                $currentPaths = Get-ManagedCorePaths
+                if (!(Test-ManagedCorePair $currentPaths (Get-ManagedCoreRecord $currentPaths) $controller.Hash)) {
+                    throw (T '客户端或原核心已变化，未交接保护。' 'Client or original core changed. Handoff stopped.')
                 }
             }
             $null = Invoke-ModeProtectionBroker stage -Mode rule
@@ -1773,8 +1791,8 @@ function Start-RulePlan([string]$plan) {
         [void][Windows.Forms.MessageBox]::Show($form,(T '无法安全切换核心，请先检查现有保护和核心状态。' 'Cannot switch safely. Check existing protection and core status.'),$appName,'OK','Warning')
         return
     }
-    if (!$chkAutoMaintainCore.Checked) {
-        $copy = T '规则保护需要配套核心。允许本次备份原核心并切换吗？程序会短暂阻断联网、重启 Clash Verge，核验后继续规则保护。失败会尝试回退。请在电脑前操作，远程连接可能中断。此操作不会开启自动维护。' 'Allow a one-time core switch for Rule protection? This backs up the original, blocks traffic, restarts Clash Verge and verifies the core before continuing. A failed switch attempts rollback. Remote access may disconnect. Auto-maintenance stays off.'
+    if (!$chkAutoMaintainCore.Checked -or ($script:allowCoreUpdates -is [bool] -and !$script:allowCoreUpdates)) {
+        $copy = T '规则保护需要配套核心。允许本次按需下载经签名核验的配套核心，备份原核心并切换吗？程序会短暂阻断联网、重启 Clash Verge，核验后继续规则保护。失败会尝试回退。请在电脑前操作，远程连接可能中断。此操作不会开启自动维护。' 'Allow a one-time signed core download if needed and switch for Rule protection? This backs up the original, blocks traffic, restarts Clash Verge and verifies the core before continuing. A failed switch attempts rollback. Remote access may disconnect. Auto-maintenance stays off.'
         $state.CorePromptOpen = $true
         try { $allowed = [Windows.Forms.MessageBox]::Show($form,$copy,$modeBtn.Text,'YesNo','Warning','Button2') -eq 'Yes' }
         finally { $state.CorePromptOpen = $false }
@@ -1784,7 +1802,7 @@ function Start-RulePlan([string]$plan) {
             return
         }
     }
-    Queue-UiAction 'SelectRuleProtection' (T '正在适配核心并开启规则保护…' 'Adapting core and enabling Rule protection...') $plan
+    Queue-UiAction 'PrepareRuleCore' (T '正在核验版本，按需下载已签名的配套核心…' 'Verifying the version and fetching a signed core if needed...') $plan
 }
 
 function Test-CoreMaintenanceDue($snapshot) {
@@ -1866,7 +1884,7 @@ $actionTimer.Add_Tick({
             $progressLabel.ForeColor = $errRed
             $state.LastResult = T "操作失败：$failure" "Operation failed: $failure"
             Show-ActionStage $state.LastResult
-        } elseif ($kind -eq 'CheckRuleCore') {
+        } elseif ($kind -in 'CheckRuleCore','PrepareRuleCore') {
             Set-ProgressRingActive $false
         } else {
             $progressPctLabel.Text = '100%'
@@ -1887,10 +1905,15 @@ $actionTimer.Add_Tick({
         }
         Update-TrayState
     }
-    if ($failure) {
+    if ($failure -and $kind -eq 'MaintainManagedCore' -and !$state.CoreRecoveryHold) {
+        $state.NextCoreRetry = [datetime]::UtcNow.AddHours(6)
+        $trayIcon.ShowBalloonTip(4500, $appName, $state.LastResult, 'Warning')
+    } elseif ($failure) {
         [void][Windows.Forms.MessageBox]::Show($failure, $appName, 'OK', 'Error')
     } elseif ($kind -eq 'CheckRuleCore') {
         Start-RulePlan $result.RulePlan
+    } elseif ($kind -eq 'PrepareRuleCore') {
+        Queue-UiAction 'SelectRuleProtection' (T '正在适配核心并开启规则保护…' 'Adapting core and enabling Rule protection...') $result.RulePlan
     }
 })
 
@@ -1953,9 +1976,17 @@ $applyBtn.Add_Click($refreshAction)
 $applyItem.Add_Click($refreshAction)
 $chkAutoMaintainCore.Add_Click({
     if ($pendingAction.Pipeline) { return }
+    $legacy = $chkAutoMaintainCore.Checked -and !$script:allowCoreUpdates
     $enable = !$chkAutoMaintainCore.Checked
-    if ($enable) {
-        $copy = T '经常使用规则保护时建议开启。允许今后开启规则保护时自动适配核心，并在更新恢复到上次核准的原版时，趁保护关闭自动换回配套核心。切换会短暂断网并重启 Clash Verge，远程连接可能中断。不支持的版本会跳过。现在授权吗？' 'Recommended for frequent Rule use. Allow automatic setup for Rule and repair when an update restores the same approved original while protection is off? This briefly blocks traffic and restarts Clash Verge. Remote access may disconnect. Unsupported versions are skipped.'
+    if ($legacy) {
+        $prompt = T '自动维护目前仅限同版。是否允许在 Clash Verge 升级后，从项目官网下载已签名的兼容核心并在保护空闲时切换？这会短时断网并重启 Clash Verge。选择“否”关闭自动维护，“取消”保留仅同版模式。' 'Allow signed core downloads after Clash Verge upgrades? Switching when idle restarts Clash Verge and interrupts networking. No disables maintenance. Cancel keeps same-build maintenance.'
+        $state.CorePromptOpen = $true
+        try { $choice = [Windows.Forms.MessageBox]::Show($form,$prompt,$chkAutoMaintainCore.Text,'YesNoCancel','Warning','Button3') }
+        finally { $state.CorePromptOpen = $false }
+        if ($choice -eq 'Cancel') { return }
+        $enable = $choice -eq 'Yes'
+    } elseif ($enable) {
+        $copy = T '经常使用规则保护时建议开启。允许自动适配，并在 Clash Verge 更新后，从项目官网下载经过签名核验的匹配核心。仅在保护空闲且原版验证通过时切换。切换会短暂断网并重启 Clash Verge，远程连接可能中断。未知版本不更换。现在授权吗？' 'Recommended for frequent Rule use. Allow automatic setup and downloads of verified, signed companion core updates when protection is off? This briefly blocks traffic and restarts Clash Verge. Remote access may disconnect. Unsupported versions are skipped.'
         $state.CorePromptOpen = $true
         try { $allowed = [Windows.Forms.MessageBox]::Show($form,$copy,$chkAutoMaintainCore.Text,'YesNo','Warning','Button2') -eq 'Yes' }
         finally { $state.CorePromptOpen = $false }
@@ -1964,7 +1995,10 @@ $chkAutoMaintainCore.Add_Click({
     try {
         $preferences = Get-KillSwitchSettings
         $preferences.AutoMaintainCore = $enable
+        $preferences.AllowCoreUpdates = $enable
         Save-KillSwitchSettings $preferences
+        $script:allowCoreUpdates = $enable
+        $chkAutoMaintainCore.Text = T '自动维护配套核心' 'Auto-maintain core'
         $chkAutoMaintainCore.Checked = $enable
         $state.MaintenanceAttempted = $false
         $state.RefreshCore = $true
@@ -1986,7 +2020,7 @@ $coreSwitchBtn.Add_Click({
     $copy = if ($restore) {
         T '恢复之前保存的原核心。Clash Verge 和 TUN 会短暂重启。若官方更新已经替换原核心，程序会停止，不会覆盖更新。是否继续？' 'Restore the saved original core. Clash Verge and TUN will restart briefly. An official update will not be overwritten. Continue?'
     } else {
-        T "配套核心让 Clash 切换模式时可以与 Kill Switch 同步交接规则。需要使用规则保护，或经常切换 Clash 模式时建议开启。`r`n`r`n支持 Clash Verge Rev 2.5.10 的稳定服务核心。请先关闭敏感应用及全局、规则和常驻保护，并在电脑前操作。切换会短暂阻断联网，失败会尝试恢复原核心。Clash 更新后会检查兼容性。现在切换？" "The managed core enables synchronized protection during Clash mode changes. Use it for Rule protection or if you switch modes frequently.`r`n`r`nSupported on the stable service core of Clash Verge Rev 2.5.10. Close sensitive apps and turn off Global, Rule and always-on protection first. Use locally. This briefly blocks connectivity and restores the previous core if switching fails. Updates are checked automatically. Switch now?"
+        T "配套核心让 Clash 切换模式时可以与 Kill Switch 同步交接规则。需要使用规则保护，或经常切换 Clash 模式时建议开启。`r`n`r`n内置支持 Clash Verge Rev 2.6.0，其他版本须下载项目签名核准的匹配核心。请先关闭敏感应用及全局、规则和常驻保护，并在电脑前操作。切换会短暂阻断联网，失败会尝试恢复原核心。Clash 更新后会检查兼容性。现在切换？" "The managed core enables synchronized protection during Clash mode changes. Use it for Rule protection or if you switch modes frequently.`r`n`r`nBuilt in for Clash Verge Rev 2.6.0. Other builds require a matching signed download. Close sensitive apps and turn off Global, Rule and always-on protection first. Use locally. This briefly blocks connectivity and restores the previous core if switching fails. Updates are checked automatically. Switch now?"
     }
     $state.CorePromptOpen = $true
     try { $allowed = [Windows.Forms.MessageBox]::Show($form,$copy,$coreSwitchBtn.Text,'YesNo','Warning','Button2') -eq 'Yes' }
@@ -2312,9 +2346,14 @@ $modeTimer.Add_Tick({
             $trayIcon.ShowBalloonTip(4500, $appName, $message, 'Warning')
         }
         Update-TrayState
+        if ($state.NextCoreRetry -and [datetime]::UtcNow -ge $state.NextCoreRetry) {
+            $state.MaintenanceAttempted = $false
+            $state.NextCoreRetry = $null
+        }
         if (Test-CoreMaintenanceDue $snapshot) {
+            $state.NextCoreRetry = $null
             $state.MaintenanceAttempted = $true
-            Queue-UiAction 'MaintainManagedCore' (T '正在恢复上次核准的配套核心…' 'Restoring the approved managed core...')
+            Queue-UiAction 'MaintainManagedCore' (T '正在检查并适配已核准的配套核心…' 'Checking and adapting the approved core...')
         }
     } catch {
         if (!$pendingAction.Pipeline -and $modeRead.RequestGeneration -eq $modeRead.Generation) {

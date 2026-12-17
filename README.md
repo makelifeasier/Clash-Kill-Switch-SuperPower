@@ -2,17 +2,17 @@
 
 **深度集成 Mihomo 内核的 Windows 多层网络防泄漏系统**
 
-[下载安装包 v1.4.5](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.4.5/Clash-Kill-Switch-v1.4.5-win-x64-Setup.exe) · [SHA-256 与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.4.5) · [安装与恢复](installer/使用与应急恢复.md) · [同类项目对比](#同类项目对比) · [官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/)
+[下载安装包 v1.5.0](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.0/Clash-Kill-Switch-v1.5.0-win-x64-Setup.exe) · [SHA-256 与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.0) · [安装与恢复](installer/使用与应急恢复.md) · [同类项目对比](#同类项目对比) · [官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/)
 
 **代理还连着，出口 IP 却变了。谁来收回应用的联网权限？**
 
 Clash Kill Switch 让 Clash Verge Rev 用户可以分别保护整机和指定应用。整机保护覆盖隧道中断和规则切换。对必须使用固定出口的应用，还能把联网权限和最近一次出口核验结果绑定起来。
 
-- **先拦截，再切换。** 当路由配置变更触发联锁时，配套 Mihomo 内核会先请求服务阻断流量，确认后才应用变更。变更后核对运行模式、TUN 和防火墙状态，再按策略放行。[内核联锁补丁](core/Mihomo-v1.19.33-interlock.patch)
+- **先拦截，再切换。** 当路由配置变更触发联锁时，配套 Mihomo 内核会先请求服务阻断流量，确认后才应用变更。变更后核对运行模式、TUN 和防火墙状态，再按策略放行。[内核联锁补丁](core/Mihomo-v1.19.35-interlock.patch)
 - **连续两次核验通过，才临时放行。** 开启服务托管的严格出口保护后，程序核对专用代理进程、首跳和预期出口 IP。首次核验超时或出口不符时，服务会尝试撤销许可并停止旧代理，切断已有连接。[严格策略实现](service/AppGuard.Strict.cs)
 - **重启后也能断网待命。** 可选的常驻严格保护使用 Windows 筛选平台（WFP）的启动期和持久规则，在托盘退出后继续限制整机外网。[常驻规则实现](KillSwitch.cs)
 
-正式版 **v1.4.5** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
+正式版 **v1.5.0** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
 
 **Multi-layer network protection for Clash Verge Rev and Mihomo on Windows 11.** The companion core requests a network hold before protected routing changes. Strict app protection grants temporary access to a dedicated proxy after two consecutive checks. A mismatch or timeout triggers isolation. Optional persistent rules can keep the PC offline across reboots.
 
@@ -31,15 +31,14 @@ Clash Kill Switch 让 Clash Verge Rev 用户可以分别保护整机和指定应
 
 ## 规则保护与自动维护配套核心
 
-v1.4.5 缩短了首次适配和自动维护时的等待。配套核心已就绪时，再次开启规则保护会复用当前核心，无需重启 Clash Verge。需要换核时，程序会等待 Clash Verge 加载本次配置，连续三次核验通过并复查控制连接属于同一核心后，才会继续交接。
+v1.5.0 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定服务配套核心。首次适配这一组合无需下载。仍在使用 2.5.10 / v1.19.33 的用户可按需获取已核准的旧版配套包。[更新说明](CHANGELOG.md) · [核验与发布流程](core/UPDATES.md)
 
-点击首页「选择规则保护」。当前核心已经通过联锁检查时，程序直接交接保护。需要适配时，程序先检查本地安装包、运行核心和服务。确认兼容后会询问是否允许本次切换，取消不会更换核心或修改现有保护。也可从「防护选项」手动启用或恢复核心。
+1. 在 Clash Verge 中选择 Rule 并开启 TUN，再点首页「选择规则保护」。核心已就绪时直接复用。首次切换前会询问本次授权，也可从「防护选项」手动启用或恢复原核心。
+2. 经常使用规则保护、能接受短时断网的用户可以在「防护选项」启用「自动维护配套核心」。默认关闭。旧版的授权只适用于同版恢复，升级后请点「自动维护（仅同版）」重新确认跨版本更新。关闭开关会保留当前核心。
+3. 授权后，托盘发现 Clash Verge 更新替换了曾启用的配套核心，会在没有防护任务时检查适配。未来版本须匹配发布者签名清单中的客户端版本、原核心和配套文件校验值。获取失败或尚无匹配包时保留现有核心，等待兼容更新。手动恢复原版后不会后台重装。
 
-自动切换支持 Windows x64 的 Clash Verge Rev 2.5.10 稳定服务核心及 Mihomo v1.19.33。切换会重启 Clash Verge 并短暂断网，远程连接可能中断。请在电脑前操作。若原版核心仍有全局、规则、常驻或未清理的拦截规则，程序会停止切换。请先退出敏感应用，再自行决定是否关闭现有保护。
+需要换核时请在电脑前操作。程序先核验文件，再短暂阻断联网、备份原核心并重启 Clash Verge，远程连接可能中断。启动后复查核心身份、同步联锁、运行模式和 TUN。已有防护或未清理的规则会阻止自动切换。请等待现有任务结束，不必为更新解除防护。
 
-切换时会短暂阻断联网并重启 Clash Verge。程序保存原核心，通过 Clash Verge 自带的服务安装器更新服务核心，启动后确认核心身份、联锁、模式和 TUN。失败会尝试恢复原核心，并在恢复失败时保留临时阻断。成功后可从同一按钮恢复原核心。
-
-「防护选项 → 自动维护配套核心」默认关闭。经常使用规则保护并能接受重启中断的用户可以勾选并确认授权。启用后，点击规则保护时不再逐次询问。托盘还会在检测到更新把核心换回上次核准的同一个原版、当前没有防护任务时，自动恢复配套核心。会重新核对原版和配套核心的哈希以及 Clash Verge 版本。不支持的版本、未知核心或未完成的回退不会被覆盖。手动恢复后不会触发后台重装。关闭开关保留当前核心。
 
 切换本身失败会尝试回退。若从规则保护入口发起，回退后临时阻断仍会保留，可以重试，或先退出敏感应用再从托盘解除。若核心切换成功但服务未确认接管，也会保留阻断。切换不会代替用户选择节点、修改订阅、启用 TUN 或改变 Clash 模式。请在 Clash Verge 选择 Rule 并打开 TUN，以程序显示规则保护就绪为准。
 
@@ -117,7 +116,7 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 选型时，先区分两种情况。隧道断开时，防火墙需要拦住意外直连。代理仍在运行但出口变化时，仅检查 TUN 是否在线无法发现差异。
 
-下表对照 Clash Kill Switch v1.4.3 和 12 款相关工具。项目名链接到 2026 年 12 月 16 日核对的文档快照。只列有公开依据的能力，未列出不表示不支持。各项目的默认设置和适用平台不同，未做同环境泄漏率或响应时间排名。
+下表保留历史对比，取自 Clash Kill Switch v1.4.3 和 12 款相关工具。项目名链接到 2026 年 12 月 16 日核对的文档快照。只列有公开依据的能力，未列出不表示不支持。各项目的默认设置和适用平台不同，未做同环境泄漏率或响应时间排名。
 
 | 项目 | 保护对象或工作方式 | 关键动作与取舍 |
 | --- | --- | --- |

@@ -74,6 +74,7 @@ $stock = 'A' * 64
 $events = [Collections.Generic.List[string]]::new()
 $fixture = @{phase='Enabled';ready=$false;offline=$false;outcome='Enabled';hash=$stock}
 $TrayWorkerState = @{}
+function Test-ManagedCorePair { !$fixture.stale }
 function Get-ManagedCorePaths { @{} }
 function Get-ManagedCoreRecord { @{Phase=$fixture.phase} }
 function Get-ModeProtectionController {
@@ -84,6 +85,7 @@ function Get-ModeProtectionController {
 function Get-InstalledModeProtectionCore { @{Hash='test'} }
 function Test-ModeCoreOffline { $fixture.offline }
 function Get-ManagedCoreBaseline { @{Identity=@{Hash=$fixture.hash}} }
+function Resolve-ManagedCorePackage { @{Hash='managed'} }
 function Get-FileHash { @{Hash=$stock} }
 function Assert-ManagedCoreSource($paths,$prior,$base,$vendor) {
     if ($base.Identity.Hash -cne $vendor) { throw 'Unknown core' }
@@ -134,7 +136,9 @@ $fixture.offline=$false
 $plan = (& $action 'CheckRuleCore' @{}).RulePlan
 Check ($plan -ceq $stock -and !$events.Count) 'non-mutating preflight'
 Start-RulePlan $plan
-Check ($queued.Action -eq 'SelectRuleProtection' -and $queued.Original -ceq $stock) 'authorized single action'
+Check ($queued.Action -eq 'PrepareRuleCore' -and $queued.Original -ceq $stock) 'authorize before package download'
+Check ((& $action 'PrepareRuleCore' @{} $stock).RulePlan -ceq $stock) 'prepare before blocking the network'
+Denied { & $action 'PrepareRuleCore' @{} ('F'*64) } 'preparation rejects a changed source'
 Denied { & $action 'MaintainManagedCore' @{AutoMaintainCore='true'} } 'reject invalid consent'
 Denied { & $action 'SelectRuleProtection' @{} 'x' } 'invalid grant'
 $TrayWorkerState.Session=$true

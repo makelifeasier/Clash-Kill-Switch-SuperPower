@@ -87,7 +87,11 @@ namespace MihomoAppGuard
                 String.IsNullOrEmpty(core) || !Path.IsPathRooted(core) || FileTrust.UntrustedWriter(core) != null)
                 throw new PolicyException("Rule mode must confirm a live TUN interface and an approved core image.");
 
-            string manifest = Path.Combine(Path.GetDirectoryName(Program.ExePath), "managed-core.sha256");
+            // The protected selection is published atomically only after the tray
+            // verifies the signed package. Never accept both hashes at once.
+            string root = Path.GetDirectoryName(Program.ExePath);
+            string selected = Path.Combine(root, "CoreSwitch", "approved.sha256");
+            string manifest = File.Exists(selected) ? selected : Path.Combine(root, "managed-core.sha256");
             if (FileTrust.UntrustedWriter(manifest) != null || new FileInfo(manifest).Length > 80 ||
                 !String.Equals(File.ReadAllText(manifest).Trim(), FileTrust.Sha256(core), StringComparison.OrdinalIgnoreCase))
                 throw new PolicyException("Rule mode core does not match the installed approval.");

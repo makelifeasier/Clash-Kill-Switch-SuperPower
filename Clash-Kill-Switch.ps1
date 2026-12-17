@@ -97,6 +97,7 @@ function Exit-NamedMutex([Threading.Mutex]$NamedMutex) {
 function Get-DefaultKillSwitchSettings {
     [ordered]@{
         AutoMaintainCore  = $false
+        AllowCoreUpdates  = $false
         PinUpstreamIps    = $true
         PacketLayerLock   = $true
         BlockPhysicalIpv6 = $true
@@ -113,7 +114,7 @@ function Get-KillSwitchSettings {
             $raw = Get-Content -LiteralPath $script:SettingsPath -Raw -Encoding UTF8
             if (![string]::IsNullOrWhiteSpace($raw)) {
                 $parsed = $raw | ConvertFrom-Json
-                foreach ($key in @('PinUpstreamIps', 'PacketLayerLock', 'AllowLan', 'AutoMaintainCore')) {
+                foreach ($key in @('PinUpstreamIps', 'PacketLayerLock', 'AllowLan', 'AutoMaintainCore', 'AllowCoreUpdates')) {
                     if ($parsed.$key -is [bool]) { $defaults[$key] = $parsed.$key }
                 }
                 if ($null -ne $parsed.ExtraAllowedIps) {
@@ -132,6 +133,7 @@ function Save-KillSwitchSettings([hashtable]$Settings) {
     # Never persist dynamically resolved public proxy IPs here; only booleans and explicit user entries.
     $payload = [ordered]@{
         AutoMaintainCore  = ($Settings.AutoMaintainCore -is [bool] -and $Settings.AutoMaintainCore)
+        AllowCoreUpdates  = ($Settings.AutoMaintainCore -is [bool] -and $Settings.AutoMaintainCore -and $Settings.AllowCoreUpdates -is [bool] -and $Settings.AllowCoreUpdates)
         PinUpstreamIps    = [bool]$Settings.PinUpstreamIps
         PacketLayerLock   = ([bool]$Settings.PacketLayerLock -and [bool]$Settings.PinUpstreamIps)
         BlockPhysicalIpv6 = $true
@@ -486,16 +488,19 @@ function Get-ModeReadback([bool]$Managed, [bool]$RefreshCore = $false) {
     return [pscustomobject]@{ Client=$client; Policy=$policy; Unavailable=$failed; CoreCompatibility=$compatibility }
 }
 
-function Get-InstalledModeProtectionCore {
+function Get-InstalledModeProtectionCore([switch]$Bundled) {
     $root = Split-Path -Parent $script:SettingsPath
-    $manifest = Get-Item -LiteralPath (Join-Path $root 'managed-core.sha256') -Force -ErrorAction SilentlyContinue
-    if (!$manifest -or $manifest.PSIsContainer -or !(Test-ProtectedExecutablePath $manifest.FullName)) {
+    $selected = Join-Path $root 'CoreSwitch\approved.sha256'
+    $useSelected = !$Bundled -and (Test-Path -LiteralPath $selected)
+    $approval = if ($useSelected) { $selected } else { Join-Path $root 'managed-core.sha256' }
+    $manifest = Get-Item -LiteralPath $approval -Force -ErrorAction SilentlyContinue
+    if (!$manifest -or $manifest.PSIsContainer -or !(Test-ProtectedExecutablePath $manifest.FullName -RequireTrustedAncestors)) {
         throw 'Rule protection requires the approved Mihomo core and its manifest from the ClashKill installer.'
     }
     $hash = [IO.File]::ReadAllText($manifest.FullName).Trim()
     if ($hash -notmatch '^[0-9a-f]{64}$') { throw 'Invalid installed Mihomo core manifest.' }
-    $path = Join-Path $root 'verge-mihomo.exe'
-    if (!(Test-ProtectedExecutablePath $path) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $hash) {
+    $path = if ($useSelected) { Join-Path $root "CoreSwitch\core-$hash\verge-mihomo.exe" } else { Join-Path $root 'verge-mihomo.exe' }
+    if (!(Test-ProtectedExecutablePath $path -RequireTrustedAncestors) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $hash) {
         throw 'The installed managed Mihomo core failed local verification.'
     }
     return @{ Path = $path; Hash = $hash }

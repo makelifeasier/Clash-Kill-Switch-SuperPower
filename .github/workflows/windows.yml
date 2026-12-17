@@ -25,12 +25,12 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.26.10'
+          go-version: '1.26.12'
           cache: false
       - uses: actions/checkout@v4
         with:
           repository: MetaCubeX/mihomo
-          ref: 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
+          ref: af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0
           path: upstream
           persist-credentials: false
       - name: Test and package
@@ -50,13 +50,27 @@ jobs:
           Copy-Item $exe.FullName dist
           $hash = (Get-FileHash $exe.FullName).Hash
           "$hash  $($exe.Name)" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - name: Bundle the patched core and dependency sources
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $core = Join-Path $env:RUNNER_TEMP 'core'
+          & ./core/New-CorrespondingSource.ps1 -BuildDirectory $core -GoExe (Get-Command go.exe).Source -OutputDirectory ./source-dist
       - uses: actions/attest-build-provenance@v3
         with:
-          subject-path: dist/*.exe
+          subject-path: |
+            dist/*.exe
+            source-dist/*.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
           path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-sources
+          path: source-dist/
+          compression-level: 0
           if-no-files-found: error
   draft:
     if: inputs.draft && startsWith(github.ref, 'refs/tags/v')
@@ -69,11 +83,16 @@ jobs:
         with:
           name: windows-x64
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-sources
+          path: dist
       - name: Prepare release for review
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           test -f "dist/Clash-Kill-Switch-$GITHUB_REF_NAME-win-x64-Setup.exe"
+          (cd dist && sha256sum -- *.tar.gz >> SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --notes "Unsigned build. Review the checksums and Code signing policy before publishing."
 

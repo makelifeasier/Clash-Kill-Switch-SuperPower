@@ -25,7 +25,7 @@ function Add-RuntimeFiles([string]$directory, [string[]]$names) {
     }
 }
 
-Add-RuntimeFiles $root @('TrayEntry.ps1','Clash-Kill-Switch.ps1','Tray.ps1','AppProtection.ps1','DesktopIntegration.ps1','ManagedCore.ps1','KillSwitch.cs','MihomoGuard.ico','README.md','LICENSE')
+Add-RuntimeFiles $root @('TrayEntry.ps1','Clash-Kill-Switch.ps1','Tray.ps1','AppProtection.ps1','DesktopIntegration.ps1','ManagedCore.ps1','CoreUpdates.ps1','KillSwitch.cs','MihomoGuard.ico','README.md','LICENSE')
 Add-RuntimeFiles $OutputDirectory @('MihomoAppGuard.exe')
 if ($ManagedCoreDirectory) {
     Add-RuntimeFiles $ManagedCoreDirectory @('verge-mihomo.exe','managed-core.sha256')

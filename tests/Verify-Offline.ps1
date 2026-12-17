@@ -83,6 +83,8 @@ Step 'Console barrier lifecycle' { Invoke-Child (Join-Path $PSScriptRoot 'Test-C
 Step 'Resident tray decisions' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ResidentTray.ps1') @() }
 Step 'Managed core compatibility' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ManagedCore.ps1') @() }
 Step 'Rule core setup and maintenance' { Invoke-Child (Join-Path $PSScriptRoot 'Test-RuleCore.ps1') @() }
+Step 'Signed core updates' { Invoke-Child (Join-Path $PSScriptRoot 'Test-CoreUpdates.ps1') @() }
+Step 'Core update candidate discovery' { Invoke-Child (Join-Path $PSScriptRoot 'Test-CoreCandidate.ps1') @() }
 Step 'Resident installer safety' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ResidentInstaller.ps1') @() }
 Step 'Activation barrier handoff' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ActivationHold.ps1') @() }
 

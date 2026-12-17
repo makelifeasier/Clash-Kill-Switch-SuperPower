@@ -1,0 +1,42 @@
+name: Check Clash Verge stable core
+on:
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Check discovery and digest validation
+        shell: powershell
+        run: ./tests/Test-CoreCandidate.ps1
+      - name: Inspect the bundled stable core and build a review candidate
+        id: inspect
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'core-candidate'
+          & ./tools/Build-CoreCandidate.ps1 -GoExe (Get-Command go.exe).Source -OutputDirectory $out -OnlyNew:($env:GITHUB_EVENT_NAME -eq 'schedule')
+          if (Test-Path -LiteralPath "$out\candidate\candidate.json" -PathType Leaf) {
+            'built=true' >> $env:GITHUB_OUTPUT
+          }
+      - name: Retain for manual review only
+        if: steps.inspect.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-candidate-windows-x64
+          path: ${{ runner.temp }}/core-candidate/candidate/
+          if-no-files-found: error
+          retention-days: 14

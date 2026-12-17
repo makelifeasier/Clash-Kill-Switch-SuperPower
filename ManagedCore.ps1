@@ -87,18 +87,29 @@ function Get-ManagedCoreIdentity($paths) {
     }
 }
 
+function Test-ManagedCorePair($paths,$record,[string]$hash) {
+    if (!$record) { return $true }
+    return ($record.Phase -eq 'Enabled' -and $hash -ieq $record.Managed -and
+        (Get-Item -LiteralPath $paths.Gui).VersionInfo.ProductVersion -ceq $record.Verge -and
+        (Get-FileHash -LiteralPath $paths.Original).Hash -ceq $record.Original)
+}
+
 function Get-ManagedCoreCompatibility {
     $paths = Get-ManagedCorePaths
     try {
         $record = Get-ManagedCoreRecord $paths
         if ($record -and $record.Phase -eq 'Pending') { return 'RecoveryPending' }
-        $package = Get-InstalledModeProtectionCore
         $identity = Get-ManagedCoreIdentity $paths
-        if ($identity.Hash -eq $package.Hash) {
+        if ($record -and $record.Phase -eq 'Enabled') {
+            if (!(Test-ManagedCorePair $paths $record $identity.Hash)) { return 'Changed' }
+            # A damaged download must not prevent restoring a known original.
+            try { $package = Get-InstalledModeProtectionCore } catch { return 'RecoveryPending' }
+            if ($identity.Hash -ine $package.Hash) { return 'RecoveryPending' }
+        } else { $package = Get-InstalledModeProtectionCore }
+        if ($identity.Hash -eq $package.Hash -and (Test-ManagedCorePair $paths $record $identity.Hash)) {
             $null = Get-ModeProtectionController
             return 'Ready'
         }
-        if ($record -and $record.Phase -eq 'Enabled') { return 'Changed' }
         return 'Stock'
     } catch { return 'Unavailable' }
 }
@@ -124,7 +135,7 @@ function Get-ManagedCoreBaseline($paths) {
         if (!(Test-ProtectedExecutablePath $path -RequireTrustedAncestors)) { throw 'Clash Verge or the managed core is not in its protected install directory.' }
     }
     $vergeVersion = (Get-Item -LiteralPath $paths.Gui).VersionInfo.ProductVersion
-    if ($vergeVersion -ne '2.5.10') { throw (T '仅支持 Clash Verge Rev 2.5.10，未更换核心。' 'Automatic switching is validated for Clash Verge Rev 2.5.10 only.') }
+    if ($vergeVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'Could not identify Clash Verge.' }
     $registered = Get-ManagedVergeService
     if (!$registered -or $registered.State -ne 'Running' -or $registered.StartName -ne 'LocalSystem' -or
         $registered.PathName.Trim('"') -ine $paths.ServiceImage) { throw 'The supported Clash Verge service is not running.' }
@@ -168,7 +179,7 @@ function Get-StableManagedCoreBaseline($paths) {
     throw (T '核心、模式或 TUN 尚未稳定，未执行切换。请稍后重试。' 'Core, mode or TUN is not stable. No switch was made. Try again shortly.')
 }
 
-# Verge 2.5.10 publishes its runtime YAML before starting the session core.
+# Verge publishes its runtime YAML before starting the session core.
 # This is only a timing hint. Never use the file contents as a trust decision.
 function Get-ManagedRuntimeStamp {
     $file = Join-Path (Get-ClashAppDataDir) 'clash-verge.yaml'
@@ -287,26 +298,32 @@ function Assert-ManagedCoreSource($paths, $prior, $base, [string]$vendor) {
     if (($prior -and $prior.Phase -eq 'Pending') -or $base.Identity.Hash -cne $vendor) {
         throw (T '当前核心并非可核验的原版，或上次切换尚未恢复。请检查防护选项。' 'Check Protection Options. The current core is not verified stock or recovery is pending.')
     }
-    $versionText = & $paths.Original -v
-    if ($LASTEXITCODE -ne 0 -or ($versionText -join ' ') -notmatch '\bv1\.19\.33(?=\s|$)') {
-        throw (T '仅支持 Mihomo v1.19.33 稳定核心。未覆盖或降级当前版本。' 'A matching stable v1.19.33 core is required. No downgrade was performed.')
+    if ($prior -and $prior.Phase -eq 'Enabled' -and [version]$base.Version -lt [version]$prior.Verge) {
+        throw (T '检测到客户端版本回退，未自动覆盖核心。' 'Clash Verge was downgraded. The core was not overwritten.')
     }
 }
 
 # Read-only preflight. The actual switch repeats these checks under the core mutex.
-function Get-RuleCorePlan {
+function Get-RuleCorePlan([switch]$InspectOnly) {
     $paths = Get-ManagedCorePaths
     $prior = Get-ManagedCoreRecord $paths
     if ($prior -and $prior.Phase -eq 'Pending') {
         throw (T '请先在「防护选项」恢复原核心。' 'Recover the original core in Protection Options first.')
     }
-    try { $null = Get-ModeProtectionController; return 'Ready' } catch {}
-    $null = Get-InstalledModeProtectionCore
+    $controller = try { Get-ModeProtectionController } catch { $null }
+    if ($controller) {
+        if (!(Test-ManagedCorePair $paths $prior $controller.Hash)) { throw (T '客户端或原核心已变化，请检查配套核心。' 'Client or original core changed. Check the managed core.') }
+        return 'Ready'
+    }
+    $null = Get-InstalledModeProtectionCore -Bundled
     if (Test-ModeCoreOffline) { return 'Offline' }
     Assert-ManagedCoreSwitchIdle
     $base = Get-ManagedCoreBaseline $paths
     $vendor = (Get-FileHash -LiteralPath $paths.Original).Hash
     Assert-ManagedCoreSource $paths $prior $base $vendor
+    if ($InspectOnly) { return $vendor }
+    # Fetch and verify before activating the network hold. Recheck offline under the mutex.
+    $null = Resolve-ManagedCorePackage $paths $base $vendor
     return $vendor
 }
 
@@ -320,7 +337,11 @@ function Invoke-ManagedCoreChange([bool]$enable, [string]$ExpectedOriginal = '',
         if (!$held) { throw 'Another core switch is in progress.' }
         Assert-ManagedCoreSwitchIdle
         $prior = Get-ManagedCoreRecord $paths
-        $approved = Get-InstalledModeProtectionCore
+        $approved = $null
+        if ($enable) {
+            try { $approved = Get-InstalledModeProtectionCore }
+            catch { $approved = Get-InstalledModeProtectionCore -Bundled }
+        }
         try {
             $base = if (!$enable -and $prior.Phase -eq 'Pending') { Get-ManagedCoreBaseline $paths }
                 else { Get-StableManagedCoreBaseline $paths }
@@ -338,7 +359,7 @@ function Invoke-ManagedCoreChange([bool]$enable, [string]$ExpectedOriginal = '',
             }
         }
         $live = $base.Identity.Hash
-        if ($enable -and $live -eq $approved.Hash -and (!$prior -or $prior.Phase -ne 'Pending')) {
+        if ($enable -and $live -eq $approved.Hash -and (Test-ManagedCorePair $paths $prior $live)) {
             $null = Get-ModeProtectionController
             return @{ Outcome='Enabled'; Hold=$null }
         }
@@ -348,10 +369,12 @@ function Invoke-ManagedCoreChange([bool]$enable, [string]$ExpectedOriginal = '',
             if ($ExpectedOriginal -and $ExpectedOriginal -cne $vendor) {
                 throw (T '确认后原核心已更换，请重新选择规则保护。' 'The original core changed after confirmation. Select Rule again.')
             }
-            # Only undo a reset to the exact previously approved stock build.
-            if ($Maintenance -and (!$prior -or $prior.Phase -ne 'Enabled' -or $prior.Original -cne $vendor -or
-                $prior.Managed -ine $approved.Hash -or $prior.Verge -ne $base.Version)) {
-                throw (T '核心与上次核准的版本不一致，自动维护已跳过。请到防护选项检查。' 'Core differs from the previously approved build. Check Protection Options.')
+            if ($Maintenance -and !(Test-CoreMaintenanceGrant $prior $base.Version $vendor $prior.Managed (Get-KillSwitchSettings))) {
+                throw (T '跨版本适配尚未授权。请在防护选项确认自动维护。' 'Review automatic core updates in Protection Options.')
+            }
+            $approved = Resolve-ManagedCorePackage $paths $base $vendor -CacheOnly:([bool]$ExpectedOriginal)
+            if ($Maintenance -and !(Test-CoreMaintenanceGrant $prior $base.Version $vendor $approved.Hash (Get-KillSwitchSettings))) {
+                throw 'Core maintenance permission changed.'
             }
             $record = [pscustomobject]@{ Schema=1; Original=$live; Managed=$approved.Hash.ToUpperInvariant(); Verge=$base.Version; Mode=$base.Mode; Tun=$base.Tun; Phase='Pending' }
         } else {
@@ -378,14 +401,32 @@ function Invoke-ManagedCoreChange([bool]$enable, [string]$ExpectedOriginal = '',
         $barrier = [ClashKillSwitch]::HoldForModeTransition($false)
         if (!$barrier.IsActivationHoldVerified()) { throw 'Could not establish a temporary network block.' }
         Assert-ManagedCoreSwitchIdle
+        if ((Get-Item -LiteralPath $paths.Gui).VersionInfo.ProductVersion -cne $base.Version -or
+            (Get-FileHash -LiteralPath $paths.Original).Hash -cne $vendor -or (Get-FileHash -LiteralPath $paths.Live).Hash -cne $live) {
+            throw 'Clash Verge changed during preparation.'
+        }
+        if ($enable) {
+            if ($Maintenance -and !(Test-CoreMaintenanceGrant $prior $base.Version $vendor $approved.Hash (Get-KillSwitchSettings))) {
+                throw 'Core maintenance permission changed before handoff.'
+            }
+            $latest = Get-ManagedCoreBaseline $paths
+            if ($latest.Identity.Id -ne $base.Identity.Id -or $latest.Identity.Started -ne $base.Identity.Started -or
+                $latest.Identity.Hash -cne $live -or $latest.Mode -ne $base.Mode -or $latest.Tun -ne $base.Tun) {
+                throw 'The running core or its configuration changed during preparation.'
+            }
+        }
         Save-ManagedCoreRecord $paths $record
         try {
+            if ($enable) { Select-ManagedCoreApproval $paths $approved }
             Stop-ManagedVerge $paths
             $source = if ($enable) {$approved.Path} else {$backup}
             $wanted = if ($enable) {$record.Managed} else {$record.Original}
+            if ((Get-FileHash -LiteralPath $paths.Original).Hash -cne $record.Original -or
+                (Get-Item -LiteralPath $paths.Gui).VersionInfo.ProductVersion -cne $record.Verge) { throw 'Clash Verge changed during publication.' }
             if ($wanted -cne $live) { Publish-ManagedVergeCore $paths $source $wanted $live }
             Start-ManagedVerge $paths
             Wait-ManagedCoreReady $paths $wanted $base.Mode $base.Tun $enable
+            if (!$enable) { Reset-ManagedCoreApproval $paths }
             $record.Phase = if ($enable) {'Enabled'} else {'Restored'}
             Save-ManagedCoreRecord $paths $record
             return @{ Outcome=$record.Phase; Hold=$null }
@@ -394,7 +435,8 @@ function Invoke-ManagedCoreChange([bool]$enable, [string]$ExpectedOriginal = '',
             try {
                 Stop-ManagedVerge $paths
                 $actual = (Get-FileHash -LiteralPath $paths.Live).Hash
-                if ((Get-FileHash -LiteralPath $paths.Original).Hash -cne $record.Original) {
+                if ((Get-Item -LiteralPath $paths.Gui).VersionInfo.ProductVersion -cne $record.Verge -or
+                    (Get-FileHash -LiteralPath $paths.Original).Hash -cne $record.Original) {
                     throw 'Clash Verge was updated during the operation.'
                 }
                 if ($actual -cne $record.Original) {
@@ -403,6 +445,7 @@ function Invoke-ManagedCoreChange([bool]$enable, [string]$ExpectedOriginal = '',
                 }
                 Start-ManagedVerge $paths
                 Wait-ManagedCoreReady $paths $record.Original $base.Mode $base.Tun $false
+                Reset-ManagedCoreApproval $paths
                 $record.Phase = 'Restored'
                 Save-ManagedCoreRecord $paths $record
                 return @{ Outcome='RolledBack'; Hold=$null; Reason=$reason }

@@ -7,7 +7,11 @@ $script:count=0
 function Check($ok,$case) { if (!$ok) { throw "Failed $case" }; $script:count++ }
 function Get-ManagedCorePaths { return @{} }
 function Get-ManagedCoreRecord($paths) { return $script:record }
-function Get-InstalledModeProtectionCore { return @{Hash='managed'} }
+function Get-InstalledModeProtectionCore { if ($script:damaged) {throw 'cache missing'}; return @{Hash='managed'} }
+function Get-Item { @{VersionInfo=@{ProductVersion=$script:version}} }
+function Get-FileHash { @{Hash=$script:original} }
+$script:version='2.6.0'
+$script:original='stock'
 function Get-ManagedCoreIdentity($paths) {
     if (!$script:active) { throw 'No running core' }
     return @{Hash=$script:active}
@@ -19,11 +23,20 @@ function Get-ModeProtectionController {
 $script:record=$null
 $script:active='stock'
 Check ((Get-ManagedCoreCompatibility) -eq 'Stock') 'never configured'
-$script:record=@{Phase='Enabled'}
+$script:record=@{Phase='Enabled';Verge='2.6.0';Original='stock';Managed='managed'}
 Check ((Get-ManagedCoreCompatibility) -eq 'Changed') 'official stock replaced managed core'
 $script:active='managed'
 $script:interface=$true
 Check ((Get-ManagedCoreCompatibility) -eq 'Ready') 'matching hash and interface'
+$script:version='2.6.1'
+Check ((Get-ManagedCoreCompatibility) -eq 'Changed') 'new GUI with old managed service'
+$script:version='2.6.0'
+$script:original='replaced'
+Check ((Get-ManagedCoreCompatibility) -eq 'Changed') 'new vendor with old managed service'
+$script:original='stock'
+$script:damaged=$true
+Check ((Get-ManagedCoreCompatibility) -eq 'RecoveryPending') 'missing selected download offers recovery'
+$script:damaged=$false
 $script:interface=$false
 Check ((Get-ManagedCoreCompatibility) -eq 'Unavailable') 'hash alone does not imply readiness'
 $script:record.Phase='Pending'

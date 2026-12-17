@@ -118,6 +118,9 @@ try {
         $session = [pscustomobject]@{ Calls = $calls }
         Add-Member -InputObject $session -MemberType ScriptMethod -Name Dispose -Value { $this.Calls.Add('dispose-global') }
         $TrayWorkerState = @{ Session = $session; Lock = 'fixture-mutex' }
+        function Get-ManagedCorePaths { @{} }
+        function Get-ManagedCoreRecord { return $null }
+        function Test-ManagedCorePair { return !$fixture.PairChanged }
         function Get-ModeProtectionController {
             $calls.Add('check-core')
             if ($fixture.CoreOffline) { throw 'No running controller.' }
@@ -145,6 +148,12 @@ try {
         function Get-SublayerAuditSummary { [pscustomobject]@{ Summary = '' } }
         function T($zh,$en) { $en }
 
+        $fixture.PairChanged = $true
+        $rejected = $false
+        try { $null = & $action 'SelectRuleProtection' @{} } catch { $rejected = $true }
+        Check ($rejected -and ($calls -join ',') -eq 'check-core' -and $TrayWorkerState.Session -eq $session) 'Changed client cannot stage Rule or release Global'
+        $fixture.PairChanged = $false
+        $calls.Clear()
         $fixture.RejectStage = $true
         try { $null = & $action 'SelectRuleProtection' @{}; throw 'Fixture failure was incorrectly accepted.' }
         catch { if ($_.Exception.Message -ne 'No verified packet hold.') { throw } }
