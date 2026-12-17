@@ -4,18 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Clash Kill Switch 下载｜Clash Verge Rev 与 Mihomo 的 Windows 断流保护</title>
-  <meta name="description" content="切换 Clash Verge Rev 模式前先断流，指定应用连续两次核验出口 IP 后才临时放行。支持 Windows 11 x64、Mihomo 内核联锁和开机断网待命，免费开源。">
+  <meta name="description" content="Windows 11 上一键切换规则保护与全局保护，无需重启 Clash Verge Rev。切换前先断流，保留原节点，核验新模式和防火墙规则后再恢复联网。">
   <link rel="canonical" href="https://makelifeasier.github.io/mihomo-kill-switch-windows/zh/">
   <link rel="alternate" hreflang="en" href="https://makelifeasier.github.io/mihomo-kill-switch-windows/">
   <link rel="alternate" hreflang="zh-CN" href="https://makelifeasier.github.io/mihomo-kill-switch-windows/zh/">
   <link rel="alternate" hreflang="x-default" href="https://makelifeasier.github.io/mihomo-kill-switch-windows/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Clash Kill Switch 下载｜Clash Verge Rev 与 Mihomo 的 Windows 断流保护">
-  <meta property="og:description" content="切换 Clash Verge Rev 模式前先断流，指定应用连续两次核验出口 IP 后才临时放行。支持 Windows 11 x64、Mihomo 内核联锁和开机断网待命，免费开源。">
+  <meta property="og:description" content="Windows 11 上一键切换规则保护与全局保护，无需重启 Clash Verge Rev。切换前先断流，保留原节点，核验新模式和防火墙规则后再恢复联网。">
   <meta property="og:url" content="https://makelifeasier.github.io/mihomo-kill-switch-windows/zh/">
   <meta property="og:locale" content="zh_CN">
   <meta property="og:locale:alternate" content="en_US">
-  <meta property="og:image" content="https://makelifeasier.github.io/mihomo-kill-switch-windows/cover-zh.png?v=152">
+  <meta property="og:image" content="https://makelifeasier.github.io/mihomo-kill-switch-windows/cover-zh.png?v=153">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
   <meta property="og:image:alt" content="Clash Kill Switch 在 Windows 11 上的中文界面预览">
@@ -49,24 +49,24 @@
   <main id="chinese">
     <header>
       <div>
-        <p class="kicker">WINDOWS 11 x64　 /　 v1.5.2</p>
+        <p class="kicker">WINDOWS 11 x64　 /　 v1.5.3</p>
         <h1>Clash Kill Switch</h1>
-        <p class="lead">代理还在线，出口 IP 却变了。<br>你会让应用继续联网吗？</p>
-        <p class="summary">出口 IP 连续两次核验通过，才临时放行指定应用。切换 Clash Verge Rev 模式时，配套 Mihomo 内核先请求断流，验证通过后再联网。</p>
+        <p class="lead">规则保护与全局保护一键切换，<br>无需重启 Clash Verge Rev。</p>
+        <p class="summary">配套 Mihomo 核心就绪后，切换时会暂时断网，保留原节点，核验通过后再联网。旧代理连接会关闭，应用可能需要重连。</p>
         <div class="actions">
-          <a class="cta" href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/Clash-Kill-Switch-v1.5.2-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> 下载 Windows 安装包</a>
-          <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.2">更新说明</a>
+          <a class="cta" href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.3/Clash-Kill-Switch-v1.5.3-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> 下载 Windows 安装包</a>
+          <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.3">更新说明</a>
           <a href="#setup">安装与恢复</a>
         </div>
-        <p class="safety">免费开源 · 安装器未签名，请核对 <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/SHA256SUMS.txt">SHA-256</a>。</p>
+        <p class="safety">免费开源 · 安装器未签名，请核对 <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.3/SHA256SUMS.txt">SHA-256</a>。</p>
       </div>
       <figure>
-        <a class="shot" href="../images/protection-zh.png"><img src="../images/protection-zh.png" width="952" height="845" alt="Clash Kill Switch 规则保护与切换到全局保护按钮"></a>
+        <a class="shot" href="../images/protection-zh.png?v=153"><img src="../images/protection-zh.png?v=153" width="952" height="845" alt="Clash Kill Switch 规则保护与切换到全局保护按钮"></a>
         <figcaption>
-          <div class="figure-links">          <a href="../images/protection-zh.png" data-caption="Clash Kill Switch 规则保护与切换到全局保护按钮" aria-current="true">保护</a>
-          <a href="../images/options-zh.png" data-caption="配套核心、上游 IP 锁定和包层拦截设置">防护选项</a>
-          <a href="../images/appearance-zh.png" data-caption="Clash Kill Switch 的语言与字体设置">界面设置</a></div>
-          v1.5.2 界面预览，状态为模拟数据。
+          <div class="figure-links">          <a href="../images/protection-zh.png?v=153" data-caption="Clash Kill Switch 规则保护与切换到全局保护按钮" aria-current="true">保护</a>
+          <a href="../images/options-zh.png?v=153" data-caption="配套核心、上游 IP 锁定和包层拦截设置">防护选项</a>
+          <a href="../images/appearance-zh.png?v=153" data-caption="Clash Kill Switch 的语言与字体设置">界面设置</a></div>
+          v1.5.3 界面预览，状态为模拟数据。
         </figcaption>
       </figure>
     </header>
@@ -77,10 +77,10 @@
           <strong>次直连尝试全部被拒绝</strong>
         </div>
         <div>
-          <p class="eyebrow">WINDOWS 11 隔离客机测试　/　v1.5.2</p>
-          <h2>故意让配置保存失败，阻断仍然生效。</h2>
-          <p>从上一版升级后，规则与全局保护往返两轮，每次从请求阻断到核验接管用时 6.5–10.3 秒。Windows 拒绝了全部 7 次直连探测，包括模拟配置保存失败和恢复期间的探测。独立接收端在测试前后均可达，重试后规则保护恢复。</p>
-          <p class="muted">结果只适用于该次测试，未覆盖公网 IPv6 和公网 QUIC。 <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.2">查看测试记录 ↗</a></p>
+          <p class="eyebrow">WINDOWS 11 隔离客机测试　/　v1.5.3</p>
+          <h2>连续切换四次，原节点不变，客户端和核心全程运行。</h2>
+          <p>使用 v1.5.3 候选版搭配 Clash Verge Rev 2.6.0 实测，每次切换用时 3.75–6.30 秒。旧连接关闭后，新连接均收到独立接收端的回显。Windows 明确拒绝了全部 7 次直连探测。模拟托盘菜单不可用时，系统保持阻断，重试后恢复规则保护。</p>
+          <p class="muted">结果只适用于该次测试，未覆盖公网 IPv6 和公网 QUIC。 <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.3">查看测试记录 ↗</a></p>
         </div>
       </section>
       <section id="protection">
@@ -88,7 +88,7 @@
         <h2>网络路径变了，流量该怎么处理？</h2>
         <dl>
           <div><dt>隧道突然中断</dt><dd><strong>全局保护</strong>锁定代理上游 IP，通过包层拦截限制 TUN 消失后从物理网卡意外直连。固定节点可使用普通核心。</dd></div>
-          <div><dt>在规则与全局之间切换</dt><dd><strong>规则保护</strong>配合受管核心使用。v1.5.2 缩短了切换等待，接管成功后立即显示已核验的模式。点首页的蓝色切换按钮，程序先断流，再同步 Clash Verge Rev，核对保存的模式、实际运行的核心、TUN 和防火墙规则后才恢复联网。</dd></div>
+          <div><dt>在规则与全局之间切换</dt><dd>配套核心就绪后，点击<strong>「切换到全局保护」</strong>或<strong>「切换到规则保护」</strong>。程序先断流，再通过 Clash Verge Rev 的托盘菜单切换。确认原进程和节点未变、保存与运行模式一致、TUN 和防火墙规则生效后才恢复联网。</dd></div>
           <div><dt>指定应用必须使用固定出口</dt><dd><strong>严格出口保护</strong>核对专用代理进程、首跳和预期公网 IP。连续两次通过才临时放行。首次核验超时或出口不符，服务会尝试撤销许可并停止旧代理。</dd></div>
           <div><dt>电脑重启，Clash 还没就绪</dt><dd><strong>常驻严格保护</strong>可让整机在登录、退出托盘或重启 Windows 后保持断网待命。默认关闭，与规则保护互斥。启用前请确认能在本机恢复网络。</dd></div>
         </dl>
@@ -99,15 +99,16 @@
         <p class="eyebrow">安装与恢复</p>
         <h2>从下载安装到确认保护就绪</h2>
         <ol>
-          <li>在 Windows 11 x64 上下载<a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/Clash-Kill-Switch-v1.5.2-win-x64-Setup.exe">安装包</a>和<a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/SHA256SUMS.txt">校验清单</a>。在下载目录打开 Windows PowerShell 5.1，运行 <code>Get-FileHash .\Clash-Kill-Switch-v1.5.2-win-x64-Setup.exe -Algorithm SHA256</code>。若校验值不符，请勿运行。</li>
-          <li>安装到 Program Files 下的独立目录。安装器和托盘统一显示 Clash Kill Switch，原安装路径不变。首次启动默认关闭保护。请先保存编辑并退出敏感应用。</li>
+          <li>在 Windows 11 x64 上下载<a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.3/Clash-Kill-Switch-v1.5.3-win-x64-Setup.exe">安装包</a>和<a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.3/SHA256SUMS.txt">校验清单</a>。在下载目录打开 Windows PowerShell 5.1，运行 <code>Get-FileHash .\Clash-Kill-Switch-v1.5.3-win-x64-Setup.exe -Algorithm SHA256</code>。若校验值不符，请勿运行。</li>
+          <li>安装到 Program Files 下的独立目录。安装前请先保存工作并退出敏感应用。首次安装时保护默认关闭。</li>
           <li>需要规则分流时，在 Clash Verge Rev 中选择 Rule 并开启 TUN，点击托盘的「选择规则保护」。首次适配可能需要确认，换核会短暂断网并重启客户端，请在电脑前操作，等待「规则保护已开启」。</li>
           <li>需要为某个程序固定出口时，在「应用保护」中设置由服务托管的专用代理。严格模式还需配置允许的 TCP 首跳、可信的 HTTPS 观测地址及预期出口 IP。请等到「已就绪」再启动应用。</li>
         </ol>
-        <details><summary>支持哪些版本？</summary><p>v1.5.2 内置 Clash Verge Rev 2.6.0 / Mihomo v1.19.35 的 Windows x64 稳定服务配套核心。2.5.10 / v1.19.33 可按需下载。核心已就绪时，同模式再次开启保护无需重启客户端。</p><p>「自动维护配套核心」默认关闭。授权后，托盘在保护空闲时核验签名清单和文件摘要。旧版仅限同版的授权需要重新确认才能跨版本更新。没有匹配包、核验失败或手动恢复原版时，会保留当前核心。</p></details>
+        <details><summary>支持哪些版本？</summary><p>v1.5.3 内置 Clash Verge Rev 2.6.0 / Mihomo v1.19.35 的 Windows x64 稳定服务配套核心。2.5.10 / v1.19.33 可按需下载。免重启切换已在 Clash Verge Rev 2.6.0 上验证。</p><p>「自动维护配套核心」默认关闭。授权后，托盘在保护空闲时核验签名清单和文件摘要。旧版仅限同版的授权需要重新确认才能跨版本更新。没有匹配包、核验失败或手动恢复原版时，会保留当前核心。</p></details>
         <details><summary>如何切换中英文界面？</summary><p>安装器和托盘默认跟随 Windows 显示语言。托盘可在「界面设置 → 界面语言」选择简体中文或 English，点击「保存界面设置」，下次打开生效。</p></details>
-        <details><summary>切换后仍然断网怎么办？</summary><p>保持敏感应用关闭，核查节点、TUN 和配套核心，重试或切回原保护。常驻严格保护开启时，退出托盘仍会断网。解除后可能立即恢复直连，请先阅读<a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/installer/使用与应急恢复.md">应急恢复指南</a>。</p></details>
-        <div class="meta"><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/installer/使用与应急恢复.md">安装、升级与应急恢复</a><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/SIGNING.md">签名政策（英文）</a><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.2">发布说明与源码</a></div>
+        <details><summary>切换前需要做哪些准备？</summary><p>请在 Clash Verge Rev 中为 GLOBAL 选择固定节点，保持 TUN、上游 IP 锁定和包层拦截开启。常驻严格保护开启期间无法使用规则保护。切换时 Windows 可能短暂展开隐藏的托盘图标。远程会话可能中断，请先保存工作。</p></details>
+        <details><summary>切换后仍然断网怎么办？</summary><p>请保持敏感应用关闭。如果程序无法识别托盘菜单，请先收起已打开的菜单，确认 Verge 托盘图标可用。核查节点、TUN 和配套核心后，重试或切回原保护。常驻严格保护开启时，退出托盘仍会断网。解除后可能立即恢复直连，请先阅读<a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/installer/使用与应急恢复.md">应急恢复指南</a>。</p></details>
+        <div class="meta"><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/installer/使用与应急恢复.md">安装、升级与应急恢复</a><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/SIGNING.md">签名政策（英文）</a><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.3">发布说明与源码</a></div>
       </section>
       <section class="companion">
         <p class="eyebrow">独立配套工具</p>
