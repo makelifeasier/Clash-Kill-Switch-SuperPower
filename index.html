@@ -15,7 +15,7 @@
   <meta property="og:url" content="https://makelifeasier.github.io/mihomo-kill-switch-windows/">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="zh_CN">
-  <meta property="og:image" content="https://makelifeasier.github.io/mihomo-kill-switch-windows/cover.png?v=3">
+  <meta property="og:image" content="https://makelifeasier.github.io/mihomo-kill-switch-windows/cover.png?v=152">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
   <meta property="og:image:alt" content="Clash Kill Switch on Windows 11 with an English interface preview">
@@ -49,16 +49,16 @@
   <main id="english">
     <header>
       <div>
-        <p class="kicker">WINDOWS 11 x64　 /　 v1.5.1</p>
+        <p class="kicker">WINDOWS 11 x64　 /　 v1.5.2</p>
         <h1>Clash Kill Switch</h1>
         <p class="lead">Your proxy is still connected.<br>What if its exit IP changes?</p>
         <p class="summary">Require two successful exit IP checks before an app connects. Block traffic before switching Clash Verge Rev modes with a managed Mihomo core.</p>
         <div class="actions">
-          <a class="cta" href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.1/Clash-Kill-Switch-v1.5.1-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> Download for Windows</a>
-          <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.1">Release notes</a>
+          <a class="cta" href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/Clash-Kill-Switch-v1.5.2-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> Download for Windows</a>
+          <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.2">Release notes</a>
           <a href="#setup">Setup</a>
         </div>
-        <p class="safety">Free · GPLv3 · Unsigned installer. Verify the <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.1/SHA256SUMS.txt">SHA-256</a> before running it.</p>
+        <p class="safety">Free · GPLv3 · Unsigned installer. Verify the <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/SHA256SUMS.txt">SHA-256</a> before running it.</p>
       </div>
       <figure>
         <a class="shot" href="images/protection-en.png"><img src="images/protection-en.png" width="952" height="845" alt="Clash Kill Switch showing verified Rule protection and the Switch to Global button"></a>
@@ -66,7 +66,7 @@
           <div class="figure-links">          <a href="images/protection-en.png" data-caption="Clash Kill Switch showing verified Rule protection and the Switch to Global button" aria-current="true">Protection</a>
           <a href="images/options-en.png" data-caption="Managed core, upstream IP pinning and packet blocking options">Options</a>
           <a href="images/appearance-en.png" data-caption="Language and font settings in Clash Kill Switch">Appearance</a></div>
-          Main branch preview with simulated status.
+          v1.5.2 preview with simulated status.
         </figcaption>
       </figure>
     </header>
@@ -77,10 +77,10 @@
           <strong>direct attempts blocked</strong>
         </div>
         <div>
-          <p class="eyebrow">WINDOWS 11 GUEST TEST　/　v1.5.1</p>
+          <p class="eyebrow">WINDOWS 11 GUEST TEST　/　v1.5.2</p>
           <h2>We forced a save failure. Traffic stayed blocked.</h2>
-          <p>The test switched between Rule and Global four times and forced a save failure. Windows rejected all seven direct probes during protection and recovery. The independent receiver was reachable before and after. A retry restored Rule protection.</p>
-          <p class="muted">Results are specific to this setup. The test did not cover public IPv6 or public QUIC. <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.1">Read the test report ↗</a></p>
+          <p>After upgrading from the previous release, we switched between Rule and Global four times. Each verified handoff took 6.5–10.3 seconds. Windows rejected all seven direct probes, including during a forced save failure and recovery. A separate receiver was reachable before and after. Retrying restored Rule protection.</p>
+          <p class="muted">Results are specific to this setup. The test did not cover public IPv6 or public QUIC. <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.2">Read the test report ↗</a></p>
         </div>
       </section>
       <section id="protection">
@@ -88,7 +88,7 @@
         <h2>What should happen when the route changes?</h2>
         <dl>
           <div><dt>The tunnel drops</dt><dd><strong>Global protection</strong> pins the proxy to a fixed upstream and uses packet filters to restrict direct connections through physical adapters. A stock core can work with a fixed node.</dd></div>
-          <div><dt>You change routing modes</dt><dd><strong>Rule protection</strong> uses a managed core. Switch between Rule and Global from the tray. Traffic stays blocked while the app synchronizes Clash Verge Rev and verifies the saved mode, running core, TUN and firewall filters.</dd></div>
+          <div><dt>You change routing modes</dt><dd><strong>Rule protection</strong> uses a managed core. The blue button switches between Rule and Global. In v1.5.2 the tray reuses its worker after returning to Rule and shows the verified mode immediately. Traffic stays blocked while the app synchronizes Clash Verge Rev and verifies the saved mode, running core, TUN and firewall filters.</dd></div>
           <div><dt>An app needs a fixed exit</dt><dd><strong>Strict app protection</strong> checks the dedicated proxy process, first hop and expected public IP. Two consecutive matches grant temporary access. At the first mismatch or timeout, the service attempts to revoke access and stop the proxy.</dd></div>
           <div><dt>Windows starts before Clash</dt><dd><strong>Always-on protection</strong> can keep the PC offline through sign-ins, tray exits and reboots. It is off by default and cannot run with Rule protection. Enable it only if you can recover locally.</dd></div>
         </dl>
@@ -99,15 +99,15 @@
         <p class="eyebrow">GET STARTED</p>
         <h2>From download to verified protection</h2>
         <ol>
-          <li>On Windows 11 x64, download the <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.1/Clash-Kill-Switch-v1.5.1-win-x64-Setup.exe">installer</a> and <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.1/SHA256SUMS.txt">checksums</a>. In Windows PowerShell 5.1, run <code>Get-FileHash .\Clash-Kill-Switch-v1.5.1-win-x64-Setup.exe -Algorithm SHA256</code> in the download folder. Stop if the hash differs.</li>
-          <li>Install in a dedicated Program Files folder. The v1.5.1 installer and tray display the former name, <strong>Mihomo Kill Switch</strong>. Protection starts off. Save your work and close sensitive apps before setup.</li>
+          <li>On Windows 11 x64, download the <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/Clash-Kill-Switch-v1.5.2-win-x64-Setup.exe">installer</a> and <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.2/SHA256SUMS.txt">checksums</a>. In Windows PowerShell 5.1, run <code>Get-FileHash .\Clash-Kill-Switch-v1.5.2-win-x64-Setup.exe -Algorithm SHA256</code> in the download folder. Stop if the hash differs.</li>
+          <li>Install in a dedicated Program Files folder. The installer and tray now use the name <strong>Clash Kill Switch</strong>. Existing installation paths stay the same. Protection starts off. Save your work and close sensitive apps before setup.</li>
           <li>For split routing, enable TUN and select Rule in Clash Verge Rev. Choose <strong>Select Rule Protection</strong> in the tray. Review the core change if prompted. It can briefly interrupt your connection and restart the client. Wait for <strong>Rule protection active</strong>.</li>
           <li>For a specific app, configure a dedicated service-managed proxy in <strong>App Protection</strong>. Set an allowed TCP first hop, trusted HTTPS observer and expected exit IP for strict checks. Wait for readiness before launching the app.</li>
         </ol>
-        <details><summary>Which versions are supported?</summary><p>v1.5.1 bundles the stable Windows x64 service core for Clash Verge Rev 2.6.0 and Mihomo v1.19.35. The approved 2.5.10 / v1.19.33 package is available on demand. Reusing a ready core in the same mode avoids another restart.</p><p>Auto-maintenance is optional. With permission, the tray checks the signed catalog and file hashes while protection is idle. Upgrading across versions requires another opt-in. Unknown builds, failed checks and manual restoration leave the current core in place.</p></details>
+        <details><summary>Which versions are supported?</summary><p>v1.5.2 bundles the stable Windows x64 service core for Clash Verge Rev 2.6.0 and Mihomo v1.19.35. The approved 2.5.10 / v1.19.33 package is available on demand. Reusing a ready core in the same mode avoids another restart.</p><p>Auto-maintenance is optional. With permission, the tray checks the signed catalog and file hashes while protection is idle. Upgrading across versions requires another opt-in. Unknown builds, failed checks and manual restoration leave the current core in place.</p></details>
         <details><summary>How do I change the display language?</summary><p>The installer and tray default to English on non-Chinese Windows systems. In the tray, choose Appearance → Display language → English → Save appearance. The setting takes effect on the next launch.</p></details>
         <details><summary>What if my PC stays offline?</summary><p>Keep sensitive apps closed. Check the node, TUN and managed core, then retry or return to the previous mode. If Always-on is enabled, quitting the tray leaves the block in place. Releasing it can immediately restore direct access. <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/installer/Recovery.md">Read the recovery instructions</a> first.</p></details>
-        <div class="meta"><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/installer/Recovery.md">Installation &amp; recovery</a><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/SIGNING.md">Signing policy</a><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.1">Release files &amp; source</a></div>
+        <div class="meta"><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/installer/Recovery.md">Installation &amp; recovery</a><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/main/SIGNING.md">Signing policy</a><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.2">Release files &amp; source</a></div>
       </section>
       <section class="companion">
         <p class="eyebrow">SEPARATE DOWNLOAD</p>
