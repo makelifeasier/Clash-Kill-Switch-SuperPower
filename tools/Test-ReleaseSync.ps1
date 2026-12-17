@@ -22,7 +22,9 @@ function Require-Text($file,[string[]]$expected) {
 }
 $links = @("$repo/releases/download/$tag/$setup", "$repo/releases/tag/$tag")
 Require-Text "$root\README.md" $links
+Require-Text "$root\README.zh-CN.md" $links
 Require-Text "$SiteDirectory\index.html" $links
+Require-Text "$SiteDirectory\zh\index.html" $links
 Require-Text "$root\Tray.ps1" @('$appVersion = '''+$Version+'''')
 Require-Text "$root\installer\Installer.cs" @("AssemblyInformationalVersion(""$Version"")","""DisplayVersion"", ""$Version""","AssemblyFileVersion(""$Version.0"")")
 Require-Text "$root\installer\app.manifest" @("version=""$Version.0""")

@@ -194,7 +194,7 @@ namespace MihomoAppGuard
                 return engine;
             }
             var session = new Session { Key = Guid.NewGuid(), Flags = SessionDynamic, TransactionTimeout = 5000,
-                Display = new DisplayData { Name = "Mihomo app protection session host" } };
+                Display = new DisplayData { Name = "Clash Kill Switch app protection session host" } };
             IntPtr mem = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Session)));
             try
             {
@@ -873,7 +873,7 @@ namespace MihomoAppGuard
         {
             var provider = new Provider {
                 Key = ProviderKey,
-                Display = new DisplayData { Name = "Mihomo Kill Switch application protection", Description = "Owned by the MihomoAppGuard service" },
+                Display = new DisplayData { Name = "Clash Kill Switch application protection", Description = "Owned by the MihomoAppGuard service" },
                 Flags = hosting == Hosting.Persistent ? PersistentFlag : 0,
                 // No ServiceName on purpose: BFE can load a provider's filters disabled at boot when its named
                 // service is not auto-start. The rules must not depend on the service start type.
@@ -888,7 +888,7 @@ namespace MihomoAppGuard
             if (SublayerExists(engine, SublayerKey)) return;
             var sublayer = new Sublayer {
                 Key = SublayerKey,
-                Display = new DisplayData { Name = "Mihomo application protection" },
+                Display = new DisplayData { Name = "Clash Kill Switch application protection" },
                 Flags = hosting == Hosting.Persistent ? PersistentFlag : 0,
                 ProviderKey = providerKeyPtr,
                 Weight = ProductKeys.SublayerWeight

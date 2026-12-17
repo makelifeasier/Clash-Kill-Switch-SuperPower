@@ -1,12 +1,32 @@
-# 更新说明
+# Clash Kill Switch
+
+[Releases](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases) · [English setup](installer/Recovery.md) · [简体中文](README.zh-CN.md)
+
+## On main · 主分支
+
+The installer, tray and service display names now match **Clash Kill Switch**. The published v1.5.1 binary keeps its previous name. Installer paths and service identifiers stay compatible with existing installations.
+
+安装、卸载、托盘和服务显示名称统一为 **Clash Kill Switch**。已发布的 v1.5.1 安装包保留原名称，原安装路径和服务标识继续沿用。
 
 ## v1.5.1
+
+**Switch between Rule and Global from the Protection tab.** The app holds traffic, synchronizes Clash Verge Rev and verifies the saved mode, running core, TUN and firewall filters before releasing the hold. Save edits first. A client restart may interrupt remote access.
+
+Both directions require the managed service core. Global also requires upstream pinning and packet blocking. Always-on remains incompatible with Rule. If a handoff cannot be confirmed, traffic stays blocked while you retry or switch back. Retrying Global rebuilds the rules for the current adapter and node.
+
 
 - 首页「切换到全局保护」和「切换到规则保护」可双向切换。只需在 Kill Switch 确认一次，无需再手动更改 Clash Verge 模式。
 - 修复全局保护和 Clash Verge 界面模式不一致的问题。先阻断联网，按需重启 Clash Verge，再核对保存配置、运行模式、TUN、核心身份及新防护，确认就绪才恢复。切换前请保存编辑，远程连接可能中断。
 - 双向切换需使用已适配的服务核心。转到全局需要上游锁定和包层拦截。常驻严格保护与规则保护仍互斥。无法确认接管时保持阻断，支持重试或切回。重试全局会重建节点和网卡对应的拦截规则。
 
 ## v1.5.0
+
+**Clash Verge Rev 2.6.0 and signed core updates.** The Windows x64 build bundles the stable service core for Mihomo v1.19.35. The approved 2.5.10 / v1.19.33 package is available on demand.
+
+Auto-maintenance requires permission and runs only while protection is idle. Cross-version upgrades require a new opt-in. A signed catalog binds the client version to hashes for the original, download and managed core. Unmatched builds are left alone. A switch backs up the original, briefly blocks traffic, restarts Clash Verge Rev and attempts rollback if checks fail. Restoring the original manually also stops automatic replacement.
+
+Keep the PC within reach. Verify readiness before reopening sensitive apps. Node choice, subscriptions and TUN settings remain under your control. Claude Desktop Protection installs separately. Verify the unsigned installer against the release checksum.
+
 
 - 适配 Clash Verge Rev 2.6.0 的 Windows x64 稳定服务核心 Mihomo v1.19.35，安装包内置该组合。2.5.10 / v1.19.33 仍可按需下载。
 - 选择「防护选项 → 自动维护配套核心」，可在客户端更新后为曾启用配套核心的安装自动适配。默认关闭。旧版用户点击「自动维护（仅同版）」后确认，才会允许跨版本维护。

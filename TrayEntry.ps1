@@ -97,6 +97,6 @@ try {
 
     & (Join-Path $PSScriptRoot 'Clash-Kill-Switch.ps1') -Tray -AutoEnable:$AutoEnable
 } catch {
-    [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Mihomo Kill Switch', 'OK', 'Error')
+    [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Clash Kill Switch', 'OK', 'Error')
     exit 1
 }

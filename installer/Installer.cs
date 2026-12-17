@@ -32,10 +32,11 @@ namespace MihomoKillSwitchSetup
     {
         internal static readonly bool IsZh = CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
 
-        internal static string AppTitle { get { return IsZh ? "Mihomo 断线保护" : "Mihomo Kill Switch"; } }
-        internal static string SetupTitle { get { return IsZh ? "Mihomo 断线保护 安装向导" : "Mihomo Kill Switch Setup"; } }
+        internal const string AppTitle = "Clash Kill Switch";
+        internal const string LegacyTitle = "Mihomo Kill Switch";
+        internal static string SetupTitle { get { return AppTitle + (IsZh ? " 安装向导" : " Setup"); } }
         internal static string Subtitle { get { return IsZh ? "Windows WFP 内核级防直连保护 · v1.5.1" : "Windows WFP Kernel-Level Leak Protection · v1.5.1"; } }
-        internal static string Desc { get { return IsZh ? "为 Clash Verge Rev / Mihomo Party / FlClash / Nyanpasu 提供断网不直连、策略组防回落及开机自启托盘。" : "Prevents direct traffic leaks on TUN drop or node fallback for Clash Verge Rev, Mihomo Party, FlClash, and Nyanpasu."; } }
+        internal static string Desc { get { return IsZh ? "为 Clash Verge Rev 提供整机断流、规则切换保护和指定应用的出口 IP 核验。" : "Protect your PC during Clash Verge Rev mode changes and verify the exit IP for selected apps."; } }
         internal static string PathLabel { get { return IsZh ? "安装位置（受保护目录）" : "Install Location (Protected Directory)"; } }
         internal static string Browse { get { return IsZh ? "浏览..." : "Browse..."; } }
         internal static string OptionsLabel { get { return IsZh ? "安装选项" : "Options"; } }
@@ -49,11 +50,11 @@ namespace MihomoKillSwitchSetup
         internal static string InstallOk { get { return IsZh ? "安装已完成！" : "Installation complete!"; } }
         internal static string InstallSubOk { get { return IsZh ? "已登记到 Windows「已安装的应用」。如需保护，请打开托盘手动开启并确认状态。" : "Registered in Windows Installed Apps. If needed, open the tray, turn on protection and verify the status."; } }
         internal static string ErrTitle { get { return IsZh ? "安装出错" : "Setup Error"; } }
-        internal static string UninstallTitle { get { return IsZh ? "卸载 Mihomo 断线保护" : "Uninstall Mihomo Kill Switch"; } }
+        internal static string UninstallTitle { get { return (IsZh ? "卸载 " : "Uninstall ") + AppTitle; } }
         internal static string RecoveryTitle { get { return IsZh ? "解除常驻严格保护" : "Release Resident Strict Protection"; } }
-        internal static string UninstallAsk { get { return IsZh ? "确定要卸载 Mihomo 断线保护吗？\n仅清理本安装归属的文件、快捷方式和计划任务，保留第三方文件。" : "Uninstall Mihomo Kill Switch?\nOnly files, shortcuts, and tasks owned by this install will be removed."; } }
+        internal static string UninstallAsk { get { return IsZh ? "确定要卸载 Clash Kill Switch 吗？\n仅清理本安装归属的文件、快捷方式和计划任务，保留第三方文件。" : "Uninstall Clash Kill Switch?\nOnly files, shortcuts, and tasks owned by this install will be removed."; } }
         internal static string UninstallNoReceipt { get { return IsZh ? "未找到有效的安装登记收据（HKLM 卸载项或 install-manifest.txt），已拒绝卸载以防止误删文件。" : "No valid installation receipt (HKLM entry or install-manifest.txt) found. Uninstall aborted safely."; } }
-        internal static string UninstallDone { get { return IsZh ? "Mihomo 断线保护已卸载完成。" : "Mihomo Kill Switch has been uninstalled."; } }
+        internal static string UninstallDone { get { return IsZh ? "Clash Kill Switch 已卸载。" : "Clash Kill Switch has been uninstalled."; } }
     }
 
     internal sealed class ProgressRing : Control
@@ -579,7 +580,7 @@ namespace MihomoKillSwitchSetup
 
                     if (startMenuShortcut)
                     {
-                        string smDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "Mihomo Kill Switch");
+                        string smDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), L10n.AppTitle);
                         if (!Directory.Exists(smDir))
                             undoPublication.Push(() => RemoveEmptyDirectory(smDir));
                         Directory.CreateDirectory(smDir);
@@ -599,7 +600,7 @@ namespace MihomoKillSwitchSetup
                     {
                         key.SetValue("DisplayName", L10n.AppTitle);
                         key.SetValue("DisplayVersion", "1.5.1");
-                        key.SetValue("Publisher", "Mihomo Kill Switch");
+                        key.SetValue("Publisher", L10n.AppTitle);
                         key.SetValue("InstallLocation", targetDir);
                         key.SetValue("DisplayIcon", icoPath);
                         key.SetValue("UninstallString", "\"" + uninstallExe + "\" --uninstall");
@@ -1223,10 +1224,10 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
             bool exists = RunSc("query " + AppGuardServiceName, out o) == 0;
             if (exists) CheckAppGuardServiceLocation(Path.GetDirectoryName(exePath));
             int rc = exists
-                ? RunSc("config " + AppGuardServiceName + " " + bin + " start= auto depend= BFE", out o)
-                : RunSc("create " + AppGuardServiceName + " " + bin + " start= auto depend= BFE obj= LocalSystem DisplayName= \"Mihomo Kill Switch Application Protection\"", out o);
+                ? RunSc("config " + AppGuardServiceName + " " + bin + " start= auto depend= BFE DisplayName= \"Clash Kill Switch Application Protection\"", out o)
+                : RunSc("create " + AppGuardServiceName + " " + bin + " start= auto depend= BFE obj= LocalSystem DisplayName= \"Clash Kill Switch Application Protection\"", out o);
             if (rc != 0) throw new InvalidOperationException("Service registration failed: " + o.Trim());
-            RunSc("description " + AppGuardServiceName + " \"Single writer of Mihomo Kill Switch application rules. Stopping it keeps the rules; disable protection in the tray to remove them.\"", out o);
+            RunSc("description " + AppGuardServiceName + " \"Manages Clash Kill Switch application rules. Stopping the service leaves rules in place. Disable protection in the tray to remove them.\"", out o);
             // Restart after a crash; a crash never removes rules.
             RunSc("failure " + AppGuardServiceName + " reset= 86400 actions= restart/5000/restart/5000/restart/30000", out o);
             RunSc("failureflag " + AppGuardServiceName + " 1", out o);
@@ -1613,21 +1614,21 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
             }
             catch { }
 
-            foreach (string lnk in new[]
+            // Older releases used localized desktop links and a different Start menu folder.
+            string desktop = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
+            foreach (string title in new[] { L10n.AppTitle, L10n.LegacyTitle, "Mihomo 断线保护" })
             {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "Mihomo 断线保护.lnk"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "Mihomo Kill Switch.lnk")
-            })
-            {
+                string lnk = Path.Combine(desktop, title + ".lnk");
                 if (ShortcutPointsInside(lnk, installDir))
                 {
                     try { File.Delete(lnk); } catch { failures.Add(lnk); }
                 }
             }
 
-            string smDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "Mihomo Kill Switch");
-            if (Directory.Exists(smDir))
+            foreach (string title in new[] { L10n.AppTitle, L10n.LegacyTitle })
             {
+                string smDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), title);
+                if (!Directory.Exists(smDir)) continue;
                 foreach (string lnk in Directory.GetFiles(smDir, "*.lnk"))
                 {
                     if (ShortcutPointsInside(lnk, installDir))

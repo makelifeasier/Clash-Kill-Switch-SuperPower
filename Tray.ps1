@@ -98,7 +98,7 @@ $state = @{
     AuditSummary          = (Get-SublayerAuditSummary -Chinese:$script:IsZh).Summary
 }
 
-$appName = T 'Mihomo 断线保护' 'Mihomo Kill Switch'
+$appName = 'Clash Kill Switch'
 $appVersion = '1.5.1'
 $clientLabel = if ($MihomoConfig) {
     T '通用 Mihomo 配置' 'Custom Mihomo Config'
@@ -2129,7 +2129,7 @@ $checkUpdateAction = {
     Show-ActionStage (T '正在检查更新…' 'Checking for updates...')
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        $rel = Invoke-RestMethod -Uri $apiUrl -TimeoutSec 6 -Headers @{ 'User-Agent' = "Mihomo-Kill-Switch/$appVersion" } -ErrorAction Stop
+        $rel = Invoke-RestMethod -Uri $apiUrl -TimeoutSec 6 -Headers @{ 'User-Agent' = "Clash-Kill-Switch/$appVersion" } -ErrorAction Stop
         $latestTag = ($rel.tag_name -replace '^v', '').Trim()
         $curVer = [version]($appVersion -replace '-.*$', '')
         $latVer = $null

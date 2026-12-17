@@ -18,7 +18,7 @@ namespace MihomoAppGuard
     public static class AppGuardConstants
     {
         public const string ServiceName = "MihomoAppGuard";
-        public const string ServiceDisplayName = "Mihomo Kill Switch Application Protection";
+        public const string ServiceDisplayName = "Clash Kill Switch Application Protection";
         public const string PipeName = "MihomoAppGuard.v1";
         public const int MaxFrameBytes = 64 * 1024;
         public const int RequestTimeoutMs = 5000;

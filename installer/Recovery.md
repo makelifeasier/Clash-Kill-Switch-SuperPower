@@ -1,0 +1,64 @@
+# Clash Kill Switch for Windows 11 x64
+
+[English README](../README.md) · [简体中文安装与应急恢复](使用与应急恢复.md) · [Release and SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.1)
+
+## Before installation
+
+Work locally and save your edits. Changing cores or switching modes can disconnect remote sessions. Back up your existing settings and keep a known installer. Close sensitive apps and their background processes. The official Windows installer is unsigned. Compare the SHA-256 for the exact filename with the published checksum before running it.
+
+```powershell
+Get-FileHash .\Clash-Kill-Switch-v1.5.1-win-x64-Setup.exe -Algorithm SHA256
+```
+
+Choose a dedicated folder under Program Files and keep the Start menu shortcuts for recovery. The default folder retains its historical name for upgrade compatibility. On first launch protection is off. [Choose a mode](../README.md#quick-start) and confirm the tray reports the expected state before launching protected apps.
+
+## Switching cores and modes
+
+- Select Rule in Clash Verge Rev, turn on TUN, then select Rule protection. Review any prompt to switch to the managed core. Keep active protection in place until you can stop sensitive transfers and safely perform the change locally. Core replacement requires Global, Rule and Always-on protection to be off.
+- Core replacement backs up the original, holds network traffic and restarts Clash Verge Rev. If startup fails, the app attempts to restore the original. A switch started through Rule protection can leave traffic blocked if the handoff cannot be verified.
+- With a supported managed core, switch between Rule and Global from the Protection tab. Global requires a suitable fixed node, upstream pinning and packet blocking. If switching fails, check TUN, the selected node and the managed core. Start Clash Verge Rev if needed. Use **Retry** or return to the previous mode. Wait for verification before resuming work.
+- **Auto-maintain core** is optional. An upgrade to a different supported build requires explicit permission. If no approved match is available, wait for support. Avoid replacing the service executable manually.
+
+## If the PC stays offline
+
+Leave sensitive apps closed. Check which protection is active. Global, Rule, Always-on and App Protection have separate controls. If you want ordinary connectivity back, turn off the relevant protections in the tray and verify the state. Stopping a service or deleting files can leave filters behind.
+
+### Emergency release of Always-on
+
+**Releasing this block can immediately restore direct internet access, including after reboot.** Use the **Release Resident Strict Protection** shortcut in the Clash Kill Switch Start menu folder. The published v1.5.1 installer uses the older folder name, **Mihomo Kill Switch**. Read the prompt carefully. The default answer is No.
+
+If you did not install the shortcut, run the following locally in an administrator Windows PowerShell window. Adjust the path for a custom install.
+
+```powershell
+& "$env:ProgramFiles\Mihomo-Kill-Switch\Uninstall.exe" --emergency-release-resident
+```
+
+If the installed copy is damaged, use the matching installer with the same argument. This releases only Always-on. It leaves the installation, mode interlock, Global session and App Protection intact. If the result cannot be verified, keep sensitive apps closed.
+
+### App Protection and mode recovery
+
+Only if normal App Protection shutdown fails and you intend to remove its restrictions, run the installed recovery command from administrator PowerShell and inspect the result. This can restore direct access for selected apps.
+
+```powershell
+$guard = "$env:ProgramFiles\Mihomo-Kill-Switch\MihomoAppGuard.exe"
+& $guard --emergency-remove
+```
+
+Mode protection has independent state. If that service can start and you have explicitly decided to turn off mode protection, use the tray or the following separate steps.
+
+```powershell
+$guard = "$env:ProgramFiles\Mihomo-Kill-Switch\MihomoAppGuard.exe"
+Start-Service MihomoAppGuard
+& $guard --mode-interlock-off
+& $guard --mode-interlock-status
+```
+
+## Upgrading from older versions
+
+1. Keep backups of the installer, configuration and browser profiles. Close protected programs, helper processes and any dedicated browser. For an upgrade with Always-on, leave it enabled in standby, stop Global and use a compatible in-place installer. Check protection again after the upgrade.
+2. If you used the legacy link dispatcher, restore the usual HTTP and HTTPS browser in each affected Windows account. From the old installation, run `Manage-Dispatcher.ps1 -Action Remove` as the original user. Resolve any remaining associations before proceeding.
+3. Disable legacy mode and session policies and retire old Claude, Cowork and dedicated Firefox policies. Record any ordinary app rules you intend to recreate. Keep the old dedicated browser closed after its protection is removed. Use the [separate desktop project](https://github.com/makelifeasier/claude-desktop-protection) for its migration steps.
+4. Recheck the active mode, TUN, app identities and proxy ownership. Keep strict policies on a service version that understands them. If a policy or filter looks incomplete, stop and inspect the actual state.
+5. To uninstall, first stop sensitive traffic and explicitly turn off Always-on and the other protections. Use **Installed apps** in Windows. Check filter, DNS and package cleanup before removing any remaining personal settings. Do not manually delete active filters, services or installation folders.
+
+[Signing policy](../SIGNING.md) · [App Protection](../service/README.md) · [Chinese reference](使用与应急恢复.md)
