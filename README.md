@@ -1,16 +1,23 @@
-# Clash Kill Switch
+# Clash Kill Switch · Block before routes change. Verify before apps connect.
 
 **English** · [简体中文](README.zh-CN.md)　|　[Website](https://makelifeasier.github.io/mihomo-kill-switch-windows/) · [Setup & recovery](#quick-start) · [Compare 12 tools](#compare-12-tools) · [Leave a message](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/1) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com)
 
-**Your proxy is still connected. Your exit IP just changed. Should your app stay online?**
+**Keep split routing. Switch to Global without restarting Clash Verge Rev.** In [12 switches on one Windows 11 PC](#windows-11-test-results), the selected proxy stayed in place and the client, service and core kept running. Switching briefly blocks traffic and closes existing proxy connections.
 
-Clash Kill Switch gives Windows 11 users two ways to protect traffic in Clash Verge Rev. **Block traffic before a routing change** with a managed Mihomo core. **Make a verified exit IP a condition for app access** with a separate, service-managed proxy. You can use either feature on its own.
+**Protect the whole PC or just one app.** Link the separate [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection) tool to disconnect Claude’s relay while protection is unavailable and verify the route before reconnecting.
 
 [**Download for Windows x64 · v1.5.4**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/SHA256SUMS.txt) · [Release notes & source](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4) · [GPLv3](LICENSE)
 
 The installer is unsigned. Verify its SHA-256 before running it. Protection is off on first launch.
 
-[**Faster Rule and Global switching without a restart.** See the Windows 11 timings and what they measure.](#windows-11-test-results)
+- **Block before switching modes.** The managed Mihomo core waits for Windows Filtering Platform (WFP) filters to block traffic. A Rule ↔ Global switch only releases that block after the mode, TUN and firewall checks pass.
+- **Block direct fallback if TUN drops.** Global protection can pin the upstream IP and block direct IPv4 traffic at the packet layer. It also restricts public IPv6 and direct DNS to the LAN on physical adapters.
+- **Catch an exit change while the proxy is still up.** Restrict selected executables or MSIX packages to a dedicated proxy. Strict mode requires two consecutive exit IP matches. On the first mismatch or timeout, the service tries to revoke access and stop the old proxy.
+- **Start Windows offline.** Optional Always-on protection survives tray exits and reboots. It works with Global and cannot run alongside Rule protection.
+
+[Automatic core maintenance after Verge updates](#keep-the-right-core-after-a-client-update) is optional.
+
+**How does it compare?** [clash-egress-guard](https://github.com/tweetyluckless/clash-egress-guard/blob/cb4cdca848523623bfc5a85c5452cea87353ea2e/README.md) pins the exit and rejects UDP in protected mode. [Claude VPN Guard](https://github.com/tianhuojeff/claude-vpn-guard/blob/860452a04bd9d14416d18094ef6883f7922d0e0b/README.md) can switch nodes for Claude. Clash Kill Switch combines split routing, a block before route changes and separate exit checks for selected apps. [Compare 12 tools](#compare-12-tools)
 
 <img src="docs/images/protection-en.png" width="540" alt="English Clash Kill Switch panel showing Rule protection, TUN status and the Switch to Global button">
 
@@ -87,11 +94,11 @@ Close sensitive apps before restoring ordinary connectivity. Use the tray to dis
 
 ## Compare 12 tools
 
-A tunnel check can tell you when TUN disappears. An exit-IP check can catch a different failure while TUN is still up. The table compares the documented behavior of **v1.4.3** with twelve projects as reviewed on December 16, 2026. Each project links to the reviewed source snapshot. Omitted features are unknown. The projects have different defaults and platforms, and these are not head-to-head performance results.
+A tunnel check can tell you when TUN disappears. An exit-IP check can catch a different failure while TUN is still up. The table compares the documented behavior of **v1.5.4** with twelve projects as reviewed on December 16, 2026. Each project links to the reviewed source snapshot. Omitted features are unknown. The projects have different defaults and platforms, and these are not head-to-head performance results.
 
 | Project | Scope | Approach |
 | --- | --- | --- |
-| **Clash Kill Switch** | Clash Verge Rev, whole PC and selected apps | Requests a block before protected configuration changes. Grants temporary app access after exit checks. Can block traffic during boot. |
+| **Clash Kill Switch** | Clash Verge Rev, whole PC and selected apps | Blocks before protected route changes. Switches modes without a restart. Strict mode requires two exit checks. Boot-time blocking and the separate Claude integration are optional. |
 | [clash-egress-guard](https://github.com/tweetyluckless/clash-egress-guard/blob/cb4cdca848523623bfc5a85c5452cea87353ea2e/README.md) | Clash Verge Rev, whole PC | Pins the exit and rejects UDP in protected mode. Checks the exit when protection resumes and tests a service stop. |
 | [daemon-killer](https://github.com/zhousiru/daemon-killer/blob/6257425febfbe8de2dfa21661b4d819e3d1208e7/README.md) | Clash TUN and physical adapters | Rules survive daemon exit. Windows exempts the core by path and allows DIRECT routing. |
 | [ProxyGauge](https://github.com/ValenLan/ProxyGauge/blob/84e08fe3155a8c98b944eeda3a7eabedec049dac/README.md) | Per Windows user, including ARM64 | Cross-checks multiple IP sources, supports a second exit for diagnostics and retains persistent rules after the UI closes. |

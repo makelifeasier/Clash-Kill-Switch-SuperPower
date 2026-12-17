@@ -1,14 +1,23 @@
-# Clash Kill Switch
+# Clash Kill Switch｜Clash Verge Rev 全链路防护，支持 Claude 专项联动
 
 [English](README.md) · **简体中文**　|　[中文官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/zh/) · [安装与恢复](installer/使用与应急恢复.md) · [12 款同类工具对比](#同类项目对比) · [留言板](https://github.com/makelifeasier/mihomo-kill-switch-windows/discussions/1) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com)
 
-**代理还在线，出口 IP 却变了。你会让应用继续联网吗？**
+**切换模式前先断流，严格模式下应用联网前先验出口。** 保留 Clash Verge Rev 的规则分流，也能免重启切到全局保护。[同一台 Windows 11 电脑实测 12 次](#保护真正生效了吗)，每次都保留原节点，客户端、服务和内核均未重启。切换时会短暂断网并关闭已有代理连接。
 
-Clash Kill Switch 把保护做到了两个关键时刻。切换 Clash Verge Rev 路由模式时，**先阻断流量，再让 Mihomo 改配置**。指定应用必须走固定出口时，**连续两次核验通过，才临时放行**。整机保护和应用保护可分别启用。
+**保护整台电脑，也能只管一个应用。** 使用 Claude 时，可联动独立安装的 [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection)。切换期间保护未就绪，中继就断开并等待，重新核验通过才允许重连。
 
 [**下载 Windows 11 x64 安装包 · v1.5.4**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/SHA256SUMS.txt) · [更新说明与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4) · [GPLv3](LICENSE)
 
-[**规则与全局保护免重启切换提速。** 查看 Windows 11 实机对照数据和计时范围。](#保护真正生效了吗)
+首次启动默认关闭保护。安装器未签名，运行前请核对 SHA-256。
+
+- **先断流，再改路由。** 规则与全局保护互切时，[配套 Mihomo 内核](core/Mihomo-v1.19.35-interlock.patch)会等服务确认 Windows 筛选平台（WFP）已阻断流量，再应用新模式。只有模式、TUN 和防火墙规则核验通过才恢复联网。
+- **TUN 掉线，防止回落直连。** 全局保护可锁定代理上游 IP，在包层拦截绕过隧道的 IPv4 流量，并限制物理网卡的公网 IPv6 和局域网直连 DNS。
+- **连续两次核验才放行。** 可为指定程序或 MSIX 包限定专用代理。开启[严格出口保护](service/AppGuard.Strict.cs)后，专用代理的出口 IP 须连续两次匹配。首次出口不符或超时，服务就尝试撤销许可并停止旧代理。
+- **重启电脑，仍能断网待命。** 可选的[常驻严格保护](KillSwitch.cs)在 Windows 启动时就限制外网，退出托盘后仍生效。此模式与规则保护互斥。
+
+Verge 升级后可[自动维护配套核心](#规则保护与自动维护配套核心)，需先授权。
+
+**与同类工具有何不同？** [clash-egress-guard](https://github.com/tweetyluckless/clash-egress-guard/blob/cb4cdca848523623bfc5a85c5452cea87353ea2e/README.md) 在保护模式下固定出口并拒绝 UDP，[Claude VPN Guard](https://github.com/tianhuojeff/claude-vpn-guard/blob/860452a04bd9d14416d18094ef6883f7922d0e0b/README.md) 可在节点故障时为 Claude 切换线路。Clash Kill Switch 把规则分流、改路由前断流和按应用核验出口组合在一起。[查看 12 款工具对比](#同类项目对比)
 
 <img src="docs/images/protection-zh.png" width="540" alt="Clash Kill Switch 中文界面，规则保护、TUN 与切换到全局保护按钮">
 
@@ -28,10 +37,6 @@ Clash Kill Switch 把保护做到了两个关键时刻。切换 Clash Verge Rev 
 首轮候选减少对同一核心文件的重复哈希计算，最终候选还允许防火墙巡检与状态检查并行。后一项改动在两个方向的结果有快有慢，样本不足以证明它能稳定提速。
 
 12 次切换均保留原节点，客户端、服务和核心均未重启，28 次 IPv4 HTTPS 请求均首次成功。切换时仍会短暂断网并关闭已有代理连接。本轮只在实体电脑上测试，未覆盖公网 IPv6、QUIC 或持续抓包。[完整测试记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4)
-
-- **先拦截，再切换。** 当路由配置变更触发联锁时，配套 Mihomo 内核会先请求服务阻断流量，确认后才应用变更。变更后核对运行模式、TUN 和防火墙状态，再按策略放行。[内核联锁补丁](core/Mihomo-v1.19.35-interlock.patch)
-- **连续两次核验通过，才临时放行。** 开启服务托管的严格出口保护后，程序核对专用代理进程、首跳和预期出口 IP。首次核验超时或出口不符时，服务会尝试撤销许可并停止旧代理，切断已有连接。[严格策略实现](service/AppGuard.Strict.cs)
-- **重启后也能断网待命。** 可选的常驻严格保护使用 Windows 筛选平台（WFP）的启动期和持久规则，在托盘退出后继续限制整机外网。[常驻规则实现](KillSwitch.cs)
 
 正式版 **v1.5.4** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
 
@@ -139,11 +144,11 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 选型时，先区分两种情况。隧道断开时，防火墙需要拦住意外直连。代理仍在运行但出口变化时，仅检查 TUN 是否在线无法发现差异。
 
-下表保留历史对比，取自 Clash Kill Switch v1.4.3 和 12 款相关工具。项目名链接到 2026 年 12 月 16 日核对的文档快照。只列有公开依据的能力，未列出不表示不支持。各项目的默认设置和适用平台不同，未做同环境泄漏率或响应时间排名。
+下表对照 Clash Kill Switch v1.5.4 和 12 款相关工具。项目名链接到 2026 年 12 月 16 日核对的文档快照。只列有公开依据的能力，未列出不表示不支持。各项目的默认设置和适用平台不同，未做同环境泄漏率或响应时间排名。
 
 | 项目 | 保护对象或工作方式 | 关键动作与取舍 |
 | --- | --- | --- |
-| **Clash Kill Switch** | Clash Verge Rev 整机与指定应用 | 受管核心在受控配置变更前请求阻断。应用严格模式按出口核验结果临时放行。可选启动期断网。 |
+| **Clash Kill Switch** | Clash Verge Rev 整机与指定应用 | 配套核心先等断流确认再改路由。规则与全局免重启切换，严格模式连续两次核验出口才临时放行。可选开机断网和独立 Claude 工具联动。 |
 | [clash-egress-guard](https://github.com/tweetyluckless/clash-egress-guard/blob/cb4cdca848523623bfc5a85c5452cea87353ea2e/README.md) | Clash Verge Rev 整机 | 保护模式固定出口、拒绝 UDP，切回保护时核验出口并做停服务测试。 |
 | [daemon-killer](https://github.com/zhousiru/daemon-killer/blob/6257425febfbe8de2dfa21661b4d819e3d1208e7/README.md) | Clash TUN 与物理网卡 | 防火墙规则在守护进程退出后保留。Windows 按路径豁免核心，保留 DIRECT 分流。 |
 | [ProxyGauge](https://github.com/ValenLan/ProxyGauge/blob/84e08fe3155a8c98b944eeda3a7eabedec049dac/README.md) | 按 Windows 用户保护，支持 ARM64 | 交叉核对多个出口查询源，支持第二出口诊断，界面退出后持久规则仍在。 |
