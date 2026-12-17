@@ -81,15 +81,15 @@
     <div class="links"><a href="https://github.com/makelifeasier/mihomo-kill-switch-windows">GitHub</a><a href="#english" lang="en">English</a></div>
   </nav>
   <header>
-    <div class="platform">WINDOWS 11 x64　 /　 v1.5.0</div>
+    <div class="platform">WINDOWS 11 x64　 /　 v1.5.1</div>
     <h1>Clash Kill Switch</h1>
     <p class="tagline">深度集成 Mihomo 内核的 Windows 多层网络防泄漏系统</p>
     <div class="links">
-      <a class="download" href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.0/Clash-Kill-Switch-v1.5.0-win-x64-Setup.exe">
+      <a class="download" href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.1/Clash-Kill-Switch-v1.5.1-win-x64-Setup.exe">
         <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
         下载 Windows 安装包
       </a>
-      <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.0">更新说明、SHA-256 与源码</a>
+      <a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.1">更新说明、SHA-256 与源码</a>
       <a href="#setup">安装与恢复</a>
     </div>
     <small><span>免费开源 · GPLv3</span>　<span>安装器未签名，请先核对 SHA-256。</span></small>
@@ -112,7 +112,7 @@
     <p>隧道断开时，你希望电脑停止直连。代理仍在线时，你可能只想让某个应用使用指定出口。Clash Kill Switch 可以为整机和单个应用分别设置保护，继续使用你已有的 Clash Verge Rev。</p>
     <dl>
       <div class="mode"><dt>全局保护</dt><dd>锁定上游并启用包层拦截，限制 TUN 消失后流量从物理网卡直接发出。固定节点可使用普通核心。</dd></div>
-      <div class="mode"><dt>规则保护</dt><dd>开启时可自动适配兼容的 Mihomo 核心。受保护的路由变更前，核心先请求服务阻断流量。变更后再核对运行模式、TUN 和防火墙状态。</dd></div>
+      <div class="mode"><dt>规则保护</dt><dd>可自动适配兼容核心。点击首页切换按钮即可在规则和全局保护间切换。程序先断网，自动同步 Clash Verge，核对模式、TUN 和防火墙后再联网。</dd></div>
       <div class="mode"><dt>应用严格出口保护</dt><dd>服务核对专用代理进程、首跳和预期公网 IP。连续两次核验通过才临时放行。首次核验超时或出口不符时，服务会尝试撤销许可并停止旧代理，切断已有连接。</dd></div>
       <div class="mode"><dt>常驻严格保护</dt><dd>退出托盘或重启 Windows 后，整机也能断网待命。此选项默认关闭，与规则保护互斥，开启前请确认能在本机恢复网络。</dd></div>
     </dl>
@@ -129,9 +129,9 @@
   <section id="setup">
     <h2>安装前，请先核对文件</h2>
     <ol>
-      <li>使用 Windows 11 x64 和 Windows PowerShell 5.1。在安装包所在目录运行 <code>Get-FileHash .\安装包文件名.exe</code>，把示例文件名换成实际名称。结果应与<a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.0">发布页</a>的 SHA-256 一致。不一致时请勿运行。</li>
+      <li>使用 Windows 11 x64 和 Windows PowerShell 5.1。在安装包所在目录运行 <code>Get-FileHash .\安装包文件名.exe</code>，把示例文件名换成实际名称。结果应与<a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.1">发布页</a>的 SHA-256 一致。不一致时请勿运行。</li>
       <li>升级前备份配置，退出受保护应用。旧版用户请先按迁移说明处理原有规则和浏览器关联。首次启动默认关闭保护。</li>
-      <li>在 Clash Verge Rev 中选择 Rule 并打开 TUN，再点「选择规则保护」。v1.5.0 内置 Clash Verge Rev 2.6.0 / Mihomo v1.19.35 稳定服务配套核心，2.5.10 / v1.19.33 可按需下载。首次切换请按提示确认。切换会短暂断网并重启客户端，失败时会尝试回退。配套核心已就绪时，再次开启规则保护无需重启客户端。</li>
+      <li>在 Clash Verge Rev 中选择 Rule 并打开 TUN，再点「选择规则保护」。v1.5.1 内置 Clash Verge Rev 2.6.0 / Mihomo v1.19.35 稳定服务配套核心，2.5.10 / v1.19.33 可按需下载。首次切换请按提示确认。切换会短暂断网并重启客户端，失败时会尝试回退。同模式再次开启保护无需重启客户端。双向切换模式时，请先保存编辑，程序可能重启 Clash Verge。</li>
       <li>「防护选项」里的「自动维护配套核心」默认关闭。旧版授权仍限同版，点击「自动维护（仅同版）」可重新授权。授权后，Clash Verge 升级时托盘会在保护空闲时核验版本和签名清单，按需下载匹配的核心。没有匹配包、核验失败或手动恢复原版时，保留当前核心。</li>
       <li>严格出口保护需要服务托管的专用代理。请等到“已就绪”再启动应用。服务托管的应用规则在退出托盘后仍可生效。</li>
     </ol>
