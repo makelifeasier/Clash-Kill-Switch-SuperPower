@@ -25,8 +25,15 @@ function Add-RuntimeFiles([string]$directory, [string[]]$names) {
     }
 }
 
-Add-RuntimeFiles $root @('TrayEntry.ps1','Clash-Kill-Switch.ps1','Tray.ps1','AppProtection.ps1','DesktopIntegration.ps1','ManagedCore.ps1','CoreUpdates.ps1','KillSwitch.cs','MihomoGuard.ico','README.md','LICENSE')
-Add-RuntimeFiles $OutputDirectory @('MihomoAppGuard.exe')
+Add-RuntimeFiles $root @('TrayEntry.ps1','Clash-Kill-Switch.ps1','Tray.ps1','TrayView.ps1','AppProtection.ps1','DesktopIntegration.ps1','ManagedCore.ps1','CoreUpdates.ps1','KillSwitch.cs','MihomoGuard.ico','README.md','PRIVACY.md','LICENSE')
+$privacy = Join-Path $root 'privacy'
+$csc = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$code = @('PrivacyStore.cs','PrivacyFilters.cs','PrivacyProbe.cs','PrivacyForm.cs') | ForEach-Object { Join-Path $privacy $_ }
+& $csc /nologo /codepage:65001 /target:winexe /optimize+ /platform:x64 /r:System.Drawing.dll /r:System.Windows.Forms.dll `
+    "/out:$OutputDirectory\MihomoPrivacy.exe" "/win32icon:$root\MihomoGuard.ico" "/win32manifest:$PSScriptRoot\app.manifest" `
+    "/resource:$privacy\WebRTC.html,WebRTC.html" "$root\KillSwitch.cs" @code
+if ($LASTEXITCODE) { throw 'Browser privacy panel compilation failed.' }
+Add-RuntimeFiles $OutputDirectory @('MihomoAppGuard.exe','MihomoPrivacy.exe')
 if ($ManagedCoreDirectory) {
     Add-RuntimeFiles $ManagedCoreDirectory @('verge-mihomo.exe','managed-core.sha256')
     Add-RuntimeFiles (Join-Path $root 'core') @('MIHOMO-LICENSE.txt','MIHOMO-NOTICE.md')

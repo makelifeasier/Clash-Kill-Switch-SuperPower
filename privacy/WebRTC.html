@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="@LANG@"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clash Kill Switch · WebRTC</title>
+<style>
+body{background:#f3f4f6;font:16px/1.7 "Segoe UI","Microsoft YaHei UI",sans-serif;color:#25324a;margin:10vh auto;max-width:38em;padding:20px}
+main{border:1px solid #d6dce2;border-left:5px solid #0067c0;background:white;padding:24px}
+h1{font-size:1.3em;margin:0}p{margin-bottom:0}small{color:#555}#result{font-weight:600}
+</style>
+<main><h1>Clash Kill Switch · @BROWSER@</h1>
+<p id="result">WebRTC …</p><p id="note"></p><small>127.0.0.1 · ICE / STUN</small></main>
+<script>
+'use strict';
+const zh = '@LANG@' === 'zh', target = '@BROWSER@';
+const t = (cn,en) => zh ? cn : en;
+const messages = {
+  wrong:t('请用选中的浏览器打开链接。','Open this link in the selected browser.'),
+  disabled:t('本页无法使用 WebRTC 点对点连接。','Peer connections are unavailable in this page.'),
+  available:t('本页仍可创建 WebRTC 点对点连接。','Peer connections are still available.'),
+  literal:t('网页能读取本机候选 IP，请检查浏览器策略。','A literal local candidate address was visible to this page.'),
+  masked:t('本次只发现掩码候选地址，不能证明 UDP 已受限。','Only masked candidates observed. UDP restriction is unconfirmed.'),
+  empty:t('未发现候选地址，结果不确定。','No candidates observed. Inconclusive.'),
+  udp:t('本机探针收到 WebRTC UDP 请求，请检查是否存在例外。','The loopback probe received a WebRTC UDP request. Check for exceptions.'),
+  failed:t('检测未完成。请确认检测窗口仍在运行。','Check incomplete. Keep the diagnostic window open.')
+};
+document.getElementById('note').textContent=t('只检查此页面与本机回环，不访问公网，不发送候选地址。请同时核对浏览器的策略页。','This page checks local behavior only. No external servers or address reporting. Also review your browser policy page.');
+async function inspect() {
+  const ua = navigator.userAgent;
+  const brave = navigator.brave && await navigator.brave.isBrave();
+  const family = brave ? 'Brave' : /Firefox\//.test(ua) ? 'Firefox' : /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : '';
+  if (family !== target) return 'wrong';
+  if (typeof RTCPeerConnection === 'undefined') return 'disabled';
+  const pc = new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:@PORT@'}]});
+  try {
+    let result = 'empty';
+    pc.createDataChannel('test');
+    const done = new Promise(resolve => {
+      setTimeout(resolve, 3500);
+      pc.onicecandidate = ({candidate:c}) => {
+        if (!c) return resolve();
+        // An empty candidate is the end-of-generation marker.
+        if (!c.candidate) return;
+        const address = c.address || c.candidate.split(' ')[4] || '';
+        if (address.includes(':') || /^\d+\.\d+\.\d+\.\d+$/.test(address)) result = 'literal';
+        else if (result !== 'literal' && address.endsWith('.local')) result = 'masked';
+        else if (result === 'empty') result = 'available';
+      };
+    });
+    await pc.setLocalDescription(await pc.createOffer());
+    await done;
+    return result;
+  } finally { pc.close(); }
+}
+(async () => {
+  let outcome;
+  try { outcome = await inspect(); } catch (_) { outcome = 'failed'; }
+  try {
+    const response = await fetch(location.pathname + '/' + outcome, {cache:'no-store',credentials:'omit'});
+    if (!response.ok) throw Error();
+    const local = await response.text();
+    if (local === 'udp' && outcome !== 'literal') outcome = 'udp';
+  } catch (_) { outcome = 'failed'; }
+  document.getElementById('result').textContent = messages[outcome];
+})();
+</script></html>

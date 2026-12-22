@@ -172,12 +172,18 @@ internal static class EchoPeer
             {
                 int n = client.Receive(buffer);
                 if (n == 0) break;
-                int sent = 0;
-                while (sent < n) sent += client.Send(buffer, sent, n - sent, SocketFlags.None);
+                // Record receipt before replying. An outbound block or peer reset must not hide a leak.
                 // Keep a short tail so a token split across reads is still recognized.
                 string text = carry + Latin1.GetString(buffer, 0, n);
                 LogTokens(proto, remote, text, seen);
                 carry = text.Length > 33 ? text.Substring(text.Length - 33) : text;
+                int sent = 0;
+                while (sent < n)
+                {
+                    int written = client.Send(buffer, sent, n - sent, SocketFlags.None);
+                    if (written == 0) return;
+                    sent += written;
+                }
             }
         }
         catch (SocketException) { }
@@ -201,10 +207,10 @@ internal static class EchoPeer
             try
             {
                 int n = s.ReceiveFrom(buffer, ref from);
-                s.SendTo(buffer, n, SocketFlags.None, from);
                 string remote = Remote(from);
                 if (LogTokens(listener.Proto, remote, Latin1.GetString(buffer, 0, n), new HashSet<string>()) == 0)
                     Write(listener.Proto, remote, "-");
+                s.SendTo(buffer, n, SocketFlags.None, from);
             }
             catch (SocketException) { } // ICMP port unreachable from an earlier reply surfaces here on Windows
         }

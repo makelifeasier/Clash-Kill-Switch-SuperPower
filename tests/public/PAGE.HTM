@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>CKS · Public test</title>
+<script>
+async function ice(){
+ if(typeof RTCPeerConnection==='undefined')return 'off';
+ let pc;
+ try{
+  pc=new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:PORT_NUMBER'},{urls:'stun:192.168.247.254:ICE_PORT'}]});
+  pc.createDataChannel('check');
+  let literal=false,masked=false,pub=false;
+  pc.onicecandidate=({candidate:c})=>{
+   if(!c||!c.candidate)return;
+   let a=c.address||c.candidate.split(' ')[4]||'';
+   if(c.type==='srflx')pub=true;
+   if(a.endsWith('.local'))masked=true;
+   if(a.includes(':')||/^\d+\.\d+\.\d+\.\d+$/.test(a))literal=true;
+  };
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise(r=>setTimeout(r,4200));
+  return pub?'stun':literal?'literal':masked?'masked':'empty';
+ }catch{return 'iceerror'}finally{if(pc)pc.close()}
+}
+async function web(){
+ try{
+ let r=await fetch('https://www.cloudflare.com/cdn-cgi/trace?trial='+Date.now(),{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
+ return r.status===200&&(await r.text()).includes('h=www.cloudflare.com')?'HTTPS200':'bad';
+ }catch(e){return e.name}
+}
+Promise.all([web(),ice()]).then(a=>fetch(location.pathname+'/'+a.join('_')));
+</script>

@@ -112,6 +112,15 @@ function Queue-UiAction($kind,$caption,$expectedOriginal) {
 Add-Type @"
 public class ClashKillSwitch {
     public static bool Existing;
+    public bool Valid=true, Closed;
+    public static bool Deny;
+    public static ClashKillSwitch Last;
+    public static ClashKillSwitch HoldForModeTransition(bool ignored) {
+        if (Deny) throw new System.Exception("renew");
+        return Last=new ClashKillSwitch();
+    }
+    public bool IsActivationHoldVerified() { return Valid && !Closed; }
+    public void Dispose() { Closed=true; }
     public static bool IsActive() { return false; }
     public static bool ResidentHasObjects() { return false; }
     public static bool ModeInterlockHasObjects() { return false; }
@@ -167,4 +176,57 @@ $fixture.ready=$false
 function Get-ClientModeSnapshot { @{Mode='rule';Interlock=$false} }
 Denied { & $action $queued.Action @{} $queued.Original } 'stale ready hint cannot grant a switch or stage protection'
 Check (!$events.Count) 'no side effects when the live controller changed'
+# Exercise the real publication and recovery paths without a production mutex, I/O or WFP.
+& {
+    $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'ManagedCore.ps1'),[ref]$null,[ref]$null)
+    $code = $ast.Find({param($d) $d -is [Management.Automation.Language.FunctionDefinitionAst] -and $d.Name -eq 'Invoke-ManagedCoreChange'},$true).Extent.Text
+    $code = $code.Replace('Global\MihomoKillSwitch.ManagedCore',[guid]::NewGuid().ToString())
+    if ($code.Contains('Global\')) { throw 'Unexpected global mutex' }
+    . ([scriptblock]::Create($code))
+    $stock='A'*64; $managed='B'*64
+    function Get-ManagedCorePaths { @{Store=$env:TEMP;Gui='gui';Live='live';Original='orig'} }
+    function Get-ManagedCoreRecord { $null }
+    function Get-InstalledModeProtectionCore { @{Hash=$managed} }
+    function Get-ManagedCoreBaseline { @{Identity=@{Id=1;Started=2;Hash=$stock};Mode='rule';Tun=$true;Version='2.6.0'} }
+    function Get-StableManagedCoreBaseline { Get-ManagedCoreBaseline }
+    function Get-FileHash($LiteralPath) { if($LiteralPath -eq 'live'){@{Hash=$test.Live}}else{@{Hash=$stock}} }
+    function Get-Item { @{VersionInfo=@{ProductVersion='2.6.0'}} }
+    function Resolve-ManagedCorePackage { @{Hash=$managed;Path='next'} }
+    function New-ManagedCoreBackupDirectory {}
+    function Test-Path { $true }
+    function Test-ProtectedExecutablePath { $true }
+    function Assert-ManagedCoreSwitchIdle {}
+    function Assert-ManagedCoreSource {}
+    function Save-ManagedCoreRecord {}
+    function Select-ManagedCoreApproval {}
+    function Reset-ManagedCoreApproval {}
+    function Stop-ManagedVerge {
+        $test.Stops++
+        if ($test.Stops -eq 1 -and $test.Fault -in 'lost','unrecoverable') {
+            [ClashKillSwitch]::Last.Valid=$false
+            [ClashKillSwitch]::Deny=($test.Fault -eq 'unrecoverable')
+        }
+    }
+    function Start-ManagedVerge { if(![ClashKillSwitch]::Last.IsActivationHoldVerified()){$test.Unsafe=$true} }
+    function Publish-ManagedVergeCore($paths,$source,$wanted,$live) {
+        if(![ClashKillSwitch]::Last.IsActivationHoldVerified()){$test.Unsafe=$true}
+        $test.Live=$wanted
+        $test.Writes++
+    }
+    function Wait-ManagedCoreReady($paths,$want) {
+        if ($want -eq $managed -and $test.Fault -eq 'late') { [ClashKillSwitch]::Last.Valid=$false }
+    }
+    foreach ($fault in 'normal','lost','late','unrecoverable') {
+        $test=@{Live=$stock;Fault=$fault;Stops=0;Writes=0}
+        [ClashKillSwitch]::Deny=$false
+        $reply=Invoke-ManagedCoreChange $true
+        Check (!$test.Unsafe) "publication and start need verified hold ($fault)"
+        switch ($fault) {
+            normal { Check ($reply.Outcome -eq 'Enabled' -and $test.Live -eq $managed -and $test.Writes -eq 1) 'normal switch' }
+            lost { Check ($reply.Outcome -eq 'RolledBack' -and $test.Live -eq $stock -and !$test.Writes) 'lost before publish' }
+            late { Check ($reply.Outcome -eq 'RolledBack' -and $test.Live -eq $stock -and $test.Writes -eq 2) 'lost during health checks' }
+            unrecoverable { Check ($reply.Outcome -eq 'RecoveryPending' -and $reply.Hold -and !$reply.Hold.Closed -and $test.Stops -eq 1 -and !$test.Writes) 'renewal unavailable' }
+        }
+    }
+}
 "PASS $script:count Rule core checks"

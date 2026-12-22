@@ -16,9 +16,9 @@ using System.Windows.Forms;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("1.5.4.0")]
-[assembly: AssemblyFileVersion("1.5.4.0")]
-[assembly: AssemblyInformationalVersion("1.5.4")]
+[assembly: AssemblyVersion("1.8.0.0")]
+[assembly: AssemblyFileVersion("1.8.0.0")]
+[assembly: AssemblyInformationalVersion("1.8.0")]
 
 namespace MihomoKillSwitchSetup
 {
@@ -35,7 +35,7 @@ namespace MihomoKillSwitchSetup
         internal const string AppTitle = "Clash Kill Switch";
         internal const string LegacyTitle = "Mihomo Kill Switch";
         internal static string SetupTitle { get { return AppTitle + (IsZh ? " 安装向导" : " Setup"); } }
-        internal static string Subtitle { get { return IsZh ? "Windows WFP 内核级防直连保护 · v1.5.4" : "Windows WFP Kernel-Level Leak Protection · v1.5.4"; } }
+        internal static string Subtitle { get { return IsZh ? "Windows WFP 内核级防直连保护 · v1.8.0" : "Windows WFP Kernel-Level Leak Protection · v1.8.0"; } }
         internal static string Desc { get { return IsZh ? "为 Clash Verge Rev 提供整机断流、规则切换保护和指定应用的出口 IP 核验。" : "Protect your PC during Clash Verge Rev mode changes and verify the exit IP for selected apps."; } }
         internal static string PathLabel { get { return IsZh ? "安装位置（受保护目录）" : "Install Location (Protected Directory)"; } }
         internal static string Browse { get { return IsZh ? "浏览..." : "Browse..."; } }
@@ -46,7 +46,7 @@ namespace MihomoKillSwitchSetup
         internal static string BtnInstall { get { return IsZh ? "立即安装" : "Install"; } }
         internal static string BtnCancel { get { return IsZh ? "取消" : "Cancel"; } }
         internal static string BtnClose { get { return IsZh ? "完成" : "Finish"; } }
-        internal static string Installing { get { return IsZh ? "正在校验目录并安全部署文件..." : "Validating directory and staging files..."; } }
+        internal static string Installing { get { return IsZh ? "正在部署并检查托盘，首次系统安全检查可能需要几秒钟…" : "Staging files and checking the tray. Initial security checks may take a few seconds…"; } }
         internal static string InstallOk { get { return IsZh ? "安装已完成！" : "Installation complete!"; } }
         internal static string InstallSubOk { get { return IsZh ? "已登记到 Windows「已安装的应用」。如需保护，请打开托盘手动开启并确认状态。" : "Registered in Windows Installed Apps. If needed, open the tray, turn on protection and verify the status."; } }
         internal static string ErrTitle { get { return IsZh ? "安装出错" : "Setup Error"; } }
@@ -98,17 +98,25 @@ namespace MihomoKillSwitchSetup
         private CheckBox chkLaunch;
         private Button installBtn;
         private Button cancelBtn;
+        private Button removeBtn;
+        private readonly string registeredDir;
+        private readonly string registeredVersion;
         private ProgressRing ring;
         private Label statusLbl;
         private SizeF displayScale;
         private bool finished = false;
         private string installedDir = "";
 
-        public SetupForm()
+        public SetupForm() : this(Program.ReadInstallation()) { }
+
+        internal SetupForm(Tuple<string, string> registration)
         {
+            registeredDir = registration.Item1;
+            registeredVersion = registration.Item2;
             SuspendLayout();
             AutoScaleMode = AutoScaleMode.None;
-            Text = L10n.SetupTitle;
+            Text = registeredDir == null ? L10n.SetupTitle :
+                L10n.AppTitle + (L10n.IsZh ? " 维护" : " Maintenance");
             ClientSize = new Size(540, 438);
             BackColor = WinBg;
             ForeColor = TextPrimary;
@@ -308,6 +316,29 @@ namespace MihomoKillSwitchSetup
             cancelBtn.SetBounds(430, 384, 90, 34);
             cancelBtn.Click += (s, e) => Close();
             Controls.Add(cancelBtn);
+
+            if (registeredDir != null)
+            {
+                pathBox.Text = registeredDir;
+                pathBox.ReadOnly = true;
+                browseBtn.Enabled = false;
+                bool upgrade = Program.IsUpgrade(registeredVersion);
+                desc.Text = L10n.IsZh
+                    ? "已安装 v" + registeredVersion + "。升级或修复会重新部署程序和服务，保留现有配置。卸载前会检查保护状态和原核心。"
+                    : "Installed v" + registeredVersion + ". Upgrade or repair reinstalls the app and service, keeping settings. Removal checks protection and the original core.";
+                installBtn.Text = upgrade ? (L10n.IsZh ? "升级" : "Upgrade") : (L10n.IsZh ? "修复安装" : "Repair");
+                chkDesktop.Checked = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), L10n.AppTitle + ".lnk"));
+                removeBtn = new Button { Text = L10n.IsZh ? "卸载" : "Uninstall",
+                    FlatStyle = FlatStyle.Flat, BackColor = CardBg, Cursor = Cursors.Hand };
+                removeBtn.FlatAppearance.BorderColor = cancelBtn.FlatAppearance.BorderColor;
+                removeBtn.SetBounds(20, 384, 102, 34);
+                removeBtn.Click += (sender, args) => {
+                    try { if (Program.RunUninstallEntry()) Close(); }
+                    catch (Exception ex) { MessageBox.Show(this, ex.Message, L10n.UninstallTitle, MessageBoxButtons.OK, MessageBoxIcon.Error); }
+                };
+                Controls.Add(removeBtn);
+                statusLbl.SetBounds(132, 391, 184, 20);
+            }
         }
 
         private bool installing;
@@ -331,24 +362,10 @@ namespace MihomoKillSwitchSetup
             string targetDir = pathBox.Text.Trim();
             if (string.IsNullOrEmpty(targetDir)) return;
 
-            try
-            {
-                Program.CheckProtectionOffBeforeInstall();
-                if (Program.RequiresLegacyBrowserNotice(ValidateProtectedTarget(targetDir)) &&
-                    MessageBox.Show(this, L10n.IsZh
-                        ? "升级会移除旧外链组件，保留旧专用 Firefox 和资料。迁移完成前请勿启动该浏览器。是否继续？"
-                        : "Upgrade retires the old dispatcher and preserves Firefox and its data. Do not use that browser before migration. Continue?",
-                        L10n.SetupTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ex.Message, L10n.SetupTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
             bool makeDesktop = chkDesktop.Checked;
             bool makeStartMenu = chkStartMenu.Checked;
 
+            if (removeBtn != null) removeBtn.Visible = false;
             installBtn.Enabled = false;
             cancelBtn.Enabled = false;
             browseBtn.Enabled = false;
@@ -367,7 +384,16 @@ namespace MihomoKillSwitchSetup
 
             try
             {
-                await Task.Run(() => PerformInstall(targetDir, makeDesktop, makeStartMenu));
+                bool legacy = await Task.Run(() => {
+                    Program.CheckProtectionOffBeforeInstall();
+                    return Program.RequiresLegacyBrowserNotice(ValidateProtectedTarget(targetDir));
+                });
+                if (legacy && MessageBox.Show(this, L10n.IsZh
+                    ? "升级会移除旧外链组件，保留旧专用 Firefox 和资料。迁移完成前请勿启动该浏览器。是否继续？"
+                    : "Upgrade retires the old dispatcher and preserves Firefox and its data. Do not use that browser before migration. Continue?",
+                    L10n.SetupTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                    throw new OperationCanceledException(L10n.IsZh ? "已取消" : "Cancelled");
+                await Task.Run(() => PerformInstall(targetDir, makeDesktop, makeStartMenu, legacy));
                 installedDir = targetDir;
                 finished = true;
                 spin.Stop();
@@ -390,11 +416,16 @@ namespace MihomoKillSwitchSetup
                 statusLbl.Text = ex.Message;
                 installBtn.Enabled = true;
                 cancelBtn.Enabled = true;
-                browseBtn.Enabled = true;
+                if (removeBtn != null)
+                {
+                    removeBtn.Visible = true;
+                    SetScaledBounds(statusLbl, 132, 391, 184, 20);
+                }
+                browseBtn.Enabled = registeredDir == null;
                 pathBox.Enabled = true;
                 chkDesktop.Enabled = true;
                 chkStartMenu.Enabled = true;
-                MessageBox.Show(this, ex.Message, L10n.ErrTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (!(ex is OperationCanceledException)) MessageBox.Show(this, ex.Message, L10n.ErrTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {
@@ -454,13 +485,24 @@ namespace MihomoKillSwitchSetup
             File.SetAttributes(path, attributes == 0 ? FileAttributes.Normal : attributes);
         }
 
-        internal static void PerformInstall(string rawTargetDir, bool desktopShortcut, bool startMenuShortcut)
+        internal static void PerformInstall(string rawTargetDir, bool desktopShortcut, bool startMenuShortcut, bool legacyConsent = false)
+        {
+            using (ClashPrivacy.PrivacyStore.Lock()) InstallLocked(rawTargetDir, desktopShortcut, startMenuShortcut, legacyConsent);
+        }
+
+        private static void InstallLocked(string rawTargetDir, bool desktopShortcut, bool startMenuShortcut, bool legacyConsent)
         {
             string targetDir = ValidateProtectedTarget(rawTargetDir);
+            Program.CheckInstallTarget(targetDir);
+            if (!legacyConsent && Program.RequiresLegacyBrowserNotice(targetDir))
+                throw new InvalidOperationException("The previous installation changed. Reopen Setup.");
             Program.CheckAppGuardServiceLocation(targetDir);
             string[] legacy = Program.LegacyFiles(targetDir);
             string tag = Guid.NewGuid().ToString("N").Substring(0, 8);
-            string stagingDir = targetDir + ".staging-" + tag;
+            // Only run the installation check from a fresh directory under Program Files.
+            string stagingDir = ValidateProtectedTarget(Path.Combine(Environment.GetFolderPath(
+                Environment.SpecialFolder.ProgramFiles), "ClashKill.staging-" + Guid.NewGuid().ToString("N")));
+            if (Directory.Exists(stagingDir)) throw new InvalidOperationException("Staging directory already exists.");
             string backupDir = targetDir + ".backup-" + tag;
             List<string> installedFiles = new List<string>();
             var backedUpFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -478,6 +520,7 @@ namespace MihomoKillSwitchSetup
             try
             {
                 Directory.CreateDirectory(stagingDir);
+                ApplyProtectedAcl(stagingDir);
                 using (Stream zipStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
                 {
                     if (zipStream == null) throw new InvalidOperationException("Missing embedded payload.");
@@ -496,6 +539,7 @@ namespace MihomoKillSwitchSetup
                 }
                 if (installedFiles.Count == 0) throw new InvalidOperationException("Embedded payload was empty.");
                 Program.VerifyManagedCorePayload(stagingDir);
+                Program.VerifyStagedTray(stagingDir);
                 // The installer can be launched from a read-only ISO. Its installed copy must remain replaceable.
                 string stagedUninstaller = Path.Combine(stagingDir, UninstallerFileName);
                 File.Copy(Assembly.GetExecutingAssembly().Location, stagedUninstaller, false);
@@ -522,7 +566,12 @@ namespace MihomoKillSwitchSetup
 
                 try
                 {
-                    Program.StopRunningTrayForInstallDir(targetDir);
+                    using (Program.LockCoreForRemoval())
+                    {
+                        Program.CheckProtectionOffBeforeInstall();
+                        Program.StopRunningTrayForInstallDir(targetDir);
+                        Program.CheckProtectionOffBeforeInstall();
+                    }
                     // Upgrade: stopping the service leaves persistent application rules in place (fail closed).
                     serviceWasOwned = Program.AppGuardServiceOwnedBy(targetDir);
                     serviceWasStopped = Program.StopAppGuardService(targetDir);
@@ -590,7 +639,10 @@ namespace MihomoKillSwitchSetup
                         CreateShortcut(startLink, Program.SystemPsExe, psArgs, targetDir, icoPath, true);
                         SaveShortcutForRollback(uninstallLink, undoPublication);
                         CreateShortcut(uninstallLink, uninstallExe, "--uninstall", targetDir, icoPath, true);
-                        string recoveryLink = Path.Combine(smDir, L10n.RecoveryTitle + ".lnk");
+                        string maintenanceLink = Path.Combine(smDir, "Clash Kill Switch Maintenance.lnk");
+                    SaveShortcutForRollback(maintenanceLink, undoPublication);
+                    CreateShortcut(maintenanceLink, uninstallExe, "--maintenance", targetDir, icoPath, true);
+                    string recoveryLink = Path.Combine(smDir, L10n.RecoveryTitle + ".lnk");
                         SaveShortcutForRollback(recoveryLink, undoPublication);
                         CreateShortcut(recoveryLink, uninstallExe, Program.ResidentRecoveryArg, targetDir, icoPath, true);
                     }
@@ -599,12 +651,13 @@ namespace MihomoKillSwitchSetup
                     using (RegistryKey key = Registry.LocalMachine.CreateSubKey(Program.UninstallRegPath))
                     {
                         key.SetValue("DisplayName", L10n.AppTitle);
-                        key.SetValue("DisplayVersion", "1.5.4");
+                        key.SetValue("DisplayVersion", "1.8.0");
                         key.SetValue("Publisher", L10n.AppTitle);
                         key.SetValue("InstallLocation", targetDir);
                         key.SetValue("DisplayIcon", icoPath);
                         key.SetValue("UninstallString", "\"" + uninstallExe + "\" --uninstall");
-                        key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                        key.SetValue("ModifyPath", "\"" + uninstallExe + "\" --maintenance");
+                    key.SetValue("NoModify", 0, RegistryValueKind.DWord);
                         key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
                         if (installedFiles.Contains(Program.AppGuardExeName)) key.SetValue("AppGuardService", Program.AppGuardServiceName);
                     }
@@ -710,7 +763,7 @@ namespace MihomoKillSwitchSetup
                     return;
                 }
                 foreach (string name in new[] { "DisplayName", "DisplayVersion", "Publisher", "InstallLocation", "DisplayIcon",
-                    "UninstallString", "NoModify", "NoRepair", "AppGuardService" })
+                    "UninstallString", "ModifyPath", "NoModify", "NoRepair", "AppGuardService" })
                 {
                     object value = previous.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
                     RegistryValueKind kind = value == null ? RegistryValueKind.Unknown : previous.GetValueKind(name);
@@ -757,7 +810,7 @@ namespace MihomoKillSwitchSetup
             }
         }
 
-        private static Process LaunchTray(string targetDir)
+        internal static Process LaunchTray(string targetDir)
         {
             string trayEntry = Path.Combine(targetDir, "TrayEntry.ps1");
             if (!File.Exists(trayEntry)) return null;
@@ -773,12 +826,11 @@ namespace MihomoKillSwitchSetup
         }
     }
 
-    internal static class Program
+    internal static partial class Program
     {
         internal const string ResidentRecoveryArg = "--emergency-release-resident";
         internal const string UninstallRegPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MihomoKillSwitch";
         internal static string SystemPsExe { get { return Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"); } }
-        internal static string SchtasksExe { get { return Path.Combine(Environment.SystemDirectory, "schtasks.exe"); } }
 
         [DllImport("fwpuclnt.dll")] private static extern uint FwpmEngineOpen0(string s, uint auth, IntPtr id, IntPtr sess, out IntPtr engine);
         [DllImport("fwpuclnt.dll")] private static extern uint FwpmEngineClose0(IntPtr engine);
@@ -826,18 +878,34 @@ namespace MihomoKillSwitchSetup
                 catch (Exception ex) { Console.Error.WriteLine(ex.Message); }
                 return;
             }
-            if (args.Length > 0 && string.Equals(args[0], "--uninstall", StringComparison.OrdinalIgnoreCase))
+            try
             {
-                RunUninstallEntry();
-                return;
+                if (args.Length == 2 && args[0] == "--uninstall-worker")
+                {
+                    if (!IsMaintenanceWorker()) throw new InvalidOperationException("Invalid uninstall worker.");
+                    PerformUninstall(args[1]);
+                    return;
+                }
+                bool maintenance = args.Length == 1 && args[0] == "--maintenance";
+                bool remove = args.Length == 1 && args[0] == "--uninstall";
+                if (args.Length > 0 && !maintenance && !remove) { Environment.ExitCode = 2; return; }
+                var installed = ReadInstallation();
+                bool localCopy = IsInstalledCopy(Assembly.GetExecutingAssembly().Location, installed.Item1);
+                if (remove || (args.Length == 0 && localCopy))
+                {
+                    if (!RunUninstallEntry()) Environment.ExitCode = 1;
+                    return;
+                }
+                if (maintenance && installed.Item1 == null) throw new InvalidOperationException(L10n.UninstallNoReceipt);
+                if (localCopy) { StartMaintenanceWorker("--maintenance"); return; }
+                Application.Run(new SetupForm(installed));
             }
-            if (args.Length > 1 && string.Equals(args[0], "--uninstall-worker", StringComparison.OrdinalIgnoreCase))
+            catch (Exception ex)
             {
-                RunUninstallWorker(args[1]);
-                return;
+                Environment.ExitCode = 1;
+                MessageBox.Show(ex.Message, L10n.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
-            if (args.Length != 0) { Environment.ExitCode = 2; return; }
-            Application.Run(new SetupForm());
+            finally { CleanupMaintenanceWorker(); }
         }
 
         // An older release may own a web dispatcher. Never orphan a registered handler.
@@ -938,6 +1006,43 @@ namespace MihomoKillSwitchSetup
                 throw new InvalidOperationException(L10n.IsZh
                     ? "检测到常驻严格保护规则，卸载已暂停。请先关闭敏感应用，再在托盘中关闭常驻严格保护。托盘不可用时，请在开始菜单运行「解除常驻严格保护」，或以管理员身份运行安装包并附加 --emergency-release-resident，确认后重试。"
                     : "Resident strict protection filters detected. Uninstall paused. Close sensitive apps and disable resident strict protection in the tray. If the tray is unavailable, choose Release Resident Strict Protection from Start or run the installer with --emergency-release-resident as administrator, confirm and retry.");
+        }
+
+        internal static void RequireTrayCheck(int exitCode, string output, string errors)
+        {
+            if (exitCode != 0 || !string.IsNullOrWhiteSpace(errors) || (output ?? "").Trim() != "CLASHKILL_TRAY_OK")
+                throw new InvalidOperationException(L10n.IsZh
+                    ? "托盘启动检查未通过。请检查系统脚本策略与安装包，原安装未改动。"
+                    : "The tray check failed. Check the script policy and installer. The previous installation was not changed.");
+        }
+
+        // Perform normal PowerShell and tray trust checks before stopping anything on upgrade.
+        internal static void VerifyStagedTray(string directory)
+        {
+            string system = Path.GetDirectoryName(SystemPsExe);
+            var start = new ProcessStartInfo {
+                FileName = SystemPsExe,
+                Arguments = "-NoLogo -NoProfile -NonInteractive -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File \"" +
+                    Path.Combine(directory, "TrayEntry.ps1") + "\" -CheckInstallation",
+                WorkingDirectory = system, UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            start.EnvironmentVariables["PSModulePath"] = Path.Combine(system, "Modules");
+            using (Process process = Process.Start(start))
+            {
+                if (process == null) throw new InvalidOperationException("Could not start Windows PowerShell.");
+                var output = process.StandardOutput.ReadToEndAsync();
+                var errors = process.StandardError.ReadToEndAsync();
+                if (!process.WaitForExit(60000))
+                {
+                    try { process.Kill(); process.WaitForExit(5000); } catch (InvalidOperationException) { }
+                    throw new InvalidOperationException(L10n.IsZh ? "托盘启动检查超时，原安装未改动。" :
+                        "Tray check timed out. The previous installation was not changed.");
+                }
+                if (!Task.WaitAll(new Task[] { output, errors }, 2000))
+                    throw new InvalidOperationException("Could not read the tray check result.");
+                RequireTrayCheck(process.ExitCode, output.Result, errors.Result);
+            }
         }
 
         internal static void VerifyManagedCorePayload(string directory)
@@ -1267,7 +1372,7 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
                 if (uninstall)
                 {
                     // Close a race with an enable request accepted after the initial preflight.
-                    CheckResidentBeforeUninstall();
+                    RequireIdleForRemoval();
                     ClashKillSwitch.PruneResidentSublayer();
                 }
                 if (!owned) return null;
@@ -1307,18 +1412,8 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
         internal static void RemoveAppGuardMachineState(List<string> failures)
         {
             string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MihomoKillSwitch");
-            if (!Directory.Exists(dir)) return;
-            foreach (string name in new[] { "app-policy.json", "mode-interlock.json" })
-            {
-                string policy = Path.Combine(dir, name);
-                try { if (File.Exists(policy)) File.Delete(policy); } catch { failures.Add(policy); }
-            }
-            foreach (string sub in new[] { "pending", "protected-run" })
-            {
-                string p = Path.Combine(dir, sub);
-                try { if (Directory.Exists(p)) Directory.Delete(p, true); } catch { failures.Add(p); }
-            }
-            try { if (Directory.GetFileSystemEntries(dir).Length == 0) Directory.Delete(dir, false); } catch { }
+            try { CleanMachineDirectory(dir); }
+            catch (Exception ex) { failures.Add(dir + " (" + ex.Message + ")"); }
         }
 
         private static InvalidOperationException ProtectionStatusUnavailable(uint errorCode)
@@ -1334,8 +1429,20 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
 
         internal static void StopRunningTrayForInstallDir(string installDir)
         {
+            ContactTray(installDir, false, false);
+        }
+
+        private static void StopLegacyTray(string installDir)
+        {
+            if (!Directory.Exists(installDir)) return;
+            // Older trays cannot acknowledge an idle close. Never tear down a temporary block.
+            foreach (var layer in ClashKillSwitch.AuditHighWeightSublayers(UInt16.MaxValue))
+                if (layer.Name == "Clash Kill Switch mode transition")
+                    throw new InvalidOperationException(L10n.IsZh ? "临时阻断仍在生效，已暂停维护。"
+                        : "A temporary traffic block is active. Maintenance paused.");
             string escapedDir = installDir.TrimEnd('\\').Replace("'", "''");
-            string script = "$ErrorActionPreference='Stop'; $pat = [regex]::Escape('" + escapedDir + "') + '\\\\(?:TrayEntry|Clash-Kill-Switch)\\.ps1'; " +
+            string script = "$ErrorActionPreference='Stop'; $pat = '\\s-File\\s+\"?' + [regex]::Escape('" + escapedDir +
+                "') + '\\\\(?:TrayEntry\\.ps1\"?|Clash-Kill-Switch\\.ps1\"?\\s+-Tray)(?:\\s+-AutoEnable)?\\s*$'; " +
                 "$procs = @(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine -match $pat }); " +
                 "foreach ($pr in $procs) { Stop-Process -Id $pr.ProcessId -Force -ErrorAction Stop }; " +
                 "Start-Sleep -Milliseconds 300; " +
@@ -1370,65 +1477,11 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
                     string tgt = (scType.InvokeMember("TargetPath", BindingFlags.GetProperty, null, sc, null) as string) ?? "";
                     string arg = (scType.InvokeMember("Arguments", BindingFlags.GetProperty, null, sc, null) as string) ?? "";
                     Marshal.FinalReleaseComObject(sc);
-                    return tgt.IndexOf(installDir, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                           arg.IndexOf(installDir, StringComparison.OrdinalIgnoreCase) >= 0;
+                    return OwnedShortcut(tgt, arg, installDir);
                 }
                 finally { Marshal.FinalReleaseComObject(shell); }
             }
-            catch { return false; }
-        }
-
-        private static void RunUninstallEntry()
-        {
-            string installDir = null;
-            using (RegistryKey key = Registry.LocalMachine.OpenSubKey(UninstallRegPath))
-            {
-                if (key != null) installDir = key.GetValue("InstallLocation") as string;
-            }
-            if (string.IsNullOrEmpty(installDir) || !Directory.Exists(installDir) || !File.Exists(Path.Combine(installDir, "install-manifest.txt")))
-            {
-                MessageBox.Show(L10n.UninstallNoReceipt, L10n.UninstallTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
-            }
-            SetupForm.ValidateProtectedTarget(installDir);
-            if (MessageBox.Show(L10n.UninstallAsk, L10n.UninstallTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-                return;
-
-            string workerDir = SetupForm.ValidateProtectedTarget(
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MihomoKillSwitch-Uninstall-" + Guid.NewGuid().ToString("N").Substring(0, 8)));
-            if (Directory.Exists(workerDir))
-                throw new InvalidOperationException("Unexpected existing uninstall worker directory.");
-            Directory.CreateDirectory(workerDir);
-            SetupForm.ApplyProtectedAcl(workerDir);
-            string workerExe = Path.Combine(workerDir, "mks-uninst.exe");
-            File.Copy(Assembly.GetExecutingAssembly().Location, workerExe, true);
-            SetupForm.ClearUninstallerReadOnly(workerExe);
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = workerExe,
-                Arguments = "--uninstall-worker \"" + installDir + "\"",
-                UseShellExecute = false
-            });
-        }
-
-        private static void RunUninstallWorker(string argInstallDir)
-        {
-            try { PerformUninstall(argInstallDir); }
-            finally
-            {
-                string selfExe = Assembly.GetExecutingAssembly().Location;
-                string selfDir = Path.GetDirectoryName(selfExe);
-                if (!string.IsNullOrEmpty(selfDir) &&
-                    Path.GetFileName(selfExe).Equals("mks-uninst.exe", StringComparison.OrdinalIgnoreCase) &&
-                    Path.GetFileName(selfDir).StartsWith("MihomoKillSwitch-Uninstall-", StringComparison.OrdinalIgnoreCase))
-                {
-                    bool fileScheduled = MoveFileEx(selfExe, null, 4);
-                    bool dirScheduled = MoveFileEx(selfDir, null, 4);
-                    if (!fileScheduled || !dirScheduled)
-                        MessageBox.Show("Could not schedule cleanup of the temporary uninstall worker:\n" + selfDir,
-                            L10n.UninstallTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
-            }
+            catch (Exception ex) { throw new IOException("Could not verify shortcut: " + lnkPath, ex); }
         }
 
         // Keep the protocol handler installed as long as an account may still select it.
@@ -1478,23 +1531,29 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
                 ? "仍有 Windows 账户注册了 Claude 外链分派。请登录该账户，将 HTTP 和 HTTPS 恢复给 Edge，然后运行 Manage-Dispatcher.ps1 -Action Remove，再重试卸载。"
                 : "A Windows account still has Claude link routing registered. Sign into that account, restore HTTP and HTTPS to Edge, then run Manage-Dispatcher.ps1 -Action Remove before uninstalling.");
         }
-        private static string[] ReadOwnedUninstallNames(string[] entries)
-        {
-            string[] names = Array.ConvertAll(entries, entry =>
-                string.IsNullOrWhiteSpace(entry) ? "" : Path.GetFileName(entry.Trim()));
-            if (!Array.Exists(names, name => !string.IsNullOrEmpty(name) &&
-                !string.Equals(name, "install-manifest.txt", StringComparison.OrdinalIgnoreCase)))
-                throw new ArgumentException("The install manifest contains no owned files.", "entries");
-            return names;
-        }
-
         private static void UninstallNotice(bool quiet, string message, string caption, MessageBoxButtons buttons, MessageBoxIcon icon)
         {
+            if (icon != MessageBoxIcon.Information) Environment.ExitCode = 1;
             if (!quiet) MessageBox.Show(message, caption, buttons, icon);
             else if (icon != MessageBoxIcon.Information) throw new InvalidOperationException(message);
         }
 
         private static void PerformUninstall(string argInstallDir, bool quiet = false)
+        {
+            try
+            {
+                using (ClashPrivacy.PrivacyStore.Lock()) UninstallLocked(argInstallDir, quiet);
+            }
+            catch (Exception ex)
+            {
+                if (quiet) throw;
+                UninstallNotice(false, (L10n.IsZh ? "卸载未完成。请处理下列问题后重试，必要时用原安装包修复。\n" :
+                    "Uninstall incomplete. Resolve the issue below and retry, or repair from the original installer.\n") +
+                    ex.Message, L10n.UninstallTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private static void UninstallLocked(string argInstallDir, bool quiet)
         {
             System.Threading.Thread.Sleep(500);
             string hklmDir = null;
@@ -1509,6 +1568,7 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
                 return;
             }
             string installDir = SetupForm.ValidateProtectedTarget(hklmDir);
+            CheckInstallTarget(installDir);
             string manifestPath = Path.Combine(installDir, "install-manifest.txt");
             if (!Directory.Exists(installDir) || !File.Exists(manifestPath))
             {
@@ -1521,7 +1581,12 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
             try
             {
                 ownedFiles = File.ReadAllLines(manifestPath);
-                ownedNames = ReadOwnedUninstallNames(ownedFiles);
+                var packaged = PackagedNames();
+                ownedNames = ReadOwnedUninstallNames(ownedFiles, packaged);
+                var listed = new HashSet<string>(ownedNames, StringComparer.OrdinalIgnoreCase);
+                foreach (string item in packaged)
+                    if (!listed.Contains(item) && File.Exists(Path.Combine(installDir, item)))
+                        throw new ArgumentException(L10n.UninstallNoReceipt);
             }
             catch (Exception ex)
             {
@@ -1570,7 +1635,36 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
                     L10n.UninstallTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
+            CheckRemovableFiles(installDir, ownedNames, false);
+            string logon = ReadLogonXml();
+            using (var identity = WindowsIdentity.GetCurrent())
+                if (!OwnsLogonTask(logon, installDir, identity.User.Value, identity.Name)) logon = null;
+            // Never leave persistent browser blocks without their recovery UI.
+            var privacy = new ClashPrivacy.PrivacyStore(new ClashPrivacy.Machine(), L10n.IsZh);
+            if (privacy.HasChanges())
+            {
+                if (!quiet && MessageBox.Show(L10n.IsZh
+                        ? "卸载会恢复本工具管理的浏览器设置、UDP 限制和 IPv6 设置，保留外部改动。请先关闭敏感应用。浏览器需要重开，系统级更改需重启 Windows。继续卸载吗？"
+                        : "Uninstall will restore owned browser, UDP and IPv6 settings, keeping external edits. Close sensitive apps first. Restart browsers and reboot after system changes. Continue?",
+                    L10n.UninstallTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                    return;
+            }
+            if (CheckCore(installDir)) ContactTray(installDir, true, quiet);
+            using (LockCoreForRemoval())
+            {
+                if (CheckCore(installDir)) throw CoreUnconfirmed();
+                FinishRemoval(installDir, ownedNames, logon, quiet, failures, privacy);
+            }
+        }
+
+        static void FinishRemoval(string installDir, string[] ownedNames, string logon, bool quiet, List<string> failures,
+            ClashPrivacy.PrivacyStore privacy)
+        {
+            RequireIdleForRemoval();
             StopRunningTrayForInstallDir(installDir);
+            RequireIdleForRemoval();
+            if (privacy.HasChanges()) privacy.RestoreAll();
+            RemoveVerifiedTask(logon, ReadLogonXml, DeleteLogonTask);
             string serviceFailure = RemoveAppGuardService(installDir, true);
             if (serviceFailure != null)
             {
@@ -1579,40 +1673,8 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
             }
             StopProductProcesses(installDir);
 
-            // Only remove ClashKillSwitch-AutoStart if its XML points to this installDir
-            try
-            {
-                ProcessStartInfo qInfo = new ProcessStartInfo
-                {
-                    FileName = SchtasksExe,
-                    Arguments = "/Query /TN \"ClashKillSwitch-AutoStart\" /XML",
-                    RedirectStandardOutput = true,
-                    WindowStyle = ProcessWindowStyle.Hidden,
-                    CreateNoWindow = true,
-                    UseShellExecute = false
-                };
-                using (Process qp = Process.Start(qInfo))
-                {
-                    string xml = qp.StandardOutput.ReadToEnd();
-                    qp.WaitForExit(4000);
-                    if (qp.ExitCode == 0 && xml.IndexOf(installDir, StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        using (Process dp = Process.Start(new ProcessStartInfo
-                        {
-                            FileName = SchtasksExe,
-                            Arguments = "/Delete /TN \"ClashKillSwitch-AutoStart\" /F",
-                            WindowStyle = ProcessWindowStyle.Hidden,
-                            CreateNoWindow = true,
-                            UseShellExecute = false
-                        }))
-                        {
-                            if (!dp.WaitForExit(4000) || dp.ExitCode != 0)
-                                failures.Add("ScheduledTask: ClashKillSwitch-AutoStart");
-                        }
-                    }
-                }
-            }
-            catch { }
+            CheckRemovableFiles(installDir, ownedNames, true);
+            if (CheckCore(installDir)) throw CoreUnconfirmed();
 
             // Older releases used localized desktop links and a different Start menu folder.
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
@@ -1639,53 +1701,21 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
                 try { if (Directory.GetFileSystemEntries(smDir).Length == 0) Directory.Delete(smDir, false); } catch { }
             }
 
-            foreach (string name in ownedNames)
-            {
-                if (string.IsNullOrEmpty(name)) continue;
-                if (string.Equals(name, "install-manifest.txt", StringComparison.OrdinalIgnoreCase)) continue;
-                string fp = Path.Combine(installDir, name);
-                if (File.Exists(fp))
-                {
-                    try
-                    {
-                        if (string.Equals(name, SetupForm.UninstallerFileName, StringComparison.OrdinalIgnoreCase))
-                            SetupForm.ClearUninstallerReadOnly(fp);
-                        File.Delete(fp);
-                    }
-                    catch { failures.Add(fp); }
-                }
-            }
+            if (failures.Count == 0) RemoveAppGuardMachineState(failures);
+            if (failures.Count != 0) throw new IOException(String.Join("\n", failures.ToArray()));
+            RemoveCoreCache(installDir);
+            RemovePayload(installDir, ownedNames);
+            CommitRemoval(installDir, () => Registry.LocalMachine.DeleteSubKeyTree(UninstallRegPath, true));
 
-            RemoveAppGuardMachineState(failures);
-
-            if (failures.Count > 0)
-            {
-                UninstallNotice(quiet, "Uninstall incomplete (receipt and manifest preserved for retry):\n" + string.Join("\n", failures.ToArray()), L10n.UninstallTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            try { File.Delete(manifestPath); } catch { failures.Add(manifestPath); }
-            if (failures.Count > 0)
-            {
-                UninstallNotice(quiet, "Uninstall incomplete (receipt and manifest preserved for retry):\n" + string.Join("\n", failures.ToArray()), L10n.UninstallTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
+            string message = L10n.UninstallDone;
             try
             {
-                Registry.LocalMachine.DeleteSubKeyTree(UninstallRegPath, true);
+                if (Directory.GetFileSystemEntries(installDir).Length == 0) Directory.Delete(installDir, false);
+                else message += (L10n.IsZh ? "\n已保留个人配置或其他文件，位置为\n" : "\nSettings or other files kept in\n") + installDir;
             }
-            catch (Exception regEx)
-            {
-                string restoreErr = "";
-                try { File.WriteAllLines(manifestPath, ownedFiles); }
-                catch (Exception wEx) { restoreErr = "\nAlso failed to restore manifest: " + wEx.Message; }
-                UninstallNotice(quiet, "Failed to remove uninstall registry key: " + regEx.Message + restoreErr, L10n.UninstallTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            try { if (Directory.GetFileSystemEntries(installDir).Length == 0) Directory.Delete(installDir, false); } catch { }
-            UninstallNotice(quiet, L10n.UninstallDone, L10n.UninstallTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            catch (IOException) { message += "\n" + installDir; }
+            catch (UnauthorizedAccessException) { message += "\n" + installDir; }
+            UninstallNotice(quiet, message, L10n.UninstallTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
     }
 }

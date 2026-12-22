@@ -7,8 +7,8 @@ function T ($zh,$en) { $en }
 function Set-SecondaryButtonStyle($button) {}
 $networkPage=[Windows.Forms.Panel]::new()
 $networkPage.SetBounds(0,0,572,368)
-$optsGroup=[Windows.Forms.Panel]::new()
-$optsGroup.SetBounds(0,0,548,352)
+$startupCard=[Windows.Forms.Panel]::new()
+$startupCard.SetBounds(2,220,542,96)
 $script:saved=$false
 $script:opened=@()
 $script:state='Absent'
@@ -53,5 +53,5 @@ try {
     "PASS $script:count standalone shortcut checks"
 } finally {
     $networkPage.Dispose()
-    $optsGroup.Dispose()
+    $startupCard.Dispose()
 }

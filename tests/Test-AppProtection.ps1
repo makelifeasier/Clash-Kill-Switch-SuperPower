@@ -23,6 +23,16 @@ $textPrimary = $textMuted = [Drawing.Color]::Black
 . (Join-Path $root 'AppProtection.ps1')
 $script:AppGuardExe = Join-Path $OutputDirectory 'MihomoAppGuard.exe'
 try {
+    # Exercise the exact compiled tray types and parser without opening any
+    # live pipe. A read-only image load must not hold an upgrade lock.
+    $image = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($script:AppGuardExe))
+    Assert-Tray ([ClashKillSwitch].Assembly -eq $image -and [KillSwitchOptions].Assembly -eq $image) 'compiled tray guard'
+    $reader=$image.GetType('MihomoAppGuard.AppGuardClient',$true)
+    $parser=$image.GetType('MihomoAppGuard.PolicyJson',$true)
+    $reply=$parser::ParseValue('{"Ok":true,"Mode":"rule"}')
+    Assert-Tray ($reader.GetMethod('Send').GetParameters().Length -eq 6 -and $reply['Ok'] -is [bool] -and $reply['Ok']) 'embedded status client'
+    $lockCheck=[IO.File]::Open($script:AppGuardExe,'Open','Read','None')
+    $lockCheck.Dispose()
     $exe = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
     $name = [IO.Path]::GetFileName($exe)
     $wrong = Join-Path $env:TEMP $name
@@ -123,7 +133,10 @@ try {
     $legacyRejected=$false
     try { $null = Build-AppPolicyFromUi } catch { $legacyRejected=$true }
     Assert-Tray ($legacyRejected -and $appAddMenu.Items.Count -eq 2) 'no creation of specialized policies'
-    Assert-Tray ($strictHint.Bottom -lt $appApplyBtn.Top -and $appApplyBtn.Bottom -lt $appEditCard.Height) 'strict controls fit'
+    Assert-Tray ($strictHint.Bottom -lt $appEditCard.Height -and $appPanel.Dock -eq 'Fill' -and $appActions.Dock -eq 'Bottom') 'strict controls fit above pinned actions'
+    foreach ($button in $appApplyBtn,$appVerifyBtn,$appDisableBtn,$appRefreshBtn) {
+        Assert-Tray ($button.Parent -eq $appActions -and $button.Bottom -lt $appActions.Height) 'pinned action fits'
+    }
     function Read-StoredAppPolicy { return $script:storedPolicy }
     $script:storedPolicy = $p
     Load-AppPolicyIntoUi

@@ -7,8 +7,8 @@ $ErrorActionPreference = 'Stop'
 $instDir = $PSScriptRoot
 $cksDir = Split-Path -Parent $instDir
 $outputsDir = Split-Path -Parent $cksDir
-$zipPath = if ($PayloadZip) { (Resolve-Path -LiteralPath $PayloadZip).Path } else { Join-Path $outputsDir 'Clash-Kill-Switch-1.5.4-Windows.zip' }
-$outExe = if ($OutputExe) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputExe) } else { Join-Path $outputsDir 'Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe' }
+$zipPath = if ($PayloadZip) { (Resolve-Path -LiteralPath $PayloadZip).Path } else { Join-Path $outputsDir 'Clash-Kill-Switch-1.8.0-Windows.zip' }
+$outExe = if ($OutputExe) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputExe) } else { Join-Path $outputsDir 'Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe' }
 $outSha = "$outExe.sha256"
 $icoPath = Join-Path $cksDir 'MihomoGuard.ico'
 $manifestPath = Join-Path $instDir 'app.manifest'
@@ -39,6 +39,7 @@ try {
         "/resource:$resZip,payload.zip",
         "/resource:$resIco,MihomoGuard.ico",
         '/r:System.dll',
+        '/r:System.Xml.dll',
         '/r:System.ServiceProcess.dll',
         '/r:System.Web.Extensions.dll',
         '/r:System.Drawing.dll',
@@ -46,6 +47,9 @@ try {
         '/r:System.IO.Compression.dll',
         '/r:System.IO.Compression.FileSystem.dll',
         $csPath,
+        (Join-Path $instDir 'Maintenance.cs'),
+        (Join-Path $cksDir 'privacy\PrivacyStore.cs'),
+        (Join-Path $cksDir 'privacy\PrivacyFilters.cs'),
         (Join-Path $cksDir 'KillSwitch.cs')
     )
     $out = & $csc @cscArgs 2>&1

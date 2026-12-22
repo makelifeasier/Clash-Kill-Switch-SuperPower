@@ -1,7 +1,9 @@
 ﻿param(
-    [switch]$AutoEnable
+    [switch]$AutoEnable,
+    [switch]$CheckInstallation
 )
 
+if ($CheckInstallation -and $AutoEnable) { throw 'Cannot activate in installation check.' }
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 if (!('MihomoTrayDisplay' -as [type])) {
@@ -69,7 +71,7 @@ function New-AppearanceFont([string]$family, [single]$size, [bool]$useChinese, [
     } catch [System.ArgumentException] { }
     return [Drawing.Font]::new([Drawing.SystemFonts]::MessageBoxFont.FontFamily.Name, $size)
 }
-$savedSettings = Get-KillSwitchSettings
+$savedSettings = if ($CheckInstallation) { Get-DefaultKillSwitchSettings } else { Get-KillSwitchSettings }
 $state = @{
     Session               = $null
     Exiting               = $false
@@ -95,624 +97,27 @@ $state = @{
     ModeTransitionHold    = $null
     LastResult            = (T '尚无操作记录' 'No actions yet')
     UpstreamSummary       = (T '点击开启或校验时解析当前固定节点' 'Resolved when protection is enabled or validated')
-    AuditSummary          = (Get-SublayerAuditSummary -Chinese:$script:IsZh).Summary
+    AuditSummary          = if ($CheckInstallation) { '' } else { (Get-SublayerAuditSummary -Chinese:$script:IsZh).Summary }
 }
 
 $appName = 'Clash Kill Switch'
-$appVersion = '1.5.4'
-$clientLabel = if ($MihomoConfig) {
-    T '通用 Mihomo 配置' 'Custom Mihomo Config'
-} elseif (Test-Path -LiteralPath (Join-Path $env:APPDATA 'mihomo-party')) {
-    if (Test-Path -LiteralPath (Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev')) { 'Clash Verge Rev' } else { 'Mihomo Party' }
-} elseif (Test-Path -LiteralPath (Join-Path $env:APPDATA 'FlClash')) {
-    'FlClash'
-} elseif (Test-Path -LiteralPath (Join-Path $env:APPDATA 'clash-nyanpasu')) {
-    'Clash Nyanpasu'
-} else {
-    'Clash Verge Rev / Mihomo'
-}
-$winBg = [Drawing.Color]::FromArgb(243, 243, 243)
-$cardBg = [Drawing.Color]::White
-$cardBorder = [Drawing.Color]::FromArgb(226, 226, 226)
-$btnBorder = [Drawing.Color]::FromArgb(209, 209, 209)
-$btnHover = [Drawing.Color]::FromArgb(245, 245, 245)
-$accentBlue = [Drawing.Color]::FromArgb(0, 103, 192)
-$accentHover = [Drawing.Color]::FromArgb(0, 90, 168)
-$textPrimary = [Drawing.Color]::FromArgb(26, 26, 26)
-$textMuted = [Drawing.Color]::FromArgb(95, 95, 95)
-$okGreen = [Drawing.Color]::FromArgb(15, 123, 15)
-$warnAmber = [Drawing.Color]::FromArgb(157, 93, 0)
-$errRed = [Drawing.Color]::FromArgb(196, 43, 28)
-$idleSlate = [Drawing.Color]::FromArgb(138, 138, 138)
-
-function Set-CardChrome([Windows.Forms.Panel]$panel) {
-    $panel.BackColor = $cardBg
-    $panel.Add_Paint({
-        param($s, $e)
-        $pen = [Drawing.Pen]::new($cardBorder, 1)
-        try { $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1) }
-        finally { $pen.Dispose() }
-    })
-}
-
-function Set-SecondaryButtonStyle([Windows.Forms.ButtonBase]$btn) {
-    $btn.FlatStyle = 'Flat'
-    $btn.UseVisualStyleBackColor = $false
-    $btn.BackColor = $cardBg
-    $btn.ForeColor = $textPrimary
-    $btn.FlatAppearance.BorderSize = 1
-    $btn.FlatAppearance.BorderColor = $btnBorder
-    $btn.FlatAppearance.MouseOverBackColor = $btnHover
-    $btn.FlatAppearance.MouseDownBackColor = [Drawing.Color]::FromArgb(235, 235, 235)
-    $btn.Cursor = [Windows.Forms.Cursors]::Hand
-}
-
-$form = [Windows.Forms.Form]::new()
-$form.Text = $appName
-$form.ClientSize = [Drawing.Size]::new(620, 526)
-$form.BackColor = $winBg
-$form.ForeColor = $textPrimary
-$form.StartPosition = 'CenterScreen'
-$form.FormBorderStyle = 'FixedDialog'
-$form.MaximizeBox = $false
-$form.ShowInTaskbar = $false
-$form.KeyPreview = $true
-$uiFont = New-AppearanceFont $appearance.Font $appearance.Size $script:IsZh
-$form.Font = $uiFont
-$form.SuspendLayout()
-$form.AutoScaleMode = 'None'
-$form.AccessibleName = $appName
-$secondaryFontSize = [Math]::Max(9, $appearance.Size - 1)
-$detailsTip = [Windows.Forms.ToolTip]::new()
-# Do not cover confirmation or recovery dialogs with an old status hint.
-$form.Add_Deactivate({ $detailsTip.Active = $false })
-$form.Add_Activated({ $detailsTip.Active = $true })
-$appIconPath = Join-Path $PSScriptRoot 'MihomoGuard.ico'
-$appIcon = if (Test-Path -LiteralPath $appIconPath -PathType Leaf) {
-    [Drawing.Icon]::new($appIconPath)
-}
-$form.Icon = if ($appIcon) { $appIcon } else { [Drawing.SystemIcons]::Shield }
-
-$form.Add_HandleCreated({
+$appVersion = '1.8.0'
+. (Join-Path $PSScriptRoot 'TrayView.ps1')
+if ($CheckInstallation) {
+    # No window, tray icon, timers, service requests or scheduled-task changes in setup.
     try {
-        $pref = 2 # DWMWCP_ROUND
-        [void][MihomoTrayDisplay]::DwmSetWindowAttribute($form.Handle, 33, [ref]$pref, 4)
-    } catch { }
-})
-
-$headerPanel = [Windows.Forms.Panel]::new()
-$headerPanel.BackColor = $cardBg
-$headerPanel.SetBounds(0, 0, 620, 72)
-$headerPanel.Add_Paint({
-    param($s, $e)
-    $pen = [Drawing.Pen]::new($cardBorder, 1)
-    try { $e.Graphics.DrawLine($pen, 0, $s.Height - 1, $s.Width, $s.Height - 1) }
-    finally { $pen.Dispose() }
-})
-$form.Controls.Add($headerPanel)
-
-function New-ShieldHeaderBitmap {
-    $bmp = [Drawing.Bitmap]::new(72, 72)
-    $g = [Drawing.Graphics]::FromImage($bmp)
-    try {
-        $g.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
-        $g.Clear([Drawing.Color]::Transparent)
-        $shieldPts = [Drawing.PointF[]]@(
-            [Drawing.PointF]::new(36, 6),
-            [Drawing.PointF]::new(62, 16),
-            [Drawing.PointF]::new(60, 38),
-            [Drawing.PointF]::new(36, 65),
-            [Drawing.PointF]::new(12, 38),
-            [Drawing.PointF]::new(10, 16)
-        )
-        $path = [Drawing.Drawing2D.GraphicsPath]::new()
-        $path.AddPolygon($shieldPts)
-        $brush = [Drawing.SolidBrush]::new($accentBlue)
-        $g.FillPath($brush, $path)
-        $pen = [Drawing.Pen]::new([Drawing.Color]::White, 5.5)
-        $pen.StartCap = [Drawing.Drawing2D.LineCap]::Round
-        $pen.EndCap = [Drawing.Drawing2D.LineCap]::Round
-        $pen.LineJoin = [Drawing.Drawing2D.LineJoin]::Round
-        $g.DrawLines($pen, [Drawing.PointF[]]@(
-            [Drawing.PointF]::new(24, 36),
-            [Drawing.PointF]::new(33, 45),
-            [Drawing.PointF]::new(49, 27)
-        ))
-        $pen.Dispose(); $brush.Dispose(); $path.Dispose()
-    } finally { $g.Dispose() }
-    return $bmp
-}
-
-$headerIconBmp = New-ShieldHeaderBitmap
-$headerIconBox = [Windows.Forms.PictureBox]::new()
-$headerIconBox.SetBounds(20, 18, 36, 36)
-$headerIconBox.SizeMode = 'Zoom'
-$headerIconBox.Image = $headerIconBmp
-$headerPanel.Controls.Add($headerIconBox)
-
-$titleLabel = [Windows.Forms.Label]::new()
-$titleLabel.Text = $appName
-$titleLabel.ForeColor = $textPrimary
-$titleLabel.Font = (New-AppearanceFont $appearance.Font 14.5 $script:IsZh 'Bold')
-$titleLabel.SetBounds(66, 13, 390, 27)
-$headerPanel.Controls.Add($titleLabel)
-
-$clientInfoLabel = [Windows.Forms.Label]::new()
-$clientInfoLabel.Text = "$clientLabel · TUN $TunAlias"
-$clientInfoLabel.AutoEllipsis = $true
-$clientInfoLabel.ForeColor = $textMuted
-$clientInfoLabel.Font = (New-AppearanceFont $appearance.Font $secondaryFontSize $script:IsZh)
-$clientInfoLabel.SetBounds(67, 42, 420, 19)
-$headerPanel.Controls.Add($clientInfoLabel)
-
-$versionLabel = [Windows.Forms.Label]::new()
-$versionLabel.Text = "v$appVersion"
-$versionLabel.ForeColor = $textMuted
-$versionLabel.BackColor = [Drawing.Color]::FromArgb(240, 240, 240)
-$versionLabel.Font = (New-AppearanceFont $appearance.Font $secondaryFontSize $script:IsZh)
-$versionLabel.TextAlign = 'MiddleCenter'
-$versionLabel.SetBounds(510, 24, 88, 22)
-$headerPanel.Controls.Add($versionLabel)
-
-$tabs = [Windows.Forms.TabControl]::new()
-$tabs.Padding = [Drawing.Point]::new(12, 4)
-$tabs.SetBounds(20, 86, 580, 394)
-$homePage = [Windows.Forms.TabPage]::new((T '保护' 'Protection'))
-$optionsPage = [Windows.Forms.TabPage]::new((T '防护选项' 'Options'))
-$diagnosticsPage = [Windows.Forms.TabPage]::new((T '诊断' 'Diagnostics'))
-$appearancePage = [Windows.Forms.TabPage]::new((T '界面设置' 'Appearance'))
-$appProtectionPage = [Windows.Forms.TabPage]::new((T '应用保护' 'App Protection'))
-foreach ($page in @($homePage, $optionsPage, $appProtectionPage, $diagnosticsPage, $appearancePage)) {
-    $page.BackColor = $winBg
-    $tabs.TabPages.Add($page)
-}
-$form.Controls.Add($tabs)
-
-$networkPage = [Windows.Forms.Panel]::new()
-$networkPage.Dock = 'Fill'
-$homePage.Controls.Add($networkPage)
-$statusGroup = [Windows.Forms.Panel]::new()
-$statusGroup.SetBounds(14, 14, 544, 218)
-Set-CardChrome $statusGroup
-$networkPage.Controls.Add($statusGroup)
-
-$statusAccentBar = [Windows.Forms.Panel]::new()
-$statusAccentBar.SetBounds(0, 0, 5, 218)
-$statusAccentBar.BackColor = $idleSlate
-$statusGroup.Controls.Add($statusAccentBar)
-
-$statusCaption = [Windows.Forms.Label]::new()
-$statusCaption.Text = T '当前防护状态' 'Protection Status'
-$statusCaption.ForeColor = $textMuted
-$statusCaption.Font = (New-AppearanceFont $appearance.Font $secondaryFontSize $script:IsZh)
-$statusCaption.TextAlign = 'MiddleLeft'
-$statusCaption.SetBounds(20, 13, 200, 24)
-$statusGroup.Controls.Add($statusCaption)
-
-# Only read-back from the service may change the check mark.
-$residentSwitch = [Windows.Forms.CheckBox]::new()
-$residentSwitch.SetBounds(201, 305, 170, 38)
-$residentSwitch.AutoCheck = $false
-$residentSwitch.ThreeState = $true
-$residentSwitch.Appearance = 'Button'
-$residentSwitch.TextAlign = 'MiddleCenter'
-Set-SecondaryButtonStyle $residentSwitch
-$residentSwitch.FlatAppearance.CheckedBackColor = [Drawing.Color]::FromArgb(222, 239, 255)
-$residentSwitch.Cursor = [Windows.Forms.Cursors]::Hand
-$residentSwitch.Text = T '常驻严格保护' 'Always-on strict protection'
-$residentSwitch.AccessibleName = $residentSwitch.Text
-$residentSwitch.CheckState = 'Indeterminate'
-$residentSwitch.Enabled = $false
-$networkPage.Controls.Add($residentSwitch)
-$residentHelp = [Windows.Forms.LinkLabel]::new()
-$residentHelp.Font = $statusCaption.Font
-$residentHelp.SetBounds(278, 13, 246, 24)
-$residentHelp.TextAlign = 'MiddleRight'
-$residentHelp.Text = T '常驻保护说明' 'Always-on protection details'
-$residentHelp.LinkColor = $accentBlue
-$residentHelp.AccessibleName = T '常驻严格保护使用说明' 'Always-on protection details'
-$statusGroup.Controls.Add($residentHelp)
-$residentChinese = @"
-默认关闭。启用后，开机即限制外网，退出托盘或关闭全局保护会进入断网待命。重启后仍然生效。
-
-请在本机操作。首次启用前先停止敏感传输。等待阻断确认后，把 Clash 切到 Global、打开 TUN，再开启全局保护。需锁定上游 IP、启用包层锁定并关闭局域网直连。节点域名可能需要缓存或手动指定 IP。
-
-待命时远程连接也会断开。常驻期间无法选择规则保护。如需恢复，请再次点击下方的常驻按钮并确认关闭。托盘不可用时，可从开始菜单运行「解除常驻严格保护」，或以管理员身份运行安装包并附加 --emergency-release-resident。其他保护仍需分别关闭。
-"@
-$residentEnglish = @"
-Off by default. Blocks external traffic at boot and while Global protection is off. Exiting the tray or restarting Windows keeps the block.
-
-Use locally. Stop sensitive transfers before first activation. After the block is confirmed, select Global in Clash, start TUN and enable Global protection. Pin the upstream IP, enable packet locking and turn off LAN bypass. Use cached or explicit node IPs.
-
-Standby disconnects remote access. Rule protection is unavailable while this is on. To recover, press the always-on button again or use Release Resident Strict Protection in Start. You can also run Setup as administrator with --emergency-release-resident. Other protections remain separate.
-"@
-$residentDescription = T $residentChinese $residentEnglish
-$residentHelp.Add_LinkClicked({
-    [void][Windows.Forms.MessageBox]::Show($form,$residentDescription,$residentSwitch.Text,'OK','Information')
-})
-
-$statusLabel = [Windows.Forms.Label]::new()
-$statusLabel.Font = (New-AppearanceFont $appearance.Font 13.5 $script:IsZh 'Bold')
-$statusLabel.SetBounds(18, 43, 508, 30)
-$statusGroup.Controls.Add($statusLabel)
-
-$statusHint = [Windows.Forms.Label]::new()
-$statusHint.ForeColor = $textMuted
-$statusHint.SetBounds(20, 79, 504, 64)
-$statusGroup.Controls.Add($statusHint)
-
-$statusDivider = [Windows.Forms.Panel]::new()
-$statusDivider.BackColor = $cardBorder
-$statusDivider.SetBounds(20, 146, 504, 1)
-$statusGroup.Controls.Add($statusDivider)
-
-$upstreamLabel = [Windows.Forms.Label]::new()
-$upstreamLabel.ForeColor = $textPrimary
-$upstreamLabel.TextAlign = 'MiddleLeft'
-$upstreamLabel.SetBounds(20, 151, 504, 62)
-$statusGroup.Controls.Add($upstreamLabel)
-
-$toggleBtn = [Windows.Forms.Button]::new()
-$toggleBtn.Font = (New-AppearanceFont $appearance.Font $appearance.Size $script:IsZh 'Bold')
-$toggleBtn.Cursor = [Windows.Forms.Cursors]::Hand
-$toggleBtn.SetBounds(14, 250, 170, 38)
-$networkPage.Controls.Add($toggleBtn)
-$applyBtn = [Windows.Forms.Button]::new()
-Set-SecondaryButtonStyle $applyBtn
-$applyBtn.SetBounds(201, 250, 170, 38)
-$networkPage.Controls.Add($applyBtn)
-$hideBtn = [Windows.Forms.Button]::new()
-$hideBtn.Text = T '收起到托盘' 'Hide to Tray'
-Set-SecondaryButtonStyle $hideBtn
-$hideBtn.SetBounds(388, 250, 170, 38)
-$hideBtn.Add_Click({ $form.Hide() })
-$networkPage.Controls.Add($hideBtn)
-
-$managedModeInstalled = Test-Path -LiteralPath (Join-Path $PSScriptRoot 'managed-core.sha256') -PathType Leaf
-$modeBtn = [Windows.Forms.Button]::new()
-Set-SecondaryButtonStyle $modeBtn
-$modeBtn.ForeColor = $accentBlue
-$modeBtn.FlatAppearance.BorderColor = [Drawing.Color]::FromArgb(160, 198, 232)
-$modeBtn.FlatAppearance.MouseOverBackColor = [Drawing.Color]::FromArgb(235, 245, 255)
-$modeBtn.SetBounds(14, 305, 170, 38)
-$modeBtn.Visible = $managedModeInstalled
-$networkPage.Controls.Add($modeBtn)
-$retryModeBtn = [Windows.Forms.Button]::new()
-$retryModeBtn.Text = T '重试全局保护' 'Retry Global'
-Set-SecondaryButtonStyle $retryModeBtn
-$retryModeBtn.SetBounds(20, 163, 170, 38)
-$retryModeBtn.Visible = $false
-$statusGroup.Controls.Add($retryModeBtn)
-
-# Use the scaled top row for alignment, even after changing the preference at runtime.
-function Set-ProtectionRow([bool]$showCompanion) {
-    $gap = $applyBtn.Left - $toggleBtn.Right
-    $width = if ($showCompanion) { $toggleBtn.Width } else { [int](($hideBtn.Right - $toggleBtn.Left - $gap) / 2) }
-    $modeBtn.Width = $width
-    $residentSwitch.Left = $modeBtn.Right + $gap
-    $residentSwitch.Width = if ($showCompanion) { $applyBtn.Width } else { $hideBtn.Right - $residentSwitch.Left }
-}
-$optsGroup = [Windows.Forms.Panel]::new()
-$optsGroup.BackColor = $winBg
-$optsGroup.SetBounds(12, 10, 548, 352)
-$optionsPage.Controls.Add($optsGroup)
-
-$coreOptsCard = [Windows.Forms.Panel]::new()
-$coreOptsCard.SetBounds(2, 4, 542, 232)
-Set-CardChrome $coreOptsCard
-$optsGroup.Controls.Add($coreOptsCard)
-$coreSwitchBtn = [Windows.Forms.Button]::new()
-$coreSwitchBtn.Text = T '一键启用配套核心' 'Enable Managed Core'
-Set-SecondaryButtonStyle $coreSwitchBtn
-$coreSwitchBtn.SetBounds(340, 6, 190, 28)
-$coreOptsCard.Controls.Add($coreSwitchBtn)
-
-$coreOptsTitle = [Windows.Forms.Label]::new()
-$coreOptsTitle.Text = T '核心防护规则' 'Core protection'
-$coreOptsTitle.Font = (New-AppearanceFont $appearance.Font 9 $script:IsZh 'Bold')
-$coreOptsTitle.ForeColor = $textPrimary
-$coreOptsTitle.SetBounds(14, 10, 128, 20)
-$coreOptsCard.Controls.Add($coreOptsTitle)
-
-$chkAutoMaintainCore = [Windows.Forms.CheckBox]::new()
-$chkAutoMaintainCore.Text = T '自动维护配套核心' 'Auto-maintain core'
-$chkAutoMaintainCore.AutoCheck = $false
-$chkAutoMaintainCore.Checked = [bool]$savedSettings.AutoMaintainCore
-$script:allowCoreUpdates = [bool]$savedSettings.AllowCoreUpdates
-if ($chkAutoMaintainCore.Checked -and !$script:allowCoreUpdates) {
-    $chkAutoMaintainCore.Text = T '自动维护（仅同版）' 'Maintain same build'
-}
-$chkAutoMaintainCore.SetBounds(146, 7, 190, 26)
-$detailsTip.SetToolTip($chkAutoMaintainCore, (T '经常使用规则保护时建议开启。点击可授权下载已签名的跨版本更新。仅在保护空闲时切换，会短时断网并重启 Clash Verge。' 'For frequent Rule use. Click to authorize signed updates. Switching when idle interrupts networking and restarts Clash Verge.'))
-$coreOptsCard.Controls.Add($chkAutoMaintainCore)
-
-$chkPinUpstream = [Windows.Forms.CheckBox]::new()
-$chkPinUpstream.Text = T '限制代理只连接已识别的上游 IP（严格模式，要求 GLOBAL 固定节点）' 'Pin proxy to resolved upstream IPs (Strict: GLOBAL fixed node)'
-$chkPinUpstream.Checked = [bool]$savedSettings.PinUpstreamIps
-$chkPinUpstream.SetBounds(14, 34, 518, 22)
-$detailsTip.SetToolTip($chkPinUpstream, $chkPinUpstream.Text)
-$coreOptsCard.Controls.Add($chkPinUpstream)
-
-$chkPacketLayer = [Windows.Forms.CheckBox]::new()
-$chkPacketLayer.Text = T '启用传输层和 IP 包层拦截' 'Enable transport and IP packet layer blocking'
-$chkPacketLayer.Checked = ([bool]$savedSettings.PacketLayerLock -and $chkPinUpstream.Checked)
-$chkPacketLayer.SetBounds(14, 60, 518, 22)
-$coreOptsCard.Controls.Add($chkPacketLayer)
-
-$packetHint = [Windows.Forms.Label]::new()
-$packetHint.ForeColor = $textMuted
-$packetHint.Font = (New-AppearanceFont $appearance.Font $secondaryFontSize $script:IsZh)
-$packetHint.Text = T '传输层和 IP 包层拦截需要锁定上游 IP。' 'Transport & IP packet blocking requires upstream IP pinning.'
-$packetHint.SetBounds(34, 84, 496, 38)
-$coreOptsCard.Controls.Add($packetHint)
-
-$chkBlockIpv6 = [Windows.Forms.CheckBox]::new()
-$chkBlockIpv6.Text = T '阻止物理网卡公网 IPv6 和局域网 DNS 直连（固定）' 'Block physical public IPv6 and direct LAN DNS (required)'
-$chkBlockIpv6.Checked = $true
-$chkBlockIpv6.Enabled = $false
-$chkBlockIpv6.SetBounds(14, 126, 518, 22)
-$coreOptsCard.Controls.Add($chkBlockIpv6)
-
-$chkAllowLan = [Windows.Forms.CheckBox]::new()
-$chkAllowLan.Text = T '允许局域网直连（仍拦截 53 端口 DNS）' 'Allow LAN direct traffic (still blocks DNS port 53)'
-$chkAllowLan.Checked = [bool]$savedSettings.AllowLan
-$chkAllowLan.SetBounds(14, 152, 518, 22)
-$coreOptsCard.Controls.Add($chkAllowLan)
-
-$extraLabel = [Windows.Forms.Label]::new()
-$extraLabel.Text = T '额外放行 IP / CIDR（可选，用逗号或空格分隔）' 'Extra allowed IPs / CIDRs (optional, comma or space separated)'
-$extraLabel.ForeColor = $textMuted
-$extraLabel.Font = (New-AppearanceFont $appearance.Font $secondaryFontSize $script:IsZh)
-$extraLabel.SetBounds(14, 178, 514, 21)
-$coreOptsCard.Controls.Add($extraLabel)
-
-$extraBox = [Windows.Forms.TextBox]::new()
-$extraBox.Text = ($savedSettings.ExtraAllowedIps -join ', ')
-$extraBox.BorderStyle = 'FixedSingle'
-$extraBox.SetBounds(14, 199, 514, 24)
-$extraBox.AccessibleName = T '额外放行 IP 或 CIDR' 'Extra allowed IPs or CIDRs'
-$coreOptsCard.Controls.Add($extraBox)
-
-$autoStartTaskName = 'ClashKillSwitch-AutoStart'
-$existingAutoTask = Get-ScheduledTask -TaskName $autoStartTaskName -ErrorAction SilentlyContinue
-$initAutoStart = ($null -ne $existingAutoTask)
-$initAutoEnable = ($initAutoStart -and ($existingAutoTask.Actions[0].Arguments -match '(?i)-AutoEnable\b'))
-
-$startupCard = [Windows.Forms.Panel]::new()
-$startupCard.SetBounds(2, 242, 542, 74)
-Set-CardChrome $startupCard
-$optsGroup.Controls.Add($startupCard)
-
-$chkAutoStart = [Windows.Forms.CheckBox]::new()
-$chkAutoStart.Text = T '登录 Windows 时自动启动托盘（高权限计划任务）' 'Auto-start tray at sign-in (elevated task)'
-$chkAutoStart.Checked = $initAutoStart
-$chkAutoStart.SetBounds(14, 12, 518, 22)
-$startupCard.Controls.Add($chkAutoStart)
-
-$chkAutoEnableOnStart = [Windows.Forms.CheckBox]::new()
-$chkAutoEnableOnStart.Text = T '启动托盘后自动开启保护（严格模式失败时将保持断网）' 'Auto-enable on launch (strict failures keep traffic blocked)'
-$chkAutoEnableOnStart.Checked = $initAutoEnable
-$chkAutoEnableOnStart.Enabled = $initAutoStart
-$chkAutoEnableOnStart.SetBounds(34, 40, 498, 22)
-$startupCard.Controls.Add($chkAutoEnableOnStart)
-
-$optionsApplyBtn = [Windows.Forms.Button]::new()
-$optionsApplyBtn.Text = T '应用更改' 'Apply Changes'
-Set-SecondaryButtonStyle $optionsApplyBtn
-$optionsApplyBtn.SetBounds(382, 322, 162, 30)
-$optsGroup.Controls.Add($optionsApplyBtn)
-
-$appearanceCard = [Windows.Forms.Panel]::new()
-$appearanceCard.SetBounds(14, 14, 544, 296)
-Set-CardChrome $appearanceCard
-$appearancePage.Controls.Add($appearanceCard)
-
-$appearanceLabels = @(
-    (T '界面语言' 'Display language'),
-    (T '界面字体' 'Interface font'),
-    (T '字号' 'Font size')
-)
-$appearanceSelectors = @()
-for ($index = 0; $index -lt $appearanceLabels.Count; $index++) {
-    $y = 18 + 43 * $index
-    $label = [Windows.Forms.Label]::new()
-    $label.Text = $appearanceLabels[$index]
-    $label.SetBounds(18, ($y + 2), 175, 26)
-    $appearanceCard.Controls.Add($label)
-    $selector = [Windows.Forms.ComboBox]::new()
-    $selector.AccessibleName = $label.Text
-    $selector.DropDownStyle = 'DropDownList'
-    $selector.SetBounds(200, $y, 320, 28)
-    $appearanceCard.Controls.Add($selector)
-    $appearanceSelectors += $selector
-}
-$languageSelector, $fontSelector, $sizeSelector = $appearanceSelectors
-$languageSelector.Items.AddRange([object[]]@((T '跟随系统' 'System default'), '简体中文', 'English'))
-$fontSelector.Items.AddRange([object[]](@((T '自动推荐' 'Recommended')) + @($fontChoices | Select-Object -Skip 1)))
-$fontSelector.AutoCompleteSource = 'ListItems'
-$fontSelector.AutoCompleteMode = 'SuggestAppend'
-$sizeSelector.Items.AddRange([object[]]@($fontSizes | ForEach-Object { "$_ pt" }))
-$languageSelector.SelectedIndex = [array]::IndexOf($languageChoices, $appearance.Language)
-$fontSelector.SelectedIndex = [array]::IndexOf($fontChoices, $appearance.Font)
-$sizeSelector.SelectedIndex = [array]::IndexOf($fontSizes, $appearance.Size)
-
-$previewLabel = [Windows.Forms.Panel]::new()
-$previewLabel.SetBounds(18, 158, 502, 36)
-$appearanceCard.Controls.Add($previewLabel)
-$appearanceHint = [Windows.Forms.Label]::new()
-$appearanceHint.SetBounds(18, 202, 503, 39)
-$appearanceHint.Text = T '保存后，下次打开程序时应用。保存不会重启程序或关闭保护。' 'Applies the next time the app opens. Saving leaves this session and protection running.'
-$appearanceCard.Controls.Add($appearanceHint)
-$saveAppearanceBtn = [Windows.Forms.Button]::new()
-$saveAppearanceBtn.Text = T '保存界面设置' 'Save appearance'
-$saveAppearanceBtn.SetBounds(350, 248, 170, 32)
-Set-SecondaryButtonStyle $saveAppearanceBtn
-$appearanceCard.Controls.Add($saveAppearanceBtn)
-
-function Get-SelectedAppearance {
-    @{
-        Language = $languageChoices[$languageSelector.SelectedIndex]
-        Font = $fontChoices[$fontSelector.SelectedIndex]
-        Size = $fontSizes[$sizeSelector.SelectedIndex]
+        $form.ResumeLayout($true)
+        if ($form.Visible -or !$form.Controls.Contains($tabs) -or !$tabs.TabPages.Contains($homePage) -or
+            !$tabs.TabPages.Contains($optionsPage) -or !$networkPage.Controls.Contains($toggleBtn) -or
+            !$startupCard.Controls.Contains($chkAutoStart)) { throw 'Incomplete tray view.' }
+    } finally {
+        $detailsTip.Dispose()
+        $form.Dispose()
+        if ($appIcon) { $appIcon.Dispose() }
     }
+    [Console]::Out.WriteLine('CLASHKILL_TRAY_OK')
+    return
 }
-
-$previewState = @{ Font = $null }
-$previewLabel.Add_Paint({
-    param($sender, $eventArgs)
-    if ($previewState.Font) {
-        $flags = [Windows.Forms.TextFormatFlags]::SingleLine -bor
-                 [Windows.Forms.TextFormatFlags]::VerticalCenter -bor
-                 [Windows.Forms.TextFormatFlags]::EndEllipsis
-        [Windows.Forms.TextRenderer]::DrawText($eventArgs.Graphics, $sender.AccessibleName,
-            $previewState.Font, $sender.ClientRectangle, $textPrimary, $flags)
-    }
-})
-$updateAppearancePreview = {
-    $selected = Get-SelectedAppearance
-    $previewIsZh = $selected.Language -eq 'zh-CN' -or ($selected.Language -eq 'system' -and $systemIsZh)
-    $font = New-AppearanceFont $selected.Font $selected.Size $previewIsZh
-    if ($previewState.Font) { $previewState.Font.Dispose() }
-    $previewState.Font = $font
-    $previewLabel.AccessibleName = if ($previewIsZh) { '预览：断线保护已开启 · ABC 123' } else { 'Preview: Protection enabled · ABC 123' }
-    $previewLabel.Invalidate()
-}
-foreach ($selector in $appearanceSelectors) { $selector.Add_SelectedIndexChanged($updateAppearancePreview) }
-& $updateAppearancePreview
-$saveAppearanceBtn.Add_Click({
-    try {
-        $selected = Get-SelectedAppearance
-        if (!(Test-Path -LiteralPath $appearanceKey)) { [void](New-Item -Path $appearanceKey -ErrorAction Stop) }
-        Set-ItemProperty -LiteralPath $appearanceKey -Name 'Preferences' -Value ($selected | ConvertTo-Json -Compress)
-        $appearanceHint.ForeColor = $okGreen
-        $appearanceHint.Text = T '已保存，下次打开程序时应用。' 'Saved. Changes apply the next time the app opens.'
-    } catch {
-        $appearanceHint.ForeColor = $errRed
-        $appearanceHint.Text = T '未能保存界面设置，请重试。' 'Could not save appearance settings. Please try again.'
-        $detailsTip.SetToolTip($appearanceHint, $_.Exception.Message)
-    }
-})
-
-$auditGroup = [Windows.Forms.Panel]::new()
-$auditGroup.SetBounds(14, 14, 544, 126)
-Set-CardChrome $auditGroup
-$diagnosticsPage.Controls.Add($auditGroup)
-
-$auditTitle = [Windows.Forms.Label]::new()
-$auditTitle.Text = T '防火墙子层与规则检查' 'WFP Sublayer & Filter Audit'
-$auditTitle.Font = (New-AppearanceFont $appearance.Font 9 $script:IsZh 'Bold')
-$auditTitle.ForeColor = $textPrimary
-$auditTitle.SetBounds(16, 12, 260, 20)
-$auditGroup.Controls.Add($auditTitle)
-
-$auditLabel = [Windows.Forms.Label]::new()
-$auditLabel.ForeColor = $textMuted
-$auditLabel.SetBounds(16, 38, 512, 74)
-$auditGroup.Controls.Add($auditLabel)
-foreach ($label in @($statusLabel, $statusHint, $upstreamLabel, $auditLabel)) {
-    $label.AutoEllipsis = $true
-}
-$validateBtn = [Windows.Forms.Button]::new()
-$validateBtn.Text = T '校验规则' 'Validate'
-Set-SecondaryButtonStyle $validateBtn
-$validateBtn.SetBounds(14, 158, 170, 38)
-$diagnosticsPage.Controls.Add($validateBtn)
-$probeBtn = [Windows.Forms.Button]::new()
-Set-SecondaryButtonStyle $probeBtn
-$probeBtn.SetBounds(201, 158, 170, 38)
-$diagnosticsPage.Controls.Add($probeBtn)
-$auditBtn = [Windows.Forms.Button]::new()
-$auditBtn.Text = T '刷新规则巡检' 'Refresh Audit'
-Set-SecondaryButtonStyle $auditBtn
-$auditBtn.SetBounds(388, 158, 170, 38)
-$diagnosticsPage.Controls.Add($auditBtn)
-$copyBtn = [Windows.Forms.Button]::new()
-$copyBtn.Text = T '复制诊断信息' 'Copy Diagnostics'
-Set-SecondaryButtonStyle $copyBtn
-$copyBtn.SetBounds(14, 210, 170, 34)
-$diagnosticsPage.Controls.Add($copyBtn)
-
-$checkUpdateBtn = [Windows.Forms.Button]::new()
-$checkUpdateBtn.Text = T '检查更新' 'Check Updates'
-Set-SecondaryButtonStyle $checkUpdateBtn
-$checkUpdateBtn.SetBounds(201, 210, 170, 34)
-$diagnosticsPage.Controls.Add($checkUpdateBtn)
-
-$footerDivider = [Windows.Forms.Panel]::new()
-$footerDivider.BackColor = $cardBorder
-$footerDivider.SetBounds(0, 488, 620, 1)
-$form.Controls.Add($footerDivider)
-
-if (-not ('Win11ProgressRing' -as [type])) {
-    Add-Type -ReferencedAssemblies 'System.Windows.Forms', 'System.Drawing' -TypeDefinition @'
-using System;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Windows.Forms;
-
-public sealed class Win11ProgressRing : Control
-{
-    private float angle = 0f;
-    public Color AccentColor { get; set; }
-    public Color TrackColor { get; set; }
-
-    public Win11ProgressRing()
-    {
-        AccentColor = Color.FromArgb(0, 103, 192);
-        TrackColor = Color.FromArgb(226, 226, 226);
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
-        BackColor = Color.Transparent;
-    }
-
-    public void Step(float delta)
-    {
-        angle = (angle + delta) % 360f;
-        Invalidate();
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        RectangleF rect = new RectangleF(2f, 2f, Width - 4f, Height - 4f);
-        using (Pen track = new Pen(TrackColor, 2.2f))
-        {
-            e.Graphics.DrawEllipse(track, rect);
-        }
-        using (Pen arc = new Pen(AccentColor, 2.2f))
-        {
-            arc.StartCap = LineCap.Round;
-            arc.EndCap = LineCap.Round;
-            e.Graphics.DrawArc(arc, rect, angle, 110f);
-        }
-    }
-}
-'@ -ErrorAction SilentlyContinue
-}
-
-$progressRing = [Win11ProgressRing]::new()
-$progressRing.BackColor = $winBg
-$progressRing.SetBounds(20, 498, 16, 16)
-$progressRing.Visible = $false
-$form.Controls.Add($progressRing)
-
-$progressPctLabel = [Windows.Forms.Label]::new()
-$progressPctLabel.SetBounds(41, 496, 40, 22)
-$progressPctLabel.ForeColor = $accentBlue
-$progressPctLabel.Font = (New-AppearanceFont $appearance.Font $secondaryFontSize $script:IsZh 'Bold')
-$progressPctLabel.TextAlign = 'MiddleLeft'
-$progressPctLabel.Text = '0%'
-$progressPctLabel.Visible = $false
-$form.Controls.Add($progressPctLabel)
-$script:ProgressPercent = 0.0
-
-$progressLabel = [Windows.Forms.Label]::new()
-$progressLabel.SetBounds(20, 496, 580, 22)
-$progressLabel.ForeColor = $textMuted
-$progressLabel.Font = (New-AppearanceFont $appearance.Font $secondaryFontSize $script:IsZh)
-$progressLabel.TextAlign = 'MiddleLeft'
-$progressLabel.AutoEllipsis = $true
-$progressLabel.Text = T '就绪' 'Ready'
-$form.Controls.Add($progressLabel)
 
 function Show-ActionStage([string]$message) {
     $progressLabel.Text = $message
@@ -735,6 +140,19 @@ $applyItem = $menu.Items.Add((T '应用 / 刷新节点' 'Apply / Refresh'))
 $probeItem = $menu.Items.Add((T '探活测试' 'Probe Connection'))
 [void]$menu.Items.Add([Windows.Forms.ToolStripSeparator]::new())
 $updateItem = $menu.Items.Add((T '检查更新' 'Check for Updates'))
+$maintenanceExe = Join-Path $PSScriptRoot 'Uninstall.exe'
+$maintenanceItem = $menu.Items.Add((T '修复或卸载…' 'Repair or uninstall...'))
+$maintenanceItem.Visible = (Test-Path -LiteralPath $maintenanceExe -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'install-manifest.txt') -PathType Leaf)
+$maintenanceItem.Add_Click({
+    try {
+        $registered = Get-ItemPropertyValue -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MihomoKillSwitch' -Name InstallLocation -ErrorAction Stop
+        if ($registered -ine $PSScriptRoot -or !(Test-ProtectedExecutablePath $maintenanceExe -RequireTrustedAncestors)) {
+            throw (T '请使用原安装包修复。' 'Use the original installer to repair the app.')
+        }
+        Start-Process -FilePath $maintenanceExe -ArgumentList '--maintenance' -WorkingDirectory $env:ProgramFiles -WindowStyle Normal
+    } catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, $appName, 'OK', 'Warning') }
+})
 $restartItem = $menu.Items.Add((T '重启托盘' 'Restart Tray'))
 $restartItem.AutoToolTip = $false
 $exitItem = $menu.Items.Add((T '退出' 'Exit'))
@@ -774,7 +192,7 @@ function Update-UiDependencies {
         $chkPacketLayer.Enabled = $false
         $extraBox.Enabled = $false
         $packetHint.ForeColor = $warnAmber
-        $packetHint.Text = T '上游未锁定时，IPv4 包层拦截停用，核心可走 DIRECT，既有直连可能继续。' 'IPv4 packet blocking off. Core DIRECT and existing direct connections may pass.'
+        $packetHint.Text = T '未锁定上游，IPv4 包层拦截停用。核心和已有连接仍可直连。' 'IPv4 packet lock off. Core and existing traffic may go direct.'
         $detailsTip.SetToolTip($packetHint, $packetHint.Text)
     } else {
         $chkPacketLayer.Enabled = $true
@@ -792,7 +210,8 @@ function Get-ClientModeText($view) {
         'global' { T '全局模式' 'Global' }
         'direct' { T '直连模式' 'Direct' }
     }
-    $tun = if ($view.Tun) { T 'TUN 已开启' 'TUN on' } else { T 'TUN 已关闭' 'TUN off' }
+    $tun = if ($view.TunUnverified) { T 'TUN 未就绪' 'TUN unavailable' }
+        elseif ($view.Tun) { T 'TUN 已开启' 'TUN on' } else { T 'TUN 已关闭' 'TUN off' }
     return "$mode · $tun"
 }
 
@@ -807,6 +226,8 @@ function Get-RuleDisplay($policy, $client) {
         $hint = T '未能读取运行核心。请检查代理客户端和本地控制器。' 'Cannot read the active core. Check the client and its local controller.'
     } elseif ($client.Mode -ne 'rule') {
         $hint = T '请在代理客户端选择规则模式，并开启 TUN。' 'Select Rule and enable TUN in your proxy client.'
+    } elseif ($client.TunUnverified) {
+        $hint = T 'TUN 网卡或路由未就绪。请在代理客户端检查 TUN，恢复后会自动复查。' 'TUN adapter or route unavailable. Check TUN in the client. The tray will recheck.'
     } elseif (!$client.Tun) {
         $hint = T '已检测到规则模式。请在代理客户端开启 TUN。' 'Rule detected. Enable TUN in the proxy client.'
     } elseif (!$client.Interlock) {
@@ -871,300 +292,6 @@ function Test-ResidentSettings($settings) {
     return ($settings.PinUpstreamIps -and $settings.PacketLayerLock -and $settings.BlockPhysicalIpv6 -and !$settings.AllowLan)
 }
 
-function Update-TrayState {
-    Update-UiDependencies
-    $clientInfoLabel.Text = "$clientLabel · $(Get-ClientModeText $state.ClientMode)"
-    $detailsTip.SetToolTip($clientInfoLabel, "$($clientInfoLabel.Text) · $TunAlias")
-    $uiSettings = Get-UiSelectedSettings
-    $hasProtection = $null -ne $state.Session
-    $busy = $null -ne $pendingAction.Pipeline
-    $ruleMode = $state.ModeProtection -and $state.ModeProtection.Mode -eq 'rule'
-    $globalPending = $state.ModeProtection -and $state.ModeProtection.Mode -eq 'global' -and (!$hasProtection -or $state.ModeProtection.Held -or !$state.ModeProtection.ProtectionReady)
-    $residentView = Get-ResidentView $state.ModeProtection $state.ModeUnavailable
-    $resident = $residentView -in 'Active','Standby','Incomplete'
-    $residentSwitch.CheckState = if ($residentView -in 'Unknown','Incomplete') { 'Indeterminate' } elseif ($resident) { 'Checked' } else { 'Unchecked' }
-    $residentSwitch.Enabled = $managedModeInstalled -and !$busy -and $residentView -ne 'Unknown'
-    $residentHint = switch ($residentView) {
-        'Unknown' { T '正在等待 1.5.4 服务确认。需要安装版。' 'Waiting for the installed 1.5.4 service.' }
-        'Incomplete' { T '规则不完整，请停止敏感传输并检查服务。' 'Incomplete rules. Stop sensitive transfers and check the service.' }
-        'Off' { T '默认关闭。启用会阻断整机外网及远程连接，重启后仍有效。' 'Off by default. Blocks external and remote traffic, including after restart.' }
-        default { T '已启用。关闭全局保护或退出托盘后，外网仍会阻断。' 'Enabled. Exiting or turning off Global keeps traffic blocked.' }
-    }
-    if ($detailsTip.GetToolTip($residentSwitch) -ne $residentHint) { $detailsTip.SetToolTip($residentSwitch, $residentHint) }
-    $residentSwitch.Text = switch ($residentView) {
-        'Off' { T '常驻严格保护 · 关' 'Always-on · Off' }
-        'Unknown' { T '常驻严格保护 · 待确认' 'Always-on · Unknown' }
-        'Incomplete' { T '常驻严格保护 · 异常' 'Always-on · Error' }
-        default { T '常驻严格保护 · 开' 'Always-on · On' }
-    }
-    $residentSwitch.ForeColor = if ($residentView -eq 'Incomplete') { $errRed } elseif ($resident) { $accentBlue } else { $textPrimary }
-    $modeBtn.Text = if ($resident) { T '常驻时禁用规则保护' 'Rule off · Always-on' } elseif ($ruleMode) { T '切换到全局保护' 'Switch to Global' } elseif ($hasProtection -or $globalPending) { T '切换到规则保护' 'Switch to Rule' } else { T '选择规则保护' 'Select Rule Protection' }
-    $modeBtn.Visible = $managedModeInstalled
-    $modeBtn.Enabled = !$busy -and !$resident -and !$state.CoreRecoveryHold -and !$state.ModeUnavailable
-    $rulePending = $ruleMode -and ($state.ModeProtection.Held -or !$state.ModeProtection.ProtectionReady -or $state.ActivationHold -or $hasProtection)
-    $showRestore = $managedModeInstalled -and !$busy -and ($globalPending -or $rulePending)
-    $retryModeBtn.Text = if ($rulePending) { T '重试规则保护' 'Retry Rule' } else { T '重试全局保护' 'Retry Global' }
-    # Early returns must not leave the last Global upstream on a new status.
-    $showDetails = !$showRestore -and !$busy -and !$state.ActivationHold -and !$state.ModeUnavailable
-    $statusDivider.Visible = $showRestore -or $showDetails
-    $upstreamLabel.Visible = $showDetails
-    if (!$showDetails) { $upstreamLabel.Text = '' }
-    $retryModeBtn.Visible = $showRestore
-    $retryModeBtn.Enabled = !$busy
-    $dirty = $hasProtection -and !(Test-SettingsEqual $state.ActiveSettings $uiSettings)
-    $applyBtn.Text = if ($dirty) { T '应用更改' 'Apply Changes' } else { T '刷新节点' 'Refresh Node' }
-    $applyItem.Text = $applyBtn.Text
-    $toggleBtn.Enabled = !$busy
-    $toggleItem.Enabled = !$busy
-    $armItem.Enabled = !$busy -and (!$resident -or $null -ne $state.ActivationHold)
-    $armItem.Checked = $state.Standby
-    $armItem.Text = if ($state.ActivationHold) { T '解除阻断并退出待命' 'Release block and leave standby' } else { T '断网待命（本次托盘有效）' 'Offline standby for this tray session' }
-    $offLabel = if ($resident -or $state.Standby) { T '转入断网待命' 'Go offline' } else { T '关闭保护' 'Disable protection' }
-    $applyBtn.Enabled = $hasProtection -and !$busy
-    $applyItem.Enabled = $applyBtn.Enabled
-    $canApplyOpts = (!$busy) -and ($dirty -or !$hasProtection)
-    $optionsApplyBtn.Enabled = $canApplyOpts
-    $optionsApplyBtn.Text = if ($hasProtection) { T '应用更改' 'Apply Changes' } else { T '保存设置' 'Save Settings' }
-    if ($canApplyOpts -and $dirty) {
-        $optionsApplyBtn.FlatStyle = 'Flat'
-        $optionsApplyBtn.FlatAppearance.BorderSize = 0
-        $optionsApplyBtn.UseVisualStyleBackColor = $false
-        $optionsApplyBtn.BackColor = $accentBlue
-        $optionsApplyBtn.ForeColor = [Drawing.Color]::White
-        $optionsApplyBtn.FlatAppearance.MouseOverBackColor = $accentHover
-    } elseif ($canApplyOpts) {
-        Set-SecondaryButtonStyle $optionsApplyBtn
-    } else {
-        $optionsApplyBtn.FlatStyle = 'Flat'
-        $optionsApplyBtn.UseVisualStyleBackColor = $false
-        $optionsApplyBtn.BackColor = [Drawing.Color]::FromArgb(245, 245, 245)
-        $optionsApplyBtn.ForeColor = [Drawing.Color]::FromArgb(160, 160, 160)
-        $optionsApplyBtn.FlatAppearance.BorderSize = 1
-        $optionsApplyBtn.FlatAppearance.BorderColor = $cardBorder
-    }
-    $validateBtn.Enabled = !$busy
-    $probeBtn.Enabled = !$busy
-    $probeItem.Enabled = !$busy
-    $auditBtn.Enabled = !$busy
-    $checkUpdateBtn.Enabled = !$busy
-    $updateItem.Enabled = !$busy
-    $restartItem.Enabled = !$busy -and !$hasProtection
-    $restartItem.ToolTipText = if ($busy) {
-        T '当前操作完成后即可重启。' 'Restart is available once the current operation finishes.'
-    } elseif ($hasProtection) {
-        T '请先关闭保护。重启会释放当前防护规则。' 'Turn off protection before restarting. Restarting releases the active protection rules.'
-    } else {
-        ''
-    }
-    $exitItem.Enabled = !$busy
-    $optsGroup.Enabled = !$busy
-    $chkAutoMaintainCore.Enabled = $managedModeInstalled -and !$busy
-    $coreSwitchBtn.Enabled = $managedModeInstalled -and !$busy
-    $coreSwitchBtn.Text = switch ($state.CoreCompatibility) {
-        'Ready' { T '恢复原核心' 'Restore Original Core' }
-        'Changed' { T '更新后检查配套核心' 'Check Core After Update' }
-        'RecoveryPending' { T '恢复原核心' 'Recover Original Core' }
-        default { T '一键启用配套核心' 'Enable Managed Core' }
-    }
-    if ($hasProtection -or $ruleMode -or $globalPending -or $busy) {
-        Set-SecondaryButtonStyle $toggleBtn
-    } else {
-        $toggleBtn.FlatStyle = 'Flat'
-        $toggleBtn.FlatAppearance.BorderSize = 0
-        $toggleBtn.UseVisualStyleBackColor = $false
-        $toggleBtn.BackColor = $accentBlue
-        $toggleBtn.ForeColor = [Drawing.Color]::White
-        $toggleBtn.FlatAppearance.MouseOverBackColor = $accentHover
-        $toggleBtn.FlatAppearance.MouseDownBackColor = [Drawing.Color]::FromArgb(0, 78, 148)
-    }
-
-    if ($busy) {
-        $toGlobal = $pendingAction.Kind -eq 'SelectGlobalProtection'
-        $toRule = $pendingAction.Kind -eq 'SelectRuleProtection' -and ($hasProtection -or $pendingAction.Settings.SwitchVergeMode)
-        if ($toGlobal -or $toRule) {
-            $statusLabel.Text = if ($toGlobal) { T '正在切换到全局保护' 'Switching to Global' } else { T '正在切换到规则保护' 'Switching to Rule' }
-            $statusHint.Text = T '切换会短暂断网，确认新保护生效后才会恢复连接。' 'Switching briefly blocks traffic. It resumes once protection is verified.'
-            $toggleBtn.Text = $toggleItem.Text = T '切换中…' 'Switching...'
-        } else {
-            $statusLabel.Text = T '正在处理' 'Working...'
-            $statusHint.Text = T '请等待此操作结束。你仍可以收起窗口。' 'Please wait for this operation to finish. You can hide this window.'
-        }
-        $statusLabel.ForeColor = $textPrimary
-        $statusAccentBar.BackColor = $accentBlue
-        $trayIcon.Text = "$appName · $(T '正在处理' 'Working')"
-        return
-    }
-    if ($state.ActivationHold) {
-        $verified = try { $state.ActivationHold.IsActivationHoldVerified() } catch { $false }
-        $statusLabel.Text = if (!$verified) { T '阻断未确认' 'Block unverified' } elseif ($state.Standby) { T '外网已阻断 · 待命' 'Offline standby' } else { T '外网已临时阻断' 'External traffic blocked' }
-        $statusHint.Text = if ($verified -and $state.CoreRecoveryHold) {
-            T '核心回退尚未确认。请在「防护选项」恢复原核心，退出托盘会解除临时阻断。' 'Core rollback unverified. Recover the original in Protection Options. Exiting releases this block.'
-        } elseif ($verified -and $resident) {
-            T '临时阻断和常驻保护同时生效。请在托盘菜单解除临时阻断，常驻保护需单独关闭。' 'Both temporary and always-on blocks apply. Release the temporary block in the tray menu and turn off always-on separately.'
-        } elseif ($verified) {
-            if ($ruleMode -or $globalPending) {
-                T '切换未完成。请核对节点和 TUN，重试或切回原保护。' 'Switch incomplete. Check the proxy and TUN. Retry or switch back.'
-            } else { T '退出托盘会解除临时阻断。请用缓存或手动指定的节点 IP 开启保护。' 'Exiting releases the block. Use cached or explicit upstream IPs.' }
-        } else { T '请停止敏感传输，重新建立阻断。' 'Stop sensitive transfers and re-establish the block.' }
-        $statusLabel.ForeColor = $warnAmber
-        $statusAccentBar.BackColor = $warnAmber
-        $toggleBtn.Text = if ($hasProtection -or $ruleMode -or $globalPending) { $offLabel } else { T '开启全局保护' 'Enable Global' }
-        $toggleItem.Text = $toggleBtn.Text
-        $trayIcon.Text = "$appName · $($statusLabel.Text)"
-        return
-    }
-    if ($residentView -in 'Standby','Incomplete') {
-        $statusLabel.Text = if ($residentView -eq 'Incomplete') { T '常驻阻断未确认' 'Always-on block unverified' } else { T '常驻严格保护 · 断网待命' 'Always-on · offline standby' }
-        $statusHint.Text = if ($residentView -eq 'Incomplete') { $residentHint }
-            elseif ($globalPending) { T '常驻和全局保护都在限制联网。要恢复直连，需分别关闭全局保护和常驻严格保护。' 'Global and always-on both restrict traffic. Turn off both to restore direct access.' }
-            elseif ($hasProtection) { T '常驻规则已阻断外网。请检查 TUN 和节点，刷新全局保护。' 'Traffic is blocked. Check TUN and the upstream, then refresh Global.' }
-            else { T '重启后仍会阻断外网。请启用 Global 和 TUN 后开启全局保护。要恢复直连，请关闭常驻严格保护。' 'External traffic stays blocked after restart. Start Global and TUN to connect. Turn off always-on to remove this block.' }
-        $statusLabel.ForeColor = if ($residentView -eq 'Incomplete') { $errRed } else { $warnAmber }
-        $statusAccentBar.BackColor = $statusLabel.ForeColor
-        $upstreamLabel.Text = T '仅支持全局保护。远程连接也会中断。恢复方法见右上角「常驻保护说明」。' 'Global only. Remote access is also blocked. See Always-on protection details for recovery steps.'
-        $toggleBtn.Text = if ($hasProtection -or $globalPending) { T '关闭全局保护' 'Disable Global' } else { T '开启全局保护' 'Enable Global' }
-        $toggleItem.Text = $toggleBtn.Text
-        $trayIcon.Text = "$appName · $($statusLabel.Text)"
-        $probeBtn.Enabled = $probeItem.Enabled = $false
-        return
-    }
-    if ($state.ModeUnavailable) {
-        $statusLabel.Text = T '模式保护状态待确认' 'Mode status unavailable'
-        $statusHint.Text = T '无法核验服务状态。已有规则可能仍在生效，请检查 MihomoAppGuard 服务。' 'Cannot verify filters. Existing rules may still be active. Check the MihomoAppGuard service.'
-        $statusLabel.ForeColor = $warnAmber
-        $statusAccentBar.BackColor = $warnAmber
-        $trayIcon.Text = "$appName · $($statusLabel.Text)"
-        $toggleBtn.Text = if ($hasProtection -or $ruleMode -or $globalPending) { $offLabel } else { T '等待服务' 'Waiting for service' }
-        $toggleItem.Text = $toggleBtn.Text
-        $toggleBtn.Enabled = $toggleItem.Enabled = ($hasProtection -or $ruleMode -or $globalPending)
-        $modeBtn.Enabled = $retryModeBtn.Enabled = $false
-        return
-    }
-    if ($ruleMode -or $globalPending) {
-        $held = $state.ModeProtection.Held
-        if ($ruleMode) {
-            $view = Get-RuleDisplay $state.ModeProtection $state.ClientMode
-            $statusLabel.Text = $view.Label
-            $statusHint.Text = $view.Hint
-            $statusLabel.ForeColor = if ($view.Level -eq 'ready') { $okGreen } elseif ($held) { $errRed } else { $warnAmber }
-        } else {
-            $statusLabel.Text = if ($held) { T '全局保护 · 已断网' 'Global protection blocked' } else { T '全局保护待确认' 'Global protection unverified' }
-            $statusHint.Text = T '尚未接管。请检查固定节点和 TUN，再点「重试全局保护」或切回规则保护。' 'Check the fixed proxy and TUN. Retry Global or switch back to Rule.'
-            $statusLabel.ForeColor = if ($held) { $errRed } else { $warnAmber }
-        }
-        if (!$showRestore) {
-            $upstreamLabel.Text = if ($ruleMode -and $view.Level -eq 'ready') {
-                T 'Clash Verge 的分流规则决定哪些连接走代理，哪些直连。' 'Clash Verge rules decide which connections go through the proxy.'
-            } else { '' }
-            $statusDivider.Visible = [bool]$upstreamLabel.Text
-        }
-        $statusAccentBar.BackColor = $statusLabel.ForeColor
-        $toggleBtn.Text = $offLabel
-        $toggleItem.Text = $toggleBtn.Text
-        $trayIcon.Text = "$appName · $($statusLabel.Text)"
-        return
-    }
-    if ($null -ne $state.Session) {
-        $active = $state.ActiveSettings
-        $isStrongest = $active.PinUpstreamIps -and $active.PacketLayerLock -and $active.BlockPhysicalIpv6 -and !$active.AllowLan
-        if ($state.TunChanged) {
-            $statusLabel.Text = T 'TUN 需要刷新' 'TUN Needs Refresh'
-            $statusHint.Text = T "检测到 TUN 断开或重建。恢复后点「$($applyBtn.Text)」重新绑定。" "TUN adapter changed or restarted. Click $($applyBtn.Text) to rebind."
-            $statusLabel.ForeColor = $errRed
-            $statusAccentBar.BackColor = $errRed
-            $trayIcon.Text = "$appName · $(T 'TUN 需要刷新' 'TUN Needs Refresh')"
-        } elseif ($null -ne $state.ModeTransitionHold) {
-            $statusLabel.Text = T '模式冲突，网络已断开' 'Mode mismatch: network held'
-            $statusHint.Text = $state.ControllerDriftReason
-            $statusLabel.ForeColor = $errRed
-            $statusAccentBar.BackColor = $errRed
-            $trayIcon.Text = "$appName · $(T '网络已断开' 'Network held')"
-        } elseif ($state.ControllerDrift) {
-            $statusLabel.Text = T '节点或模式已变更' 'Controller Drift Detected'
-            $statusHint.Text = $state.ControllerDriftReason
-            $statusLabel.ForeColor = $errRed
-            $statusAccentBar.BackColor = $errRed
-            $trayIcon.Text = "$appName · $(T '节点或模式已变更' 'Drift Detected')"
-        } elseif (!$active -or $active.PinUpstreamIps -isnot [bool] -or $active.PacketLayerLock -isnot [bool]) {
-            $statusLabel.Text = T '全局保护设置待确认' 'Global settings unverified'
-            $statusHint.Text = T '已有防护会话，未能读取实际生效选项。请刷新节点重新核验。' 'A protection session exists. Refresh the node to verify its effective settings.'
-            $statusLabel.ForeColor = $warnAmber
-            $statusAccentBar.BackColor = $warnAmber
-            $trayIcon.Text = "$appName · $($statusLabel.Text)"
-        } elseif (!$active.PinUpstreamIps) {
-            $statusLabel.Text = T '全局保护 · 上游未锁定' 'Global · upstream unpinned'
-            $statusHint.Text = if ($dirty) {
-                T 'IPv4 包层拦截已停用，核心可走 DIRECT。另有选项改动尚未应用。' 'IPv4 packet blocking off. Core DIRECT may pass. Changes pending.'
-            } else {
-                T 'IPv4 包层拦截已停用，核心可走 DIRECT，既有直连可能继续。' 'IPv4 packet blocking off. Core DIRECT and existing direct connections may pass.'
-            }
-            $statusLabel.ForeColor = $warnAmber
-            $statusAccentBar.BackColor = $warnAmber
-            $trayIcon.Text = "$appName · $(T '上游未锁定' 'Upstream unpinned')"
-        } elseif (!$active.PacketLayerLock) {
-            $statusLabel.Text = T '全局保护 · 包层拦截已关闭' 'Global · packet blocking off'
-            $statusHint.Text = T '已锁定上游 IP。请开启包层拦截并应用，减少已有直连继续传输的风险。' 'Upstream pinned. Enable packet blocking and apply to restrict existing connections.'
-            $statusLabel.ForeColor = $warnAmber
-            $statusAccentBar.BackColor = $warnAmber
-            $trayIcon.Text = "$appName · $($statusLabel.Text)"
-        } elseif ($dirty) {
-            $statusLabel.Text = T '全局保护已开启' 'Global Protection Active'
-            $statusHint.Text = T '当前仍使用原设置。点「应用更改」使新选项生效。' 'Using previous settings. Click Apply Changes to update.'
-            $statusLabel.ForeColor = $warnAmber
-            $statusAccentBar.BackColor = $warnAmber
-            $trayIcon.Text = "$appName · $(T '全局保护已开启' 'Global Protection Active')"
-        } elseif ($isStrongest) {
-            $statusLabel.Text = T '全局保护已开启' 'Global Protection Active'
-            $statusHint.Text = T '上游 IP 锁定、传输层与包层拦截、物理网卡 IPv6 限制均已开启。' 'Upstream IP pinning, transport/packet blocking, and physical IPv6 block are active.'
-            $statusLabel.ForeColor = $okGreen
-            $statusAccentBar.BackColor = $okGreen
-            $trayIcon.Text = "$appName · $(T '全局保护已开启' 'Global Protection Active')"
-        } else {
-            $statusLabel.Text = T '全局保护已开启' 'Global Protection Active'
-            $statusHint.Text = T '使用自定义防护选项。可以在「防护选项」查看所选配置。' 'Custom protection options active. Review settings in Options tab.'
-            $statusLabel.ForeColor = $okGreen
-            $statusAccentBar.BackColor = $okGreen
-            $trayIcon.Text = "$appName · $(T '全局保护已开启' 'Global Protection Active')"
-        }
-        $toggleBtn.Text = $offLabel
-        $probeBtn.Text = T '测试当前连接' 'Probe Connection'
-        $detailsTip.SetToolTip($probeBtn, (T '通过当前 TUN 请求 Cloudflare，不切换保护规则。' 'Probe Cloudflare through the active TUN without changing rules.'))
-    } else {
-        if (!$uiSettings.PinUpstreamIps) {
-            $statusLabel.Text = T '保护未开启（未选择上游锁定）' 'Protection off (upstream unpinned)'
-            $statusHint.Text = T '开启后 IPv4 包层拦截将停用，核心可走 DIRECT，既有直连可能继续。' 'IPv4 packet blocking will be off. Core DIRECT and existing connections may pass.'
-            $statusLabel.ForeColor = $warnAmber
-            $statusAccentBar.BackColor = $warnAmber
-        } else {
-            $statusLabel.Text = T '保护未开启' 'Protection Off'
-            $statusHint.Text = T '先在代理客户端选择 Global，并开启 TUN，再点「开启全局保护」。' 'Set your proxy client to Global and enable TUN, then choose Enable Global.'
-            $statusLabel.ForeColor = $textPrimary
-            $statusAccentBar.BackColor = $idleSlate
-        }
-        if ($state.ClientMode.Mode -eq 'rule' -and $uiSettings.PinUpstreamIps) {
-            $statusLabel.Text = T '已检测到规则模式 · 保护未开启' 'Rule detected · protection off'
-            $statusHint.Text = if (!$managedModeInstalled) {
-                T '规则保护需要包含配套核心的安装版。' 'Rule protection needs an installation with a managed core.'
-            } elseif (!$state.ClientMode.Tun) {
-                T '请先在 Clash Verge 开启 TUN，再点「选择规则保护」检查核心。' 'Enable TUN in Clash Verge, then select Rule protection to check the core.'
-            } elseif (!$state.ClientMode.Interlock) {
-                T '点击「选择规则保护」自动检查并适配核心。需要切换时会短暂断网并重启 Clash Verge。' 'Select Rule Protection to check and set up the core. Switching briefly blocks traffic and restarts Clash Verge.'
-            } else {
-                T '客户端正在按规则分流。选择「规则保护」以验证核心和防火墙规则。' 'The client is routing by rule. Select Rule protection to verify the core and firewall.'
-            }
-        }
-        $toggleBtn.Text = T '开启全局保护' 'Enable Global'
-        $probeBtn.Text = T '测试开关' 'Test Switch'
-        $detailsTip.SetToolTip($probeBtn, (T '通过 Cloudflare 检查开关前、临时开启时和恢复后的连接。' 'Test connectivity before, during, and after enabling protection.'))
-        $trayIcon.Text = "$appName · $(T '保护未开启' 'Off')"
-    }
-    $toggleItem.Text = $toggleBtn.Text
-    $probeItem.Text = $probeBtn.Text
-    $upstreamLabel.Text = (T '直拨上游：' 'Upstream: ') + $state.UpstreamSummary
-    $auditLabel.Text = (T '防火墙子层：' 'WFP Audit: ') + $state.AuditSummary
-    # AutoEllipsis already exposes truncated labels. Avoid rearming a tip on every service poll.
-}
-
 function Save-UiPreferences {
     try {
         Save-KillSwitchSettings (Get-UiSelectedSettings)
@@ -1200,61 +327,162 @@ $chkPinUpstream.Add_CheckedChanged($onOptionChanged)
 $chkPacketLayer.Add_CheckedChanged($onOptionChanged)
 $chkAllowLan.Add_CheckedChanged($onOptionChanged)
 
-$autoTaskPending = @{ Pipeline = $null; Async = $null; WantStart = $false; WantEnable = $false; Dirty = $false }
+$autoTaskPending = @{ Pipeline = $null; Async = $null; Change = $null; Loaded = $false; Status = ''; Caption = $chkAutoStart.Text }
+$autoTaskTarget = Join-Path $PSScriptRoot 'TrayEntry.ps1'
+if (!(Test-Path -LiteralPath $autoTaskTarget -PathType Leaf)) { $autoTaskTarget = Join-Path $PSScriptRoot 'Clash-Kill-Switch.ps1' }
+$readAutoTask = {
+    param($taskName, $scriptTarget, $change)
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    function Test-TaskOwner([string]$user) {
+        if (!$user) { return $false }
+        if ($user -eq $identity.User.Value -or $user -eq $identity.Name) { return $true }
+        try { return ([Security.Principal.NTAccount]$user).Translate([Security.Principal.SecurityIdentifier]).Value -eq $identity.User.Value }
+        catch { return $false }
+    }
+    $sysPs = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $baseArgs = '-NoProfile -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + $scriptTarget + '"'
+    if ([IO.Path]::GetFileName($scriptTarget) -ieq 'Clash-Kill-Switch.ps1') { $baseArgs += ' -Tray' }
+    $accepted = @($baseArgs, $baseArgs.Replace(' RemoteSigned ', ' Bypass '))
+    function Read-TrayTask {
+        try {
+            $tasks = @(Get-CimInstance -Namespace 'Root\Microsoft\Windows\TaskScheduler' -ClassName MSFT_ScheduledTask -Filter "TaskName='$taskName'" -ErrorAction Stop)
+        } catch {
+            $tasks = @(Get-ScheduledTask -ErrorAction Stop | Where-Object TaskName -eq $taskName)
+        }
+        if (!$tasks.Count) { return 'Missing' }
+        if ($tasks.Count -ne 1 -or $tasks[0].TaskPath -ne '\') { return 'Conflict' }
+        $task = $tasks[0]
+        if ($task.TaskName -ine $taskName -or $task.Actions.Count -ne 1 -or $task.Triggers.Count -ne 1 -or
+            !(Test-TaskOwner $task.Principal.UserId) -or $task.Principal.RunLevel -notin 1,'Highest' -or
+            $task.Principal.LogonType -notin 3,'Interactive') { return 'Conflict' }
+        $action = $task.Actions[0]
+        $trigger = $task.Triggers[0]
+        if ($trigger.CimClass.CimClassName -ne 'MSFT_TaskLogonTrigger' -or
+            ($trigger.UserId -and !(Test-TaskOwner $trigger.UserId)) -or $action.Execute -ine $sysPs) { return 'Conflict' }
+        $line = ([string]$action.Arguments).Trim()
+        $auto = $line.EndsWith(' -AutoEnable', [StringComparison]::OrdinalIgnoreCase)
+        if ($auto) { $line = $line.Substring(0,$line.Length-' -AutoEnable'.Length) }
+        if ($line -notin $accepted -or !(Test-Path -LiteralPath $scriptTarget -PathType Leaf)) { return 'InvalidPath' }
+        if ($task.Settings.Enabled -isnot [bool] -or $trigger.Enabled -isnot [bool] -or
+            $task.State -notin 1,2,3,4,'Disabled','Queued','Ready','Running') { return 'Unknown' }
+        if (!$task.Settings.Enabled -or $task.State -in 1,'Disabled') { return 'Disabled' }
+        if (!$trigger.Enabled) { return 'TriggerOff' }
+        if ($auto) { return 'Auto' }
+        return 'Manual'
+    }
+
+    $status = Read-TrayTask
+    $editable = @('Missing','Manual','Auto','Disabled','TriggerOff')
+    if ($change) {
+        # Verify again inside the worker, immediately before the write. Never adopt a namesake.
+        if ($status -notin $editable -or $status -cne $change.Previous) { throw 'Task ownership or configuration changed.' }
+        if (!$change.Start) {
+            if ($status -ne 'Missing') {
+                Unregister-ScheduledTask -TaskName $taskName -TaskPath '\' -Confirm:$false -ErrorAction Stop
+            }
+            $expected = 'Missing'
+        } else {
+            if ($change.Enable) { $baseArgs += ' -AutoEnable' }
+            $act = New-ScheduledTaskAction -Execute $sysPs -Argument $baseArgs -ErrorAction Stop
+            $trg = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name -ErrorAction Stop
+            $pri = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Highest -ErrorAction Stop
+            $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -ErrorAction Stop
+            Register-ScheduledTask -TaskName $taskName -TaskPath '\' -Action $act -Trigger $trg -Principal $pri -Settings $set -Force:($status -ne 'Missing') -ErrorAction Stop | Out-Null
+            $expected = if ($change.Enable) { 'Auto' } else { 'Manual' }
+        }
+        $status = Read-TrayTask
+        if ($status -cne $expected) { throw 'Task readback does not match the requested state.' }
+    }
+    [pscustomobject]@{ Status=$status; Editable=($status -in $editable); Start=($status -in 'Manual','Auto'); Enable=($status -eq 'Auto') }
+}
 $autoTaskTimer = [Windows.Forms.Timer]::new()
 $autoTaskTimer.Interval = 40
+function Set-AutoTaskView($item) {
+    $autoTaskPending.Loaded = [bool]$item.Editable
+    $autoTaskPending.Status = $item.Status
+    $caption = switch ($item.Status) {
+        'Disabled' { T '登录任务已禁用，勾选以重新启用' 'Sign-in task disabled. Check to enable.' }
+        'TriggerOff' { T '登录触发器已禁用，勾选以重新启用' 'Logon trigger disabled. Check to enable.' }
+        'Conflict' { T '登录任务冲突，请检查任务计划程序' 'Task conflict. Review Task Scheduler.' }
+        'InvalidPath' { T '登录任务路径或参数失效，请检查任务计划程序' 'Invalid sign-in command. Check Task Scheduler.' }
+        'Unknown' { T '自启状态未知，重新打开防护选项可重试' 'Status unknown. Reopen Options to retry.' }
+        default { $autoTaskPending.Caption }
+    }
+    $script:SuppressUiEvents = $true
+    try {
+        $chkAutoStart.Text = $caption
+        $chkAutoStart.Checked = $item.Start
+        $chkAutoEnableOnStart.Checked = $item.Enable
+        $chkAutoStart.Enabled = $item.Editable
+        $chkAutoEnableOnStart.Enabled = $item.Editable -and $item.Start
+    } finally { $script:SuppressUiEvents = $false }
+}
 $autoTaskTimer.Add_Tick({
     if ($null -eq $autoTaskPending.Pipeline -or !$autoTaskPending.Async.IsCompleted) { return }
     $autoTaskTimer.Stop()
     $p = $autoTaskPending.Pipeline
     $asyncHandle = $autoTaskPending.Async
-    $ws = $autoTaskPending.WantStart
-    $we = $autoTaskPending.WantEnable
+    $change = $autoTaskPending.Change
     $autoTaskPending.Pipeline = $null
     $autoTaskPending.Async = $null
     try {
-        [void]$p.EndInvoke($asyncHandle)
+        $result = $p.EndInvoke($asyncHandle)
         if ($p.Streams.Error.Count) { throw [string]$p.Streams.Error[0] }
-        $tNow = Get-ScheduledTask -TaskName $autoStartTaskName -ErrorAction SilentlyContinue
-        $script:SuppressUiEvents = $true
-        try {
-            $chkAutoStart.Checked = ($null -ne $tNow)
-            $chkAutoEnableOnStart.Enabled = ($null -ne $tNow)
-            $chkAutoEnableOnStart.Checked = ($null -ne $tNow -and ($tNow.Actions[0].Arguments -match '(?i)-AutoEnable\b'))
-        } finally { $script:SuppressUiEvents = $false }
-        $state.LastResult = if (-not $ws) { T '已关闭开机自动启动托盘。' 'Auto-start disabled.' }
-            elseif ($we) { T '已设置开机自启托盘并自动开启保护。' 'Auto-start & auto-enable configured.' }
-            else { T '已设置开机自启托盘（默认不自动开启保护）。' 'Auto-start configured (manual enable).' }
+        if ($result.Count -ne 1 -or $result[0].Start -isnot [bool] -or $result[0].Enable -isnot [bool] -or
+            $result[0].Editable -isnot [bool]) { throw 'Missing scheduled task readback.' }
+        Set-AutoTaskView $result[0]
+        if (!$change) { return }
+        $state.LastResult = if (!$result[0].Start) { T '已关闭登录时自动启动托盘。' 'Auto-start disabled.' }
+            elseif ($result[0].Enable) { T '已设置登录时启动托盘并尝试开启保护。' 'Auto-start and automatic activation configured.' }
+            else { T '已设置登录时仅启动托盘。' 'Auto-start configured (manual enable).' }
         $progressLabel.ForeColor = $okGreen
         Show-ActionStage $state.LastResult
     } catch {
-        [void][Windows.Forms.MessageBox]::Show((T "更新开机自启任务失败：$($_.Exception.Message)" "Failed to update auto-start task: $($_.Exception.Message)"), $appName, 'OK', 'Warning')
-    } finally {
-        $p.Dispose()
+        Set-AutoTaskView @{Status='Unknown';Editable=$false;Start=$false;Enable=$false}
+        if ($change) {
+            $progressLabel.ForeColor = $errRed
+            $state.LastResult = T '未能确认登录任务已更新，请重新打开防护选项核对。' 'Could not confirm the change. Reopen Options to check.'
+            Show-ActionStage $state.LastResult
+            Start-AutoTaskReadback
+        }
+    } finally { $p.Dispose() }
+})
+function Start-AutoTaskReadback($change = $null) {
+    if ($autoTaskPending.Pipeline) { return }
+    $autoTaskPending.Change = $change
+    $autoTaskPending.Loaded = $false
+    $chkAutoStart.Enabled = $chkAutoEnableOnStart.Enabled = $false
+    $pipeline = $null
+    try {
+        $pipeline = [PowerShell]::Create()
+        [void]$pipeline.AddScript($readAutoTask).AddArgument($autoStartTaskName).AddArgument($autoTaskTarget).AddArgument($change)
+        $autoTaskPending.Async = $pipeline.BeginInvoke()
+        $autoTaskPending.Pipeline = $pipeline
+        $autoTaskTimer.Start()
+    } catch {
+        if ($pipeline) { $pipeline.Dispose() }
+        $autoTaskPending.Pipeline = $null
+        Set-AutoTaskView @{Status='Unknown';Editable=$false;Start=$false;Enable=$false}
     }
-    if ($autoTaskPending.Dirty) {
-        $autoTaskPending.Dirty = $false
-        & $updateAutoStartTask
-    }
+}
+$tabs.Add_SelectedIndexChanged({
+    if ($tabs.SelectedTab -eq $optionsPage) { Start-AutoTaskReadback }
 })
 
 $updateAutoStartTask = {
-    if ($script:SuppressUiEvents) { return }
+    if ($script:SuppressUiEvents -or !$autoTaskPending.Loaded -or $autoTaskPending.Pipeline) { return }
     $wantStart = $chkAutoStart.Checked
     $wantEnable = ($wantStart -and $chkAutoEnableOnStart.Checked)
-    $chkAutoEnableOnStart.Enabled = $wantStart
-    if ($null -ne $autoTaskPending.Pipeline) {
-        $autoTaskPending.Dirty = $true
-        return
-    }
+    # A user cancellation wins even when the queued sign-in read completes later.
+    if (!$wantEnable) { $state.SignInWait = $null }
     $trayEntry = Join-Path $PSScriptRoot 'TrayEntry.ps1'
     $scriptTarget = if (Test-Path -LiteralPath $trayEntry -PathType Leaf) { $trayEntry } else { Join-Path $PSScriptRoot 'Clash-Kill-Switch.ps1' }
     $trustedStartup = $true
     if ($wantStart) {
         try {
             $trustedStartup = (Test-ProtectedExecutablePath $PSScriptRoot -RequireTrustedAncestors) -and (Test-ProtectedExecutablePath $scriptTarget -RequireTrustedAncestors)
-            $requiredFiles = @('Clash-Kill-Switch.ps1', 'Tray.ps1', 'KillSwitch.cs')
-            $optionalFiles = @('AppProtection.ps1', 'DesktopIntegration.ps1', 'ManagedCore.ps1', 'CoreUpdates.ps1', 'MihomoAppGuard.exe', 'managed-core.sha256', 'settings.json', 'client.local.json')
+            $requiredFiles = @('Clash-Kill-Switch.ps1', 'Tray.ps1', 'TrayView.ps1', 'KillSwitch.cs')
+            $optionalFiles = @('AppProtection.ps1', 'DesktopIntegration.ps1', 'MihomoPrivacy.exe', 'ManagedCore.ps1', 'CoreUpdates.ps1', 'MihomoAppGuard.exe', 'managed-core.sha256', 'settings.json', 'client.local.json')
             if ($scriptTarget -eq $trayEntry) { $requiredFiles += 'MihomoGuard.ico' }
             else { $optionalFiles += 'MihomoGuard.ico' }
             foreach ($name in $requiredFiles + $optionalFiles) {
@@ -1271,42 +499,17 @@ $updateAutoStartTask = {
     }
     if (!$trustedStartup) {
         $script:SuppressUiEvents = $true
-        try { $chkAutoStart.Checked = $false; $chkAutoEnableOnStart.Enabled = $false } finally { $script:SuppressUiEvents = $false }
+        try { Start-AutoTaskReadback } finally { $script:SuppressUiEvents = $false }
         [void][Windows.Forms.MessageBox]::Show((T '无法确认程序文件及目录受管理员保护，已取消开机自启。请通过安装器安装到 Program Files 后重试。' 'Auto-start was canceled because the app files or folder could not be verified. Install to Program Files and try again.'), $appName, 'OK', 'Warning')
         return
     }
 
-    $sysPs = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $argStr = if ($scriptTarget -eq $trayEntry) {
-        if ($wantEnable) { "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptTarget`" -AutoEnable" }
-        else { "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptTarget`"" }
-    } else {
-        if ($wantEnable) { "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptTarget`" -Tray -AutoEnable" }
-        else { "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptTarget`" -Tray" }
+    if ($scriptTarget -ine $autoTaskTarget) { Start-AutoTaskReadback; return }
+    Start-AutoTaskReadback @{Start=$wantStart; Enable=$wantEnable; Previous=$autoTaskPending.Status}
+    if ($autoTaskPending.Pipeline) {
+        $progressLabel.ForeColor = $textMuted
+        Show-ActionStage (T '正在后台更新开机自启设置…' 'Updating auto-start task...')
     }
-    $userId = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-
-    $p = [PowerShell]::Create()
-    [void]$p.AddScript({
-        param($tName, $ws, $psExe, $aStr, $uId)
-        if (-not $ws) {
-            Unregister-ScheduledTask -TaskName $tName -Confirm:$false -ErrorAction SilentlyContinue
-        } else {
-            $act = New-ScheduledTaskAction -Execute $psExe -Argument $aStr
-            $trg = New-ScheduledTaskTrigger -AtLogOn
-            $pri = New-ScheduledTaskPrincipal -UserId $uId -LogonType Interactive -RunLevel Highest
-            $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
-            Register-ScheduledTask -TaskName $tName -Action $act -Trigger $trg -Principal $pri -Settings $set -Force | Out-Null
-        }
-    }).AddArgument($autoStartTaskName).AddArgument($wantStart).AddArgument($sysPs).AddArgument($argStr).AddArgument($userId)
-
-    $autoTaskPending.Pipeline = $p
-    $autoTaskPending.WantStart = $wantStart
-    $autoTaskPending.WantEnable = $wantEnable
-    $autoTaskPending.Async = $p.BeginInvoke()
-    $progressLabel.ForeColor = $textMuted
-    Show-ActionStage (T '正在后台更新开机自启设置…' 'Updating auto-start task...')
-    $autoTaskTimer.Start()
 }
 $chkAutoStart.Add_CheckedChanged($updateAutoStartTask)
 $chkAutoEnableOnStart.Add_CheckedChanged($updateAutoStartTask)
@@ -1472,7 +675,8 @@ function Close-IdleDriftWatcher {
 
 $runWorkerAction = {
     param($kind, $settings, [string]$expectedOriginal)
-    $result = @{ Started = $null; Audit = $null; Message = $null; Warning = $false; ModeProtection = $null }
+    $result = @{ Started = $null; Audit = $null; Message = $null; Warning = $false; ModeProtection = $null
+        ActivationId = $TrayWorkerState.ActivationId }
     # If the live switch returned but the final WFP handoff fails, keep
     # both the UI's dynamic block and a verified service-side block.
     $hotTarget = $null
@@ -1482,6 +686,10 @@ $runWorkerAction = {
         if ($hotTarget) { Set-VerifiedModeHold $hotTarget }
         if ($pendingAudit) { try { $null = $pendingAudit.GetAwaiter().GetResult() } catch {} }
         throw $fault
+    }
+    $readAudit = {
+        try { $result.Audit = (Get-SublayerAuditSummary -Chinese:$script:IsZh -PendingAudit $pendingAudit).Summary }
+        catch { $result.Audit = T "巡检暂不可用：$($_.Exception.Message)" "Audit unavailable: $($_.Exception.Message)" }
     }
     $replaceGlobal = {
         Save-KillSwitchSettings $settings
@@ -1500,7 +708,17 @@ $runWorkerAction = {
         ($kind -eq 'SelectRuleProtection' -and ($TrayWorkerState.Session -or $settings.SwitchVergeMode -eq $true)))) {
         $switchImageReads = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     }
-    try { switch ($kind) {
+    try {
+        if ($settings.FollowMode) {
+            $target = if ($kind -eq 'SelectRuleProtection') { 'rule' } else { 'global' }
+            $reserved = Invoke-ModeProtectionBroker status
+            if (!$reserved.Resident -or !$reserved.ResidentVerified -or !$reserved.Held -or
+                $reserved.Requested -cne $target -or $reserved.Mode -ceq $target -or
+                (Get-VergeModePreference).Mode -cne $target) { throw 'Pending resident handoff changed.' }
+            Assert-VergeMode (Get-ModeProtectionController) $target
+        }
+        switch ($kind) {
+        'RecoverTun' { return (Restore-ManagedTun $expectedOriginal) }
         'CheckRuleCore' {
             $result.RulePlan = Get-RuleCorePlan -InspectOnly
             return $result
@@ -1522,11 +740,17 @@ $runWorkerAction = {
                 'Enabled' { T '配套核心已启用，同步联锁已验证。请按需要开启保护。' 'Managed core and interlock verified. Enable protection when needed.' }
                 'Restored' { T '已恢复原核心，并核对模式及 TUN。' 'Original core, mode and TUN verified.' }
                 'RolledBack' { T '切换未完成，原核心已恢复。' 'Switch failed. The original core was restored.' }
-                default { T '无法确认回退。临时阻断保留，请检查恢复提示。' 'Rollback unverified. The temporary block remains active.' }
+                default { T '无法确认回退，请核对临时阻断状态并恢复原核心。' 'Rollback unverified. Check the block and restore the original core.' }
             }
         }
         'ResidentOn' {
-            $null = Invoke-ModeProtectionBroker resident-on
+            $armed = Invoke-ModeProtectionBroker resident-on
+            if ($armed.Mode -eq 'rule') {
+                $controller = Get-ModeProtectionController
+                Assert-VergeMode $controller 'rule'
+                $null = Invoke-MihomoPipeRequest $controller.Pipe '/clashkill-interlock' -Method POST -ExpectedCoreHash $controller.Hash
+                $result.ClientMode = Assert-VergeMode $controller 'rule' -PassThru
+            }
             if ($TrayWorkerState.Session -and ![ClashKillSwitch]::ResidentActive()) {
                 # Rebind the previous settings. Never implicitly apply unsaved edits.
                 $old = $TrayWorkerState.Session
@@ -1537,7 +761,11 @@ $runWorkerAction = {
                 $old.Dispose()
             }
             $result.ModeProtection = Invoke-ModeProtectionBroker status
-            $result.Message = T '常驻严格保护已开启。关闭全局保护后将断网待命。' 'Always-on protection enabled. Turning off Global keeps traffic blocked.'
+            if ($armed.Mode -in 'rule','global' -and ($result.ModeProtection.Held -or
+                !$result.ModeProtection.ProtectionReady -or !$result.ModeProtection.ResidentActive)) {
+                throw (T '常驻已开启，但接管未确认。保持阻断，请检查 TUN 后重试。' 'Always-on handoff unverified. Traffic blocked. Check TUN and retry.')
+            }
+            $result.Message = T '常驻严格保护已开启。关闭模式保护后将断网待命。' 'Always-on enabled. Turning off mode protection keeps traffic blocked.'
         }
         'ResidentOff' {
             $null = Invoke-ModeProtectionBroker resident-off
@@ -1553,7 +781,9 @@ $runWorkerAction = {
                 $existingMode = Invoke-ModeProtectionBroker status
                 if ($existingMode.Mode -eq 'rule') {
                     $result.ModeProtection = $existingMode
-                    $result.Message = T '正在使用规则保护。' 'Rule protection is selected.'
+                    $result.Message = if ($existingMode.ProtectionReady -and !$existingMode.Held) {
+                        T '正在使用规则保护。' 'Rule protection is selected.'
+                    } else { T '规则保护未就绪，已保留阻断。' 'Rule protection not ready. Block retained.' }
                     return $result
                 }
                 if ($settings.PinUpstreamIps -and $settings.PacketLayerLock) {
@@ -1603,7 +833,7 @@ $runWorkerAction = {
                     $result.Message = if ($swap.Outcome -eq 'RolledBack') {
                         T '已恢复原核心。规则保护未开启，临时阻断保留，请重试或从托盘解除。' 'Original core restored. Rule is off. Retry or release the temporary block from the tray.'
                     } else {
-                        T '回退未确认，规则保护未开启。已保留临时阻断，请在防护选项恢复原核心。' 'Rollback unverified. Rule is off. The temporary block remains. Recover the original core in Protection Options.'
+                        T '回退未确认，规则保护未开启。请核对临时阻断状态，在防护选项恢复原核心。' 'Rollback unverified. Rule is off. Check the block and restore the original core in Protection Options.'
                     }
                     return $result
                 }
@@ -1649,9 +879,13 @@ $runWorkerAction = {
                     $null = Invoke-MihomoPipeRequest $controller.Pipe '/clashkill-interlock' -Method POST -ExpectedCoreHash $controller.Hash
                 }
             }
-            $result.ModeProtection = Invoke-ModeProtectionBroker status
             if ($hotTarget) { try { $pendingAudit = [ClashKillSwitch]::BeginSwitchAudit() } catch {} }
-            if ($switchMode) { $result.ClientMode = Assert-VergeMode $controller 'rule' -PassThru }
+            $result.ModeProtection = Invoke-ModeProtectionBroker status
+            if ($hotTarget) {
+                # Do not wait for diagnostics after sampling the final live owner, selection and TUN.
+                & $readAudit
+                $result.ClientMode = Assert-VergeMode $controller 'rule' -PassThru
+            }
             $result.Message = if (!$controller) {
                 T '已选择规则保护，网络保持断开。请启动受信核心并在 Clash Verge 使用规则模式。' 'Rule protection selected. The network stays blocked until the approved core starts in Rule mode.'
             } elseif ($result.ModeProtection.Held) {
@@ -1683,8 +917,9 @@ $runWorkerAction = {
             Assert-VergeMode $controller 'global'
             $null = Invoke-MihomoPipeRequest $controller.Pipe '/clashkill-interlock' -Method POST -ExpectedCoreHash $controller.Hash
             if ($hotTarget) { try { $pendingAudit = [ClashKillSwitch]::BeginSwitchAudit() } catch {} }
-            $result.ClientMode = Assert-VergeMode $controller 'global' -PassThru
             $result.ModeProtection = Invoke-ModeProtectionBroker status
+            if ($hotTarget) { & $readAudit }
+            $result.ClientMode = Assert-VergeMode $controller 'global' -PassThru
             $result.Warning = [bool]$result.ModeProtection.Held
             $result.Message = if ($result.Warning) {
                 T '全局网络闸仍闭合。请核对全局防护并重试。' 'The network remains blocked. Check Global protection and try again.'
@@ -1752,10 +987,7 @@ $runWorkerAction = {
         ($result.ModeProtection.Resident -or [ClashKillSwitch]::ResidentHasObjects())) {
         $result.ModeProtection = Invoke-ModeProtectionBroker status
     }
-    if ($kind -ne 'Disable') {
-        try { $result.Audit = (Get-SublayerAuditSummary -Chinese:$script:IsZh -PendingAudit $pendingAudit).Summary }
-        catch { $result.Audit = T "巡检暂不可用：$($_.Exception.Message)" "Audit unavailable: $($_.Exception.Message)" }
-    }
+    if ($kind -ne 'Disable' -and !$hotTarget) { & $readAudit }
     $result
 }
 
@@ -1802,23 +1034,30 @@ function Enter-ActivationHold {
     }
 }
 function Exit-ActivationHold {
+    $state.SignInWait = $null
     if ($null -ne $state.ActivationHold) {
         $state.ActivationHold.Dispose()
         $state.ActivationHold = $null
-        if ($workerState) { $workerState.ActivationHold = $null }
+        $state.ActivationId = $null
+        if ($workerState) { $workerState.ActivationHold = $null; $workerState.ActivationId = $null }
     }
 }
 function Start-ActivationGuard([string]$kind) {
     if ($kind -eq 'ResidentOn' -or ($state.Standby -and $kind -in 'Disable','DisableManagedProtection') -or
-        $kind -in 'SelectRuleProtection','SelectGlobalProtection' -or
+        $kind -in 'SelectRuleProtection','SelectGlobalProtection','RecoverTun' -or
         ($kind -eq 'Enable' -and ($state.Standby -or $state.ActivationHold -or
             ($chkPinUpstream.Checked -and $chkPacketLayer.Checked)))) {
         Enter-ActivationHold
-        if ($workerState) { $workerState.ActivationHold = $state.ActivationHold }
+        # A retry can reuse the same held WFP session, but never its prior completion.
+        $state.ActivationId = [guid]::NewGuid().ToString('N')
+        $workerState.ActivationHold = $state.ActivationHold
+        $workerState.ActivationId = $state.ActivationId
     }
 }
 function Test-ActivationReplacement([string]$kind, $result) {
     $mode = $result.ModeProtection
+    if ($kind -eq 'RecoverTun' -and ($result.RecoveredTun -isnot [bool] -or !$result.RecoveredTun -or
+        $mode.Held -or $mode.Mode -cne $result.ClientMode.Mode -or !$result.ClientMode.Tun -or !$result.ClientMode.Interlock)) { return $false }
     if ($null -ne $mode) {
         if ($mode.Ok -isnot [bool] -or !$mode.Ok -or $mode.Held -isnot [bool] -or
             $mode.ProtectionReady -isnot [bool] -or $mode.Mode -isnot [string] -or
@@ -1827,7 +1066,7 @@ function Test-ActivationReplacement([string]$kind, $result) {
             ($kind -eq 'SelectGlobalProtection' -and $mode.Mode -ne 'global') -or
             ($result.Started -and $mode.Mode -ne 'global')) { return $false }
         if ($mode.Held) { return (!$mode.ProtectionReady -and [ClashKillSwitch]::PersistentModeHoldVerified()) }
-        if (!$mode.ProtectionReady) { return $false }
+        if (!$mode.ProtectionReady -or [ClashKillSwitch]::ModeInterlockHasObjects()) { return $false }
         if ($mode.Mode -eq 'rule') {
             return ($mode.RuleBoundary -is [bool] -and $mode.RuleBoundary -and [ClashKillSwitch]::RuleBoundaryVerified())
         }
@@ -1837,6 +1076,13 @@ function Test-ActivationReplacement([string]$kind, $result) {
     return ($owner -is [ClashKillSwitch] -and $owner.OwnsGlobalPacketPolicy())
 }
 function Complete-ActivationHold([string]$kind, $result) {
+    if ($kind -in 'ResidentOn','SelectGlobalProtection','SelectRuleProtection','RecoverTun' -or
+        ($kind -eq 'Enable' -and ($state.ActivationHold -or $result.ActivationId))) {
+        if (!$state.ActivationHold -or !$state.ActivationId -or $result.ActivationId -isnot [string] -or
+            $result.ActivationId -cne $state.ActivationId -or !$state.ActivationHold.IsActivationHoldVerified()) {
+            throw (T '切换回执已失效或无法确认临时阻断，请重试。' 'Stale handoff or unverified temporary block. Retry the transition.')
+        }
+    }
     if ($kind -in 'ResidentOn','ResidentOff') {
         $view = Get-ResidentView $result.ModeProtection $false
         $enable = $kind -eq 'ResidentOn'
@@ -1855,19 +1101,21 @@ function Complete-ActivationHold([string]$kind, $result) {
         if ($state.Standby) { Enter-ActivationHold }
         return
     }
-    if ($kind -in 'Enable','SelectGlobalProtection','SelectRuleProtection') {
+    if ($kind -in 'Enable','SelectGlobalProtection','SelectRuleProtection','RecoverTun') {
         if (!(Test-ActivationReplacement $kind $result)) {
             throw (T '无法确认保护接管，未解除临时阻断。' 'No verified replacement. Temporary block retained.')
         }
         Exit-ActivationHold
     }
 }
-function Queue-UiAction([string]$kind, [string]$caption, [string]$expectedOriginal = '', [switch]$SwitchVergeMode) {
+function Queue-UiAction([string]$kind, [string]$caption, [string]$expectedOriginal = '', [switch]$SwitchVergeMode, [switch]$FollowMode) {
     if ($null -ne $pendingAction.Pipeline) { return }
     $pipeline = $null
     try {
+        if ($kind -in 'Enable','Disable','DisableManagedProtection','SelectGlobalProtection','SelectRuleProtection','ResidentOn','ResidentOff') { $state.SignInWait = $null }
         Start-ActivationGuard $kind
-        $settings = Get-UiSelectedSettings
+        $settings = if ($FollowMode) { Get-KillSwitchSettings } else { Get-UiSelectedSettings }
+        if ($FollowMode) { $settings.FollowMode = $true }
         if ($SwitchVergeMode) { $settings.SwitchVergeMode = $true }
         if ($state.ModeProtection.Resident -and $kind -in 'Enable','SelectGlobalProtection','Refresh' -and !(Test-ResidentSettings $settings)) {
             throw (T '常驻严格保护要求锁定上游 IP、启用包层锁定并关闭局域网直连。' 'Always-on requires upstream pinning, packet locking and LAN bypass off.')
@@ -1926,6 +1174,57 @@ function Start-RulePlan([string]$plan) {
         }
     }
     Queue-UiAction 'PrepareRuleCore' (T '正在核验版本，按需下载已签名的配套核心…' 'Verifying the version and fetching a signed core if needed...') $plan
+}
+
+# Require consecutive Windows failures while the live AND saved Verge
+# preferences request TUN. A transient observation must not restart anything.
+function Get-ResidentHandoff($snapshot) {
+    $policy = $snapshot.Policy
+    $client = $snapshot.Client
+    if ($snapshot.Unavailable -or $snapshot.CoreCompatibility -cne 'Ready' -or
+        $state.Exiting -or $pendingAction.Pipeline -or $state.CorePromptOpen -or $state.Standby -or
+        $state.ActivationHold -or $state.CoreRecoveryHold -or $MihomoConfig -or
+        $policy.Ok -isnot [bool] -or !$policy.Ok -or $policy.LegacySpecializedPolicy -or
+        $policy.Held -isnot [bool] -or !$policy.Held -or $policy.ProtectionReady -isnot [bool] -or $policy.ProtectionReady -or
+        (Get-ResidentView $policy $false) -notin 'Standby','Active' -or
+        $policy.ResidentActive -ne ($policy.Mode -ceq 'global') -or
+        $policy.Mode -cnotin 'rule','global' -or $policy.Requested -isnot [string] -or
+        $policy.Requested -cnotin 'rule','global' -or $policy.Mode -ceq $policy.Requested -or
+        $client.Mode -cne $policy.Requested -or $client.Tun -isnot [bool] -or !$client.Tun -or
+        $client.Interlock -isnot [bool] -or !$client.Interlock -or $client.TunUnverified) { return }
+    return $policy.Requested
+}
+function Test-TunRecoveryDue($snapshot) {
+    $policy = $snapshot.Policy
+    $client = $snapshot.Client
+    $now = [datetime]::UtcNow
+    $globalOwner = ($workerState.Session -and $workerState.Started.Effective.PinUpstreamIps -and
+        $workerState.Started.Effective.PacketLayerLock -and $workerState.Started.UpstreamFingerprint)
+    if ($state.Exiting -or $pendingAction.Pipeline -or $state.CorePromptOpen -or $state.ActivationHold -or
+        $state.CoreRecoveryHold -or $state.ModeTransitionHold -or $state.Standby -or $MihomoConfig -or
+        $snapshot.Unavailable -or $snapshot.CoreCompatibility -cne 'Ready' -or
+        $policy.Ok -isnot [bool] -or !$policy.Ok -or $policy.LegacySpecializedPolicy -or
+        $policy.Held -isnot [bool] -or $policy.Held -or $policy.ProtectionReady -isnot [bool] -or !$policy.ProtectionReady -or
+        $policy.Mode -cnotin 'global','rule' -or $policy.Mode -cne $client.Mode -or
+        ($policy.Mode -eq 'rule' -and (!$policy.RuleBoundary -or $workerState.Session -or ($policy.Resident -and (!$policy.ResidentVerified -or !$policy.ResidentActive)))) -or
+        ($policy.Mode -eq 'global' -and !$globalOwner) -or !$client.Interlock -or !$client.TunUnverified -or
+        $client.Tun -or $snapshot.TunRecoveryRequested -isnot [bool] -or !$snapshot.TunRecoveryRequested) {
+        $state.TunFailureMode = $null
+        if (!$snapshot.Unavailable -and !$policy.Held -and ($client.Tun -or $policy.Mode -eq 'off')) {
+            $state.TunFailureAttempted = $false
+        }
+        return $false
+    }
+    if ($state.TunFailureMode -cne $policy.Mode -or ($now - $state.TunFailureSince).TotalSeconds -gt 30) {
+        $state.TunFailureMode = $policy.Mode
+        $state.TunFailureSince = $now
+        return $false
+    }
+    if (($now - $state.TunFailureSince).TotalSeconds -lt 2 -or $state.TunFailureAttempted -or
+        ($state.TunRetryAfter -and $now -lt $state.TunRetryAfter)) { return $false }
+    $state.TunFailureAttempted = $true
+    $state.TunRetryAfter = $now.AddMinutes(5)
+    return $true
 }
 
 function Test-CoreMaintenanceDue($snapshot) {
@@ -2029,7 +1328,13 @@ $actionTimer.Add_Tick({
         }
         Update-TrayState
     }
-    if ($failure -and $kind -eq 'MaintainManagedCore' -and !$state.CoreRecoveryHold) {
+    if ($kind -eq 'RestoreOriginalCore' -and $state.MaintenanceToken) {
+        Complete-MaintenanceRequest (!$failure -and $result.CoreChange.Outcome -eq 'Restored' -and
+            !$state.CoreRecoveryHold -and !$state.ActivationHold -and !$state.Session)
+    }
+    if ($failure -and $kind -eq 'RecoverTun') {
+        $trayIcon.ShowBalloonTip(4500, $appName, (T 'TUN 自动恢复未完成。请核对节点、TUN 和防护状态后重试。' 'TUN recovery incomplete. Verify proxy, TUN and protection, then retry.'), 'Warning')
+    } elseif ($failure -and $kind -eq 'MaintainManagedCore' -and !$state.CoreRecoveryHold) {
         $state.NextCoreRetry = [datetime]::UtcNow.AddHours(6)
         $trayIcon.ShowBalloonTip(4500, $appName, $state.LastResult, 'Warning')
     } elseif ($failure) {
@@ -2046,16 +1351,12 @@ $residentSwitch.Add_Click({
     $view = Get-ResidentView $state.ModeProtection $state.ModeUnavailable
     if ($view -eq 'Unknown') { return }
     $on = $view -eq 'Off'
-    if ($on -and $state.ModeProtection.Mode -eq 'rule') {
-        [void][Windows.Forms.MessageBox]::Show($form,(T '请先关闭规则保护。常驻严格保护仅支持全局模式。' 'Turn off Rule protection first. Always-on requires Global mode.'),$appName,'OK','Information')
-        return
-    }
     if ($on -and (!(Test-ResidentSettings (Get-UiSelectedSettings)) -or ($state.Session -and !(Test-ResidentSettings $state.ActiveSettings)))) {
         [void][Windows.Forms.MessageBox]::Show($form,(T '请在「防护选项」锁定上游 IP、启用包层锁定、关闭局域网直连，然后应用更改。' 'In Options, enable upstream pinning and packet locking, turn off LAN bypass and apply changes.'),$appName,'OK','Warning')
         return
     }
     $prompt = if ($on) {
-        T '开启后会立即限制整机外网，包括远程连接。关闭全局保护、退出托盘或重启后，仍会断网待命。请先停止敏感传输，并确认可以在本机解除阻断。是否开启？' 'This immediately restricts all external traffic, including remote access. Standby stays in effect after Global is turned off, the tray exits or Windows restarts. Stop sensitive transfers and make sure you can recover locally. Enable now?'
+        T '开启后会限制整机联网，可能中断远程连接。规则与全局保护会跟随 Clash 切换。规则中的 DIRECT 会使用直连地址。关闭模式保护或重启后会断网待命。请先暂停敏感传输。是否开启？' 'This can interrupt remote access. Protection follows Rule and Global in Clash. DIRECT rules use your direct address. Disabling mode protection or rebooting keeps traffic blocked. Pause sensitive transfers first. Enable now?'
     } else {
         T '关闭常驻严格保护可能立即恢复直连，重启后也不再由常驻规则阻断。其他保护保持原状。确定关闭吗？' 'Direct connections may resume immediately. The always-on block will no longer apply at startup. Other protections remain unchanged. Turn it off?'
     }
@@ -2177,7 +1478,6 @@ function Request-ProtectionSwitch([string]$target) {
         return
     }
     $toGlobal = $target -eq 'global'
-    if (!$toGlobal -and $state.ModeProtection.Resident) { return }
     if ($toGlobal -and (!$chkPinUpstream.Checked -or !$chkPacketLayer.Checked)) {
         [void][Windows.Forms.MessageBox]::Show($form,(T '请在防护选项开启上游 IP 锁定和包层拦截。现有保护保持不变。' 'Enable upstream IP pinning and packet lock first. Current protection is unchanged.'),$appName,'OK','Warning')
         return
@@ -2229,15 +1529,32 @@ $copyBtn.Add_Click({
         [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, $appName, 'OK', 'Warning')
     }
 })
-$checkUpdateAction = {
-    $repoReleasesUrl = 'https://github.com/makelifeasier/mihomo-kill-switch-windows/releases'
+$repoReleasesUrl = 'https://github.com/makelifeasier/mihomo-kill-switch-windows/releases'
+$releaseQuery = {
+    param($version)
+    $ErrorActionPreference = 'Stop'
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $apiUrl = 'https://api.github.com/repos/makelifeasier/mihomo-kill-switch-windows/releases/latest'
-    $progressLabel.ForeColor = $textPrimary
-    Show-ActionStage (T '正在检查更新…' 'Checking for updates...')
+    $rel = Invoke-RestMethod -Uri $apiUrl -TimeoutSec 6 -Headers @{ 'User-Agent' = "Clash-Kill-Switch/$version" } -ErrorAction Stop
+    if ($rel.tag_name -isnot [string] -or $rel.tag_name.Length -gt 64) { throw 'Invalid release response.' }
+    $rel.tag_name
+}
+$updatePending = @{ Pipeline = $null; Async = $null }
+$updateTimer = [Windows.Forms.Timer]::new()
+$updateTimer.Interval = 80
+function Reset-ReleaseQuery {
+    $updateTimer.Stop()
+    $pipeline = $updatePending.Pipeline
+    $updatePending.Pipeline = $null
+    $updatePending.Async = $null
+    $checkUpdateBtn.Enabled = !$pendingAction.Pipeline
+    $updateItem.Enabled = $true
+    if ($pipeline) { $pipeline.Dispose() }
+}
+function Show-ReleaseResult([string]$tag, [string]$errorText) {
     try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        $rel = Invoke-RestMethod -Uri $apiUrl -TimeoutSec 6 -Headers @{ 'User-Agent' = "Clash-Kill-Switch/$appVersion" } -ErrorAction Stop
-        $latestTag = ($rel.tag_name -replace '^v', '').Trim()
+        if ($errorText) { throw $errorText }
+        $latestTag = ($tag -replace '^v', '').Trim()
         $curVer = [version]($appVersion -replace '-.*$', '')
         $latVer = $null
         if (-not [version]::TryParse($latestTag, [ref]$latVer)) {
@@ -2250,8 +1567,7 @@ $checkUpdateAction = {
             $progressLabel.ForeColor = $accentBlue
             Show-ActionStage $state.LastResult
             if ([Windows.Forms.MessageBox]::Show((T "发现新版本 v$latestTag（当前 v$appVersion）。`n是否打开 GitHub 发布页下载？" "New version v$latestTag is available (current v$appVersion).`nOpen GitHub Releases to download?"), $appName, 'YesNo', 'Information') -eq 'Yes') {
-                $targetUrl = if ($rel.html_url) { $rel.html_url } else { $repoReleasesUrl }
-                Start-Process $targetUrl
+            Start-Process $repoReleasesUrl
             }
         } else {
             $state.LastResult = T "当前已是最新版本 v$appVersion。" "You are on the latest version v$appVersion."
@@ -2266,6 +1582,35 @@ $checkUpdateAction = {
         if ([Windows.Forms.MessageBox]::Show((T "无法获取最新版本信息（$($_.Exception.Message)）。`n是否打开 GitHub 发布页查看？" "Could not fetch release info ($($_.Exception.Message)).`nOpen GitHub Releases page?"), $appName, 'YesNo', 'Warning') -eq 'Yes') {
             Start-Process $repoReleasesUrl
         }
+    }
+}
+$updateTimer.Add_Tick({
+    if (!$updatePending.Pipeline -or !$updatePending.Async.IsCompleted) { return }
+    $tag = $null
+    $problem = $null
+    try {
+        $pipeline = $updatePending.Pipeline
+        $items = $pipeline.EndInvoke($updatePending.Async)
+        if ($pipeline.Streams.Error.Count -or $items.Count -ne 1) { throw 'Invalid release response.' }
+        $tag = [string]$items[0]
+    } catch { $problem = $_.Exception.Message }
+    finally { Reset-ReleaseQuery }
+    if (!$state.Exiting) { Show-ReleaseResult $tag $problem }
+})
+$checkUpdateAction = {
+    if ($updatePending.Pipeline -or $state.Exiting) { return }
+    $checkUpdateBtn.Enabled = $false
+    $updateItem.Enabled = $false
+    $progressLabel.ForeColor = $textPrimary
+    Show-ActionStage (T '正在检查更新…' 'Checking for updates...')
+    try {
+        $updatePending.Pipeline = [PowerShell]::Create()
+        [void]$updatePending.Pipeline.AddScript($releaseQuery.ToString()).AddArgument($appVersion)
+        $updatePending.Async = $updatePending.Pipeline.BeginInvoke()
+        $updateTimer.Start()
+    } catch {
+        Reset-ReleaseQuery
+        Show-ReleaseResult $null $_.Exception.Message
     }
 }
 $checkUpdateBtn.Add_Click($checkUpdateAction)
@@ -2431,20 +1776,54 @@ $tunTimer.Add_Tick({
     }
 })
 
-$script:AutoEnableAttempted = $false
-$form.Add_Shown({
-    if (!$AutoEnable -or $script:AutoEnableAttempted) { return }
-    $script:AutoEnableAttempted = $true
-    if ($null -ne $state.Session -or $null -ne $pendingAction.Pipeline) { return }
-    if (($chkPinUpstream.Checked -and $chkPacketLayer.Checked) -or (Test-TunReady)) {
-        Queue-UiAction 'Enable' (T '正在自动开启保护…' 'Auto-enabling protection...')
-    } else {
-        $progressLabel.ForeColor = [Drawing.Color]::DarkOrange
-        $state.LastResult = T '未自动开启：TUN 尚未就绪，请先启用 Clash TUN 后手动开启保护。' 'Not auto-enabled: Clash TUN not ready yet.'
-        Show-ActionStage $state.LastResult
-        $trayIcon.ShowBalloonTip(4500, $appName, $state.LastResult, 'Warning')
+# A delayed client must never make a later manual cancellation ineffective.
+function Get-SignInDecision($snapshot, [bool]$managed, [bool]$expired) {
+    if ($expired) { return 'Timeout' }
+    if (!$snapshot -or $snapshot.Unavailable -or ($managed -and !$snapshot.Policy)) { return 'Wait' }
+    $mode = $snapshot.Policy.Mode
+    if ($managed -and ($mode -notin 'off','rule','global' -or $snapshot.Policy.Requested)) { return 'Wait' }
+    if ($mode -eq 'off' -and ($snapshot.Policy.Resident -or $snapshot.Policy.Held)) { return 'Standby' }
+    if ($snapshot.Client.Tun -isnot [bool] -or !$snapshot.Client.Tun -or $snapshot.Client.TunUnverified) { return 'Wait' }
+    if ($mode -eq 'rule') {
+        if ((Get-RuleDisplay $snapshot.Policy $snapshot.Client).Level -eq 'ready') { return 'Enable' }
+        return 'Wait'
     }
-})
+    if ($snapshot.Client.Mode -ne 'global') { return 'Wait' }
+    return 'Enable'
+}
+
+function Complete-SignInCheck($snapshot) {
+    if (!$state.SignInWait -or $pendingAction.Pipeline) { return }
+    $decision = Get-SignInDecision $snapshot $managedModeInstalled ($state.SignInWait.Elapsed.TotalSeconds -ge 90)
+    if ($decision -eq 'Wait') { return }
+    $state.SignInWait = $null
+    if ($decision -eq 'Enable') {
+        Queue-UiAction 'Enable' (T '正在核验登录保护…' 'Verifying protection at sign-in...')
+        return
+    }
+    $progressLabel.ForeColor = [Drawing.Color]::DarkOrange
+    $state.LastResult = if ($decision -eq 'Standby') {
+        T '仍在断网待命，请手动选择保护模式。' 'Still in standby. Select a protection mode manually.'
+    } else {
+        T '登录后未确认保护，请检查客户端模式和 TUN 后手动重试。' 'Protection not confirmed. Check the client mode and TUN, then retry manually.'
+    }
+    Show-ActionStage $state.LastResult
+    Update-TrayState
+}
+
+function Start-SignInCheck {
+    if (!$AutoEnable -or $state.SignInStarted) { return }
+    $state.SignInStarted = $true
+    try {
+        if ($chkPinUpstream.Checked -and $chkPacketLayer.Checked) { Enter-ActivationHold }
+        $state.SignInWait = [Diagnostics.Stopwatch]::StartNew()
+        $state.LastResult = T '等待客户端、TUN 和保护服务就绪…' 'Waiting for the proxy, TUN and protection service...'
+    } catch {
+        $progressLabel.ForeColor = $errRed
+        $state.LastResult = T '登录时未确认阻断，请停止敏感传输并手动重试。' 'Sign-in block not confirmed. Stop sensitive transfers and retry manually.'
+    }
+    Show-ActionStage $state.LastResult
+}
 
 . (Join-Path $PSScriptRoot 'DesktopIntegration.ps1')
 Initialize-DesktopIntegration
@@ -2457,20 +1836,164 @@ if (Test-Path -LiteralPath $appProtectionScript -PathType Leaf) {
     $tabs.TabPages.Remove($appProtectionPage)
 }
 
-$modeRead = @{ Runspace = $null; Pipeline = $null; Async = $null; Generation = 0; RequestGeneration = -1 }
+$modeRead = @{
+    Runspace = $null; Pipeline = $null; Async = $null; Generation = 0; RequestGeneration = -1
+    Idle = [Diagnostics.Stopwatch]::new(); Stamp = $null
+    SignalPath = [IO.Path]::Combine([Environment]::GetFolderPath('CommonApplicationData'), 'MihomoKillSwitch\mode-interlock.json')
+}
+
+function Test-ModeReadDue($read, [bool]$resident, [bool]$refresh) {
+    # The service persists a new generation on a pending handoff. The file
+    # timestamp can only wake the usual authenticated checks, never authorize
+    # a switch. Retain periodic polling even when the timestamp is unavailable.
+    $stamp = $null
+    if ($resident) {
+        try { $stamp = [IO.File]::GetLastWriteTimeUtc($read.SignalPath).Ticks } catch {}
+    }
+    $changed = $null -ne $stamp -and $stamp -ne $read.Stamp
+    if ($resident -and !$changed -and !$refresh -and $read.Idle.IsRunning -and $read.Idle.ElapsedMilliseconds -lt 1200) { return $false }
+    $read.Stamp = $stamp
+    return $true
+}
+# Check selected browsers off the UI thread, without a resident helper or network traffic.
+$privacyWatch = @{ Next = [DateTime]::UtcNow.AddSeconds(10); Worker = $null; Last = 0 }
+function Get-PrivacyReviewMessage([int]$code) {
+    if ($code -lt 0 -or $code -gt 255) {
+        return T '浏览器隐私复查失败，请在防护选项中核对。' 'Privacy review failed. Check Browser privacy in Options.'
+    }
+    $names = @('Chrome','Edge','Brave','Firefox')
+    $affected = @(for ($i=0; $i -lt $names.Count; $i++) {
+        if ($code -band (17 -shl $i)) { $names[$i] }
+    })
+    if (!$affected.Count) { return '' }
+    $what = if ($code -band 240) {
+        T '安装或保护策略有变化，请核对浏览器隐私保护。' 'Installation or policy changed. Check Browser privacy.'
+    } else {
+        T '版本已变化，策略已读回。重开浏览器后请复测。' 'Version changed. Policies present. Restart and retest.'
+    }
+    return ($affected -join ', ') + ' · ' + $what
+}
+function Invoke-PrivacyReview {
+    try {
+        if ($null -ne $privacyWatch.Worker) {
+            if (!$privacyWatch.Worker.HasExited) { return }
+            $code = $privacyWatch.Worker.ExitCode
+            $privacyWatch.Worker.Dispose()
+            $privacyWatch.Worker = $null
+            if ($code -eq 256) {
+                $privacyWatch.Next = [DateTime]::UtcNow.AddSeconds(30)
+                return
+            }
+        } else {
+            if ([DateTime]::UtcNow -lt $privacyWatch.Next) { return }
+            $privacyWatch.Next = [DateTime]::UtcNow.AddMinutes(5)
+            $key = Get-Item -LiteralPath 'HKLM:\SOFTWARE\ClashKillSwitch\Privacy' -ErrorAction SilentlyContinue
+            if (!$key) { $privacyWatch.Last = 0; return }
+            try { $managed = @($key.GetValueNames() | Where-Object { $_ -match '^Browser[0-3](Pending)?$' }).Count }
+            finally { $key.Dispose() }
+            if (!$managed) { $privacyWatch.Last = 0; return }
+            $path = Join-Path $PSScriptRoot 'MihomoPrivacy.exe'
+            if (!(Test-ProtectedExecutablePath $path -RequireTrustedAncestors)) { throw 'Privacy tool path is not trusted.' }
+            $privacyWatch.Worker = Start-Process -FilePath $path -ArgumentList '--audit' -PassThru -WindowStyle Hidden -WorkingDirectory $PSScriptRoot -ErrorAction Stop
+            return
+        }
+    } catch {
+        if ($null -ne $privacyWatch.Worker) { $privacyWatch.Worker.Dispose(); $privacyWatch.Worker = $null }
+        $code = 257
+    }
+    if ($code -and $privacyWatch.Last -ne $code) {
+        $trayIcon.ShowBalloonTip(6000, $appName, (Get-PrivacyReviewMessage $code), 'Warning')
+    }
+    $privacyWatch.Last = $code
+}
+$privacyTimer = [Windows.Forms.Timer]::new()
+$privacyTimer.Interval = 2500
+$privacyTimer.Add_Tick({ Invoke-PrivacyReview })
+
+# A request is created only by the elevated installer in the protected product directory.
+# Exchange a one-time event name, never a command, script, executable or destination.
+$maintenanceRequest = Join-Path $PSScriptRoot '.maintenance-request'
+function Complete-MaintenanceRequest([bool]$ok) {
+    $token = $state.MaintenanceToken
+    $state.MaintenanceToken = $null
+    if (!$token) { return }
+    if (!$ok) { $token += '.cancel' }
+    try {
+        $reply = [Threading.EventWaitHandle]::OpenExisting($token)
+        try { [void]$reply.Set() } finally { $reply.Dispose() }
+    } catch [Threading.WaitHandleCannotBeOpenedException] { }
+}
+function Confirm-MaintenanceRestore {
+    & $showWindow
+    $question = T '卸载前需要恢复 Clash Verge 原核心。请暂停敏感传输，切换期间会短暂断网并重启 Clash Verge。恢复并继续卸载吗？' 'Restore the original Clash Verge core before uninstalling? Pause sensitive activity. The network will be blocked briefly and Clash Verge will restart.'
+    return [Windows.Forms.MessageBox]::Show($form,$question,$appName,'YesNo','Warning','Button2') -eq 'Yes'
+}
+function Read-MaintenanceRequest {
+    if ($state.Exiting -or $state.MaintenanceToken -or ![IO.File]::Exists($maintenanceRequest)) { return }
+    try {
+        $stream = [IO.File]::Open($maintenanceRequest,'Open','Read',([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+        try {
+            if ($stream.Length -notin 38,40) { return }
+            $data = [byte[]]::new($stream.Length)
+            if ($stream.Read($data,0,$data.Length) -ne $data.Length) { return }
+        } finally { $stream.Dispose() }
+        if ([Text.Encoding]::ASCII.GetString($data) -cnotmatch '^(restore|close) ([0-9a-f]{32})$') { return }
+        $restore = $Matches[1] -ceq 'restore'
+        $token = 'Local\ClashKill.Maintenance.' + $Matches[2]
+        if ($state.LastMaintenanceToken -ceq $token) { return }
+        $live = [Threading.EventWaitHandle]::OpenExisting($token)
+        $live.Dispose()
+        $state.LastMaintenanceToken = $token
+        $state.MaintenanceToken = $token
+        if ($pendingAction.Pipeline -or $autoTaskPending.Pipeline -or $appState.Busy -or $state.Session -or $state.Standby -or
+            $state.ActivationHold -or $state.ModeTransitionHold -or $state.CoreRecoveryHold -or $state.CorePromptOpen -or
+            $state.SignInWait -or $state.ModeProtection.Requested -or
+            (Get-AppProtectionExitWarning)) { Complete-MaintenanceRequest $false; return }
+        if (!$restore) {
+            $state.Exiting = $true
+            Complete-MaintenanceRequest $true
+            $form.Close()
+            return
+        }
+        $state.CorePromptOpen = $true
+        try {
+            if (!(Confirm-MaintenanceRestore)) {
+                Complete-MaintenanceRequest $false
+                return
+            }
+        } finally { $state.CorePromptOpen = $false }
+        # The installer may have timed out while the confirmation was open.
+        $live = [Threading.EventWaitHandle]::OpenExisting($token)
+        $live.Dispose()
+        if ($pendingAction.Pipeline -or $state.Exiting) { Complete-MaintenanceRequest $false; return }
+        Queue-UiAction 'RestoreOriginalCore' (T '正在恢复并核对原核心…' 'Restoring and verifying original core...')
+        if (!$pendingAction.Pipeline) { Complete-MaintenanceRequest $false }
+    } catch { Complete-MaintenanceRequest $false }
+}
+
 $modeTimer = [Windows.Forms.Timer]::new()
-$modeTimer.Interval = 1200
+# Do not wait a full idle period before the first live snapshot.
+$modeTimer.Interval = 50
 $modeTimer.Add_Tick({
+    Read-MaintenanceRequest
+    if ($state.Exiting) { return }
     Complete-TrayWorkerWarmup
+    if ($state.SignInWait -and $state.SignInWait.Elapsed.TotalSeconds -ge 90) { Complete-SignInCheck $null }
     if (!$modeRead.Pipeline) {
         if ($pendingAction.Pipeline) { return }
+        $resident = $state.ModeProtection.Resident -eq $true
+        if (!(Test-ModeReadDue $modeRead $resident $state.RefreshCore)) { return }
+        $modeRead.Idle.Restart()
+        $modeTimer.Interval = 1200
         if (!$modeRead.Runspace) { $modeRead.Runspace = New-CoreHelperRunspace $false }
         $pipeline = [PowerShell]::Create()
         try {
             $pipeline.Runspace = $modeRead.Runspace
-            [void]$pipeline.AddScript('param($managed,$refresh) Get-ModeReadback $managed $refresh').AddArgument($managedModeInstalled).AddArgument($state.RefreshCore)
+            [void]$pipeline.AddScript('param($managed,$refresh,$login) Get-ModeReadback $managed $refresh $login').AddArgument($managedModeInstalled).AddArgument($state.RefreshCore).AddArgument([bool]$state.SignInWait)
             $modeRead.RequestGeneration = $modeRead.Generation
             $modeRead.Async = $pipeline.BeginInvoke()
+            # Only inspect the running operation. Never overlap service reads.
+            $modeTimer.Interval = 50
             $modeRead.Pipeline = $pipeline
         } catch { $pipeline.Dispose() }
         return
@@ -2496,7 +2019,19 @@ $modeTimer.Add_Tick({
         $state.ModeUnavailable = $snapshot.Unavailable
         if (!$snapshot.Unavailable) { $state.ModeProtection = $snapshot.Policy }
         $current = $state.ModeProtection
-        if ($current.Held -and (!$previous -or !$previous.Held)) {
+        if ($state.SignInWait -and !$current.Requested) {
+            Complete-SignInCheck $snapshot
+            if ($pendingAction.Pipeline) { return }
+        }
+        $follow = Get-ResidentHandoff $snapshot
+        if (!$current.Requested) { $state.FollowAttempted = $null }
+        if ($follow -and $state.FollowAttempted -cne $follow) {
+            $state.FollowAttempted = $follow
+            $kind = if ($follow -eq 'rule') { 'SelectRuleProtection' } else { 'SelectGlobalProtection' }
+            Queue-UiAction $kind (T '已阻断，正在跟随 Clash 并核验保护…' 'Blocked while verifying the mode requested by Clash...') -SwitchVergeMode -FollowMode
+            return
+        }
+        if (!$current.Requested -and $current.Held -and (!$previous -or !$previous.Held)) {
             $message = if ($current.Mode -eq 'global') {
                 T '全局保护已断开网络。请检查代理客户端的全局模式和 TUN。' 'Network blocked. Check Global mode and TUN in your client.'
             } else { (Get-RuleDisplay $current $state.ClientMode).Hint }
@@ -2507,7 +2042,10 @@ $modeTimer.Add_Tick({
             $state.MaintenanceAttempted = $false
             $state.NextCoreRetry = $null
         }
-        if (Test-CoreMaintenanceDue $snapshot) {
+        if ($state.SignInWait) { return }
+        if (Test-TunRecoveryDue $snapshot) {
+            Queue-UiAction 'RecoverTun' (T '正在保护下恢复 TUN，必要时将重启 Clash Verge…' 'Restoring TUN under protection. Verge may restart...') $current.Mode
+        } elseif (Test-CoreMaintenanceDue $snapshot) {
             $state.NextCoreRetry = $null
             $state.MaintenanceAttempted = $true
             Queue-UiAction 'MaintainManagedCore' (T '正在检查并适配已核准的配套核心…' 'Checking and adapting the approved core...')
@@ -2522,6 +2060,8 @@ $modeTimer.Add_Tick({
         }
     }
     finally {
+        $modeRead.Idle.Restart()
+        $modeTimer.Interval = if ($state.ModeProtection.Resident) { 100 } else { 1200 }
         $modeRead.Pipeline.Dispose()
         $modeRead.Pipeline = $null
         $modeRead.Async = $null
@@ -2529,6 +2069,7 @@ $modeTimer.Add_Tick({
 })
 
 try {
+    Start-SignInCheck
     Update-TrayState
     $trayIcon.Visible = $true
     # Bounds are authored at 96 DPI. Scale once after all controls have been attached.
@@ -2541,17 +2082,24 @@ try {
     $fontSelector.DropDownWidth = $previewLabel.Width
     $form.ResumeLayout($true)
     $modeTimer.Start()
+    $privacyTimer.Start()
     Prepare-ActivationHold
     [Windows.Forms.Application]::Run($form)
 } finally {
     if (Get-Command Stop-AppProtectionUi -ErrorAction SilentlyContinue) { Stop-AppProtectionUi }
     $modeTimer.Stop()
     $modeTimer.Dispose()
+    $privacyTimer.Stop()
+    $privacyTimer.Dispose()
+    if ($null -ne $privacyWatch.Worker) { $privacyWatch.Worker.Dispose() }
     Complete-TrayWorkerWarmup -Shutdown
     if ($modeRead.Pipeline) { $modeRead.Pipeline.Dispose() }
     if ($modeRead.Runspace) { $modeRead.Runspace.Dispose() }
     $autoTaskTimer.Stop()
     $autoTaskTimer.Dispose()
+    Reset-ReleaseQuery
+    $updateTimer.Dispose()
+    if ($autoTaskPending.Pipeline) { $autoTaskPending.Pipeline.Dispose() }
     $ringDismissTimer.Stop()
     $ringDismissTimer.Dispose()
     $actionTimer.Stop()
@@ -2580,13 +2128,17 @@ try {
             catch { }
             finally { $pendingAction.Pipeline.Dispose() }
         }
+        if ($state.ModeProtection.Resident -and $state.ModeProtection.Mode -eq 'rule' -and !$state.ModeProtection.Held -and !$state.ModeUnavailable) {
+            # Explicitly closing the tray requests standby. A crash keeps the service boundary intact.
+            try { $null = Invoke-ModeProtectionBroker off } catch { try { $null = Invoke-ModeProtectionBroker conflict } catch {} }
+        }
         if ($workerLifetime.Runspace -and ($workerState.Session -or $workerState.Lock)) {
             $cleanup = [PowerShell]::Create()
             $cleanup.Runspace = $workerLifetime.Runspace
             try {
                 if ($state.ModeProtection -and $state.ModeProtection.Mode -eq 'global' -and $workerState.Session) {
-                    # Keep the service-owned packet gate before releasing the tray-owned Global filters.
-                    [void]$cleanup.AddScript('Invoke-ModeProtectionBroker hold').Invoke()
+                    # Invalidate outstanding core confirmations before dropping the tray-owned Global filters.
+                    [void]$cleanup.AddScript('Invoke-ModeProtectionBroker conflict').Invoke()
                     if ($cleanup.Streams.Error.Count) { throw [string]$cleanup.Streams.Error[0] }
                     $cleanup.Commands.Clear()
                 }

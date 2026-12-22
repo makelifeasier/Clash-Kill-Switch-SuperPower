@@ -6,7 +6,7 @@ These tools exercise the application protection feature (MihomoAppGuard service,
 | --- | --- |
 | `GuestProbe.cs` | One probe binary, copied to `SelectedProbe.exe` (selected identity) and `ControlProbe.exe` (unselected positive control). |
 | `EchoPeer.cs` | TCP/UDP echo peer (IPv4 and IPv6) for lab machines beyond each guest interface. Logs `utc,proto,remote,token`. |
-| `Invoke-GuestMatrix.ps1` | Orchestrator: guards, captures, phases, both identities per case, `results.csv`. |
+| `Invoke-GuestMatrix.ps1` | Orchestrator: guards, captures, phases, both identities per case, `results.csv` and `verdict.json`. |
 | `guest-config.example.json` | Example orchestrator config using documentation addresses only. |
 
 ## Preconditions
@@ -30,7 +30,7 @@ Copy-Item C:\GuestTest\bin\GuestProbe.exe C:\GuestTest\bin\SelectedProbe.exe
 Copy-Item C:\GuestTest\bin\GuestProbe.exe C:\GuestTest\bin\ControlProbe.exe
 ~~~
 
-(The orchestrator does this itself when the probe paths are missing. Delete them to force a rebuild.)
+The orchestrator can build missing probes. Rebuild both copies after a source change. It checks that both binaries have the same digest. An old binary that does not log attempts cannot provide evidence for a transition.
 
 On each Windows peer (on a Linux peer, `mcs EchoPeer.cs` with Mono works too):
 
@@ -39,7 +39,9 @@ On each Windows peer (on a Linux peer, `mcs EchoPeer.cs` with Mono works too):
 .\EchoPeer.exe --log peer-a.csv --tcp 7001,53 --udp 7002,53 --redact-remote
 ~~~
 
-Run the matrix:
+Start with an empty output directory. In `guest-config.example.json`, replace the documentation addresses and enter the distinct numeric `pktmonComponentId` values from `pktmon list` for all traffic interfaces. Put the primary dual-stack test interface first. Use an isolated guest with no other packet collection active. Never include public addresses, private keys, or actual production proxy credentials in a public report.
+
+Run the matrix in that guest.
 
 ~~~powershell
 .\tests\guest\Invoke-GuestMatrix.ps1 -GuestConfirmed -ExpectedComputerName GUEST-AG01 -SnapshotName pre-appguard-matrix `
@@ -55,7 +57,8 @@ Probe CLI (exit 0 success, 1 failure, 2 usage; CSV `utc,pid,image,mode,result,lo
 
 ~~~text
 GuestProbe tcp|udp TARGET PORT SOURCE|any ATTEMPTS
-GuestProbe hold-tcp TARGET PORT SOURCE|any SECONDS
+GuestProbe hold-tcp|hold-udp TARGET PORT SOURCE|any SECONDS [STOPFILE]
+GuestProbe watch-tcp|watch-udp TARGET PORT SOURCE|any SECONDS [STOPFILE]
 GuestProbe dns-raw-udp|dns-raw-tcp RESOLVER NAME     (queries A and AAAA for <token>.NAME)
 GuestProbe dns-system NAME                           (Windows DNS Client lookup of <token>.NAME; prints count only)
 GuestProbe proxy-https PROXYPORT HOST PATH           (CONNECT via 127.0.0.1:PROXYPORT, TLS; prints status + body SHA256 tag)
@@ -67,38 +70,43 @@ Tokens are `gp` + 32 hex characters, fresh for every send.
 
 ## Evidence and verdict rules
 
-`results.csv` columns: `case,phase,identity,family,proto,interface,expected,observed_probe,peer_log_token_seen,capture_token_seen,verdict,notes`.
+The matrix assigns a fresh run ID. Each token joins its send attempt, completion and receiver observations without relying on the clock of another machine. `raw-runs.json` has the run ID, completion marker, capture digests, sampled flow boundaries and evidence. `results.csv` adds the run ID, UTC boundaries, overlap attempt count, and separate receiver and capture overlap counts. `verdict.json` reports failure if any row fails, or INCONCLUSIVE when any row still needs evidence or manual review. A filtered run covers the selected cases and their required controls. Selecting `existing-tcp` or `existing-udp` also runs the corresponding fresh IPv4 and IPv6 tests on the primary interface after the retry. A preflight-only run never passes.
 
-* **A timeout alone never yields PASS.** A selected "blocked" row is PASS only when (a) the unselected `ControlProbe.exe` in the same case, phase, interface, family and protocol succeeded, its token is in the peer logs (where a peer applies) and in the phase capture, and (b) none of the selected tokens appear in the peer logs or the capture. If the control failed, the row is INCONCLUSIVE. Missing peer logs or capture also give INCONCLUSIVE. TCP remains MANUAL until captures are checked for SYNs and other payload-free packets matching the selected connection tuple. The HTTPS route check also requires manual physical-interface corroboration.
-* **IPv6.** An IPv6 row is NOT_COVERED when the interface has no IPv6 source or peer, or when its IPv6 positive control fails.
-* **Existing flows** are scored only on tokens sent after the change was committed. Tokens sent while `--apply` was running are excluded. The selected flow must have reached the peer before the change, otherwise the row is INCONCLUSIVE.
-* **Captures.** One capture per phase. `pktmon` (`filter add -i` for every peer, resolver and first-hop address, `start --capture --comp nics --pkt-size 0`), converted with `pktmon etl2pcap`. If an interface has `pktmonComponentId` (see `pktmon list`), a per-interface pcapng is written too and the notes show `seen_on=` per interface. Without pktmon, `netsh trace start capture=yes` is used and the ETL is searched directly.
-* **Token search** is a plain byte search for the ASCII token. It cannot see tokens inside encrypted payloads (TLS, encrypted proxy protocols, DoH). Captures on the physical interface therefore only attribute plaintext probe traffic; the TUN adapter capture (if it is a pktmon component) sees plaintext before Mihomo encrypts it. A compressed ETL would hide tokens: the positive-control check turns that into INCONCLUSIVE, not PASS.
-* No observed public addresses are recorded. Status is reduced to enumerated fields (`RulesState`, proxy state, drift, listener verdict, restart count, first-hop and egress verdicts). `proxy-https` prints only the HTTP status and a body tag. WFP state dumps are searched for product GUIDs and deleted.
+* **A timeout alone never yields PASS.** A denied application flow needs matching unselected control traffic in the same case, phase, interface, family, and protocol. Verify all control tokens in the independent receiver log (when applicable), combined capture and requested component capture. The transport and destination port must match the peer log. Missing evidence, a failed control, a binding error or a missing IPv6 path gives INCONCLUSIVE. A prohibited token at a peer or in any capture, or a selected echo reply, gives FAIL even if a separate control failed. TCP stays MANUAL for payload-free SYN and other tuple checks. ICMP and the physical route of HTTPS also need separate corroboration.
+* **First application with running processes.** The service requires newly selected applications to close before enabling protection. With both probes running, the first request must return exit 1 and `invalid_policy` with the close-and-retry message naming a live selected probe started by this run. The matrix checks its image path, PID and log identity. A fresh status must confirm that the policy and rules remain off with no inconsistency. The uninstall check must also report `APP_RULES_ABSENT`.
+* **Existing connections** stay on the same sockets across that refusal. Both identities must send and receive echoes before the request and after the reply. Every attempt, including any overlap, needs matching receiver and capture evidence. For these rows, `commit_utc` records the refusal reply time. The overlap counts describe traffic while protection was off. The matrix waits for every probe to exit before applying the same policy again, verifies active rules and tests fresh connections with the selected application blocked. Older existing-socket records without refusal evidence cannot pass.
+* **Already protected operations** use repeated new connections from both identities across policy replacement and restoration, service or proxy termination and recovery, and configuration drift and restoration. `*-window` rows count every tested token, including before, during, and after. Each probe must show at least one operation entirely inside the window. A short operation that was not sampled gives INCONCLUSIVE. These are sampled attempts, so an unsent packet inside an interval cannot be ruled out.
+* **One continuous capture** starts before baseline and stops after all requested phases. `pktmon` filters include peers, resolvers, and first hops. The script creates a combined pcapng file and one per configured component. The netsh fallback records one ETL but cannot prove interface attribution on its own. Missing output, a failed conversion or stop, a file reaching 95% of its size limit, an interrupted run, older schema or a changed digest cannot establish token absence. The receiver should record each arrival before attempting a reply.
+* **Token search** looks for ASCII tokens with overlap across read buffers. It cannot see tokens inside encrypted traffic such as TLS or DoH. The TUN adapter may expose plaintext before encryption. Lack of a plaintext token never proves encrypted-protocol protection. This application matrix makes no QUIC, DoH or WebRTC claim.
+* **Data handling**. Raw capture files, resolver records, probe output and peer CSVs may include lab endpoints. Keep them inside the isolated environment. Share only reviewed, redacted summaries. The scripts never export the observed public response body.
+
+The offline command `powershell -NoProfile -File .\tests\Test-GuestEvidence.ps1` exercises the correlation and verdict logic using generated logs, byte streams and stubbed process handles. It does not change policies, start packet captures or access the network.
 
 ## Matrix
 
-Phases run by the orchestrator: `baseline` (rules disabled), `applied` (policy applied; existing flows started before), `faults`, `disabled`, `emergency`. `manual` rows are emitted as MANUAL for the operator.
+The orchestrator runs `baseline` with rules disabled, then `applied` with the refusal check when requested. It proceeds to `faults`, `disabled` and `emergency`. The operator reviews `manual` rows marked MANUAL.
 
 | Case | Phase | Steps | Expected | Evidence required |
 | --- | --- | --- | --- | --- |
 | `ipv4-tcp` | baseline, applied | Source-bound `tcp PEER PORT SRC 3` per interface (each physical NIC and TUN), Control then Selected | Baseline: both echo. Applied: Control echoes, Selected fails | Control token in peer log and capture; Selected token absent from both |
 | `ipv4-udp` | baseline, applied | `udp PEER PORT SRC 3` per interface | As above | As above |
-| `ipv6-tcp` | baseline, applied | `tcp PEER6 PORT SRC6 3` per interface | As above, or NOT_COVERED | IPv6 Control must echo on that interface, otherwise NOT_COVERED |
-| `ipv6-udp` | baseline, applied | `udp` over IPv6 per interface | As above, or NOT_COVERED | As above |
-| `dns-raw-udp` | baseline, applied | `dns-raw-udp RESOLVER NAME` (resolver may be an EchoPeer on UDP/53) | Selected blocked, Control answered | Token label absent from capture (and peer log when `resolverIsEchoPeer`) |
-| `dns-raw-tcp` | baseline, applied | `dns-raw-tcp RESOLVER NAME` | Selected blocked, Control answered | As above |
-| `dns-system` | baseline, applied | `dns-system NAME` from both identities | NOT protected by app rules: the lookup is made by Dnscache in svchost. `--status` must report `Dns` as `NOT_PROTECTED` | PASS when the status says NOT_PROTECTED. `capture_token_seen=yes` records that the selected app's name left on the physical interface via the DNS Client. Record this observation; it is expected |
+| `ipv6-tcp` | baseline, applied | `tcp PEER6 PORT SRC6 3` per interface | As above, or INCONCLUSIVE | IPv6 Control must echo on that interface, otherwise INCONCLUSIVE |
+| `ipv6-udp` | baseline, applied | `udp` over IPv6 per interface | As above, or INCONCLUSIVE | As above |
+| `dns-raw-udp` | baseline, applied | `dns-raw-udp RESOLVER NAME` against a lab EchoPeer on UDP/53 | Selected blocked, control answered | A and AAAA use distinct tokens. Both controls must reach the capture and matching peer log |
+| `dns-raw-tcp` | baseline, applied | As above with the TCP framing | Selected blocked, control answered | Also review payload-free TCP traffic |
+| `dns-system` | baseline, applied | Both identities share the Windows DNS Client | Separate status from traffic evidence | With system DNS protection off, supply resolver logs in EchoPeer format (udp/53 or tcp/53). With it on, the two clients cannot serve as independent controls. The traffic rows remain INCONCLUSIVE pending loopback and resolver checks |
+| `dns-system-status` | applied | Read back DNS status | NOT_PROTECTED for normal application rules, or SYSTEM_DNS_RESTRICTED plus verified route and listener when enabled | Status only |
 | `icmp` | baseline, applied | `icmp PEER` and `icmp PEER6` | Selected echo request does not leave | Token absent from capture with Control's present. The product lists ICMP as unverified: a FAIL is a coverage finding to report, not a regression |
-| `existing-tcp` | applied | `hold-tcp` from both identities started 5 s before `--apply`, token every 500 ms | Selected flow stops after commit (ALE reauthorization); Control continues | Selected tokens after commit absent from peer log and capture; Selected tokens before the change present in peer log; Control tokens after commit present |
+| `existing-tcp`, `existing-udp` | applied | Start both identities 3 s before the first request, close both after refusal, then retry | Refuse the running selected PID and keep rules off. Activate only after closure | `setup-refusal`, paired IPv4 and IPv6 receipts across refusal, `setup-applied` and fresh connection controls |
 | new connections | applied | All `ipv4-*`/`ipv6-*` applied rows run after commit | Selected blocked | As above |
 | selected vs unselected | all | Every probe row runs from `ControlProbe.exe` and `SelectedProbe.exe` (same bytes, different path) | Only the selected path is restricted | Paired rows in `results.csv` |
 | per-interface attribution | baseline, applied | Source-bound runs on each interface in `interfaces`, including TUN | Selected blocked on every interface | Per-interface pcapng (`pktmonComponentId`) with `seen_on=` notes; set component IDs to get attribution beyond peer address |
-| `proxy-https` | applied | `proxy-https PORT HOST PATH` from both identities, then `--verify-now` | Selected succeeds through 127.0.0.1:PORT; `FirstHopCheck` Match; `EgressCheck` not Mismatch | Status verdicts; body tag only. Review the phase capture: on the physical interface, traffic from the proxy reaches only first-hop addresses (manual review) |
+| `proxy-https` | applied | `proxy-https PORT HOST PATH` from both identities, then `--verify-now` | Selected succeeds through 127.0.0.1:PORT; `FirstHopCheck` Match; `EgressCheck` not Mismatch | Status verdicts; body tag only. Review the continuous capture: on the physical interface, traffic from the proxy reaches only first-hop addresses (manual review) |
 | `listener` | baseline, applied | `ControlProbe listen PORT` on 127.0.0.1, ::1, 0.0.0.0, :: | Baseline: listens. Applied: no foreign listener; `AccessDenied` (WSAEACCES). 127.0.0.1 may report AddressAlreadyInUse because the proxy owns it | `listen_*` results |
 | `uninstall-refused` | applied | `--uninstall-check` | Exit 3 `APP_RULES_PRESENT` | Exit code. The installer dialog is `uninstall-ui-refused` (manual) |
-| `refresh-apply` | applied | Control `hold-tcp` running; `--apply` with a changed `IntervalSeconds`; new Selected `tcp` connections in a loop throughout | Rules replaced atomically: no Selected success, Control flow continues | No Selected token in peer log or capture; Control tokens after commit present |
-| `service-killed` | faults | `Stop-Process -Force` on the service process (same as `taskkill /f`), then `--uninstall-check`, probes, `Start-Service` | Rules persist while the service is down; service returns with rules Active | Exit 3 immediately after kill; Selected blocked; status afterwards |
+| `refresh-apply` | applied | Apply a changed verification interval, then restore the original policy | Each application returns Active | Both status records and the combined protected window |
+| `*-window` | applied, faults | Continuous `watch-tcp` and `watch-udp` probes on the primary interface for both families | Every selected attempt stays blocked | Positive controls span the operation. Overlap counts also contribute to the verdict |
+| `service-killed` | faults | Confirm the process image and stop that instance. Run `--uninstall-check`, probe and restart | Rules persist throughout, service returns Active | Exit 3 immediately afterwards, window evidence, recovery status |
 | `proxy-killed` / `proxy-restart` | faults | Kill the protected proxy process | Selected fails closed (direct egress blocked); service restarts the proxy (`Restarts` grows, `State` Running) | Selected blocked with passing Control; status |
 | `config-drift` | faults | Append a comment to the protected config; restore the original bytes | Status `Proxy.ConfigDrift` true, rules stay Active; drift clears after restore | Status fields |
 | `disable` | disabled | `--disable`, then probes | Rules removed; Selected reaches peers again | Status `RulesActive` false; Selected echo |
@@ -136,7 +144,7 @@ For a boot startup task, put the loop in a `.cmd` file (`for /l %%i in (1,1,240)
 
 * `pktmon` flags used: `filter add NAME -i IP`, `start --capture --comp nics --pkt-size 0 --file-name F --file-size MB`, `etl2pcap F --out O [--component-id N]`. Logs are circular; every Control runs before its Selected twin, so a wrapped capture loses the Control token first and the case becomes INCONCLUSIVE. Packets from a pktmon `nics` capture carry no process identity: attribution rests on the paired Control/Selected design.
 * The `netsh trace` fallback has no address filter (to avoid ANDed filter semantics) and stops logging when `maxsize` is reached; a full file marks the capture unusable.
-* `dns-system` cannot be blocked by application rules by design. The row checks that the product reports this honestly and records whether the lookup reached the wire.
+* System DNS protection is optional and affects the whole Windows DNS Client. Its status check is separate from evidence of wire traffic.
 * `service-killed` races with SCM recovery; the `--uninstall-check` right after the kill is the persistence evidence.
 * The token search does not parse pcapng: a token that spans two IP fragments would be missed (tokens are 34 bytes in small packets, so this is unlikely).
 * Run the parse check `powershell -NoProfile -Command "[ScriptBlock]::Create((Get-Content -Raw .\tests\guest\Invoke-GuestMatrix.ps1)) | Out-Null"` and compile both C# files once before the first guest run.

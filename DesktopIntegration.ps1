@@ -71,9 +71,9 @@ function Initialize-DesktopIntegration {
 
     $d.Option = [Windows.Forms.CheckBox]::new()
     $d.Option.Text = T '显示 Claude 专项入口（需单独安装）' 'Show Claude protection (separate app)'
-    $d.Option.SetBounds(14,322,360,30)
+    $d.Option.SetBounds(14, 62, 514, 26)
     $d.Option.Checked = $d.Preference
-    $optsGroup.Controls.Add($d.Option)
+    $startupCard.Controls.Add($d.Option)
     $d.Entry.Visible = $d.Preference
     Set-ProtectionRow $d.Preference
     $d.Option.Add_CheckedChanged({

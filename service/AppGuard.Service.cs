@@ -76,6 +76,27 @@ namespace MihomoAppGuard
         internal virtual bool PersistentModeHoldVerified() { return ClashKillSwitch.PersistentModeHoldVerified(); }
         internal virtual bool ModeInterlockHasObjects() { return ClashKillSwitch.ModeInterlockHasObjects(); }
         internal virtual void SetPersistentModeHold(bool on) { ClashKillSwitch.SetPersistentModeHold(on); }
+
+        internal virtual bool TryReleaseToPolicy(string mode, Dictionary<string, object> request)
+        {
+            uint index = 0;
+            if (mode == "rule" &&
+                (!UInt32.TryParse(ModeTransitionBroker.Value(request, "InterfaceIndex"), out index) || index == 0)) return false;
+            return ClashKillSwitch.TryReleaseToPolicy(mode, index);
+        }
+
+        private ClashKillSwitch residentRule;
+        internal virtual bool ResidentRuleActive()
+        {
+            return residentRule != null && ClashKillSwitch.ResidentRuleActive();
+        }
+        internal virtual void RevokeResidentRule()
+        {
+            if (residentRule == null) return;
+            residentRule.Dispose();
+            residentRule = null;
+        }
+
         internal virtual bool RuleBoundaryHasObjects() { return ClashKillSwitch.RuleBoundaryHasObjects(); }
         internal virtual bool RuleBoundaryVerified() { return ClashKillSwitch.RuleBoundaryVerified(); }
 
@@ -127,6 +148,12 @@ namespace MihomoAppGuard
             }
             if (!ClashKillSwitch.RuleBoundaryVerified())
                 throw new InvalidOperationException("The Rule egress boundary could not be verified.");
+            if (ResidentHasObjects())
+            {
+                RevokeResidentRule();
+                residentRule = ClashKillSwitch.OpenResidentRule(interfaceIndex, core);
+                if (!ResidentRuleActive()) throw new InvalidOperationException("Missing resident Rule lease.");
+            }
         }
 
         internal virtual bool SyncSessionRuleBoundary()
@@ -166,6 +193,20 @@ namespace MihomoAppGuard
         private readonly ModeFilters filters;
         private readonly object modeLock = new object();
         private bool shuttingDown;
+        // Closed vocabulary, session-local and bounded. No request, caller or address is logged.
+        private readonly Queue<string> events = new Queue<string>();
+        private string lastEvent;
+        private void Record(string code)
+        {
+            if (code == lastEvent) return;
+            if (events.Count >= 24) events.Dequeue();
+            events.Enqueue(DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " " + code);
+            lastEvent = code;
+        }
+        // A v1 core reads the generation *before* asking for a hold. Exactly
+        // one such request can be outstanding. All access is under modeLock.
+        private string pendingGeneration;
+        private bool generationBlocked;
 
         public ModeTransitionBroker(IRequestHandler applications)
             : this(applications, new FilePolicyStore(Path.Combine(FilePolicyStore.DefaultDirectory, "mode-interlock.json"))
@@ -224,6 +265,8 @@ namespace MihomoAppGuard
             lock (modeLock)
             {
                 shuttingDown = stopping;
+                InvalidateConfirmation();
+                Record(stopping ? "stopping" : "started");
                 if (!stopping) RepairResidentAtStartup();
                 Dictionary<string, object> policy;
                 try { policy = ReadPolicy(); }
@@ -234,14 +277,40 @@ namespace MihomoAppGuard
                 }
                 string mode = Value(policy, "mode");
                 if ((mode == "global" && (stopping || !filters.HasGlobalPacketPolicy() || !ResidentAllowsGlobal())) ||
-                    (mode == "rule" && (!filters.RuleBoundaryVerified() || filters.ResidentHasObjects())))
+                    (mode == "rule" && (!filters.RuleBoundaryVerified() || filters.ResidentHasObjects())) ||
+                    Value(policy, "requested") != null)
+                {
                     RequireHeld();
+                    filters.RevokeResidentRule();
+                    Record("recovery");
+                }
+                if (!stopping && (mode == "global" || mode == "rule"))
+                {
+                    // Rotation happens before the pipe is opened, including after a crash.
+                    try { RenewGeneration(policy); }
+                    catch { RequireHeld(); }
+                }
             }
+        }
+
+        private void InvalidateConfirmation()
+        {
+            pendingGeneration = null;
+            generationBlocked = true;
         }
 
         private void StorePolicy(Dictionary<string, object> policy)
         {
+            // Failed persistence must never re-authorize the previous on-disk receipt.
+            InvalidateConfirmation();
             store.Save(new JavaScriptSerializer().Serialize(policy));
+            generationBlocked = false;
+        }
+
+        private void RenewGeneration(Dictionary<string, object> policy)
+        {
+            policy["generation"] = Guid.NewGuid().ToString("N");
+            StorePolicy(policy);
         }
 
         private Dictionary<string, object> ReadPolicy()
@@ -283,19 +352,50 @@ namespace MihomoAppGuard
                 {
                     case "mode-interlock-resident-on":
                         policy = ReadPolicy();
-                        if (Value(policy, "mode") == "rule" || filters.RuleBoundaryHasObjects())
-                            return PipeServer.Error("rule_active", "Turn off Rule protection before enabling resident protection.");
+                        bool inRule = Value(policy, "mode") == "rule";
+                        if (inRule != filters.RuleBoundaryHasObjects() || (inRule && !filters.RuleBoundaryVerified()))
+                            return PipeServer.Error("rule_active", "Verify the Rule boundary before enabling resident protection.");
                         if (ProtectionOwnership.HasLegacyHosts(policy))
                             return PipeServer.Error("legacy_mode", "Complete migration or explicitly disable legacy mode protection first.");
+                        if (inRule) RequireHeld();
                         filters.SetResident(true);
                         if (!filters.ResidentVerified())
                             return PipeServer.Error("resident_unverified", "Cannot verify resident protection in WFP.");
+                        if (inRule || Value(policy, "mode") == "global")
+                        {
+                            policy["follow"] = true;
+                            RenewGeneration(policy);
+                        }
+                        Record("resident-on");
                         break;
                     case "mode-interlock-resident-off":
                         policy = ReadPolicy();
+                        filters.RevokeResidentRule();
+                        if (policy != null && policy.Remove("follow")) RenewGeneration(policy);
                         filters.SetResident(false);
                         if (filters.ResidentHasObjects())
                             return PipeServer.Error("resident_remains", "Resident filters are still installed.");
+                        Record("resident-off");
+                        break;
+                    case "mode-interlock-follow":
+                        policy = ReadPolicy();
+                        string previous = Value(policy, "mode"), target = Value(request, "Mode");
+                        string before = Value(policy, "generation");
+                        object canFollow;
+                        if (String.IsNullOrEmpty(before) || before != Value(request, "Generation") ||
+                            !((previous == "global" && target == "rule") || (previous == "rule" && target == "global")) ||
+                            !policy.TryGetValue("follow", out canFollow) || !Object.Equals(canFollow, true) ||
+                            policy.ContainsKey("requested") || ProtectionOwnership.HasLegacyHosts(policy) ||
+                            generationBlocked || pendingGeneration != null || filters.ModeInterlockHasObjects() ||
+                            !filters.ResidentVerified() ||
+                            (previous == "rule" ? !filters.RuleBoundaryVerified() || !filters.ResidentRuleActive() :
+                                !filters.HasGlobalPacketPolicy() || !filters.ResidentActive()))
+                            return PipeServer.Error("stale_mode", "Resident handoff is not available for this request.");
+                        RequireHeld();
+                        filters.RevokeResidentRule();
+                        policy["requested"] = target;
+                        RenewGeneration(policy);
+                        Record(target == "rule" ? "follow-rule" : "follow-global");
                         break;
                     case "mode-interlock-stage":
                         string mode = Value(request, "Mode");
@@ -304,13 +404,18 @@ namespace MihomoAppGuard
                             (request.TryGetValue("Claude", out legacyFlag) && !Object.Equals(legacyFlag, false)) ||
                             request.ContainsKey("claudeHosts"))
                             return PipeServer.Error("invalid_mode", "Only generic global and rule modes are supported.");
-                        if (mode == "rule" && filters.ResidentHasObjects())
-                            return PipeServer.Error("resident_enabled", "Turn off resident protection before selecting Rule protection.");
+                        if (filters.ResidentHasObjects() && !filters.ResidentVerified())
+                        {
+                            RequireHeld();
+                            return PipeServer.Error("resident_unverified", "The resident floor is incomplete.");
+                        }
                         if (ProtectionOwnership.HasLegacyHosts(ReadPolicy()))
                             return PipeServer.Error("legacy_mode", "Existing specialized protection retained. Complete migration or explicitly disable it first.");
                         RequireHeld();
+                        filters.RevokeResidentRule();
+                        Record(mode == "rule" ? "stage-rule" : "stage-global");
                         policy = new Dictionary<string, object> {
-                            { "mode", mode },
+                            { "mode", mode }, { "follow", filters.ResidentHasObjects() },
                             { "generation", Guid.NewGuid().ToString("N") },
                             { "broker", Program.ExePath },
                             { "claudeHosts", new string[0] }
@@ -318,36 +423,61 @@ namespace MihomoAppGuard
                         StorePolicy(policy);
                         break;
                     case "mode-interlock-hold":
-                        RequireHeld();
-                        break;
-                    case "mode-interlock-conflict":
+                        bool overlap = pendingGeneration != null || generationBlocked;
+                        InvalidateConfirmation();
                         RequireHeld();
                         policy = ReadPolicy();
+                        if (Value(policy, "requested") != null)
+                            return PipeServer.Error("mode_pending", "Still waiting for a verified handoff.");
+                        if (Value(policy, "mode") == "global" || Value(policy, "mode") == "rule")
+                        {
+                            // The legacy wire format has no request ID. Two pending holds
+                            // cannot be disambiguated. Reject both and require a fresh read.
+                            if (overlap)
+                            {
+                                RenewGeneration(policy);
+                                return PipeServer.Error("stale_mode", "Overlapping mode requests. The network hold remains. Retry the transition.");
+                            }
+                            pendingGeneration = Value(policy, "generation");
+                            generationBlocked = false;
+                        }
+                        break;
+                    case "mode-interlock-conflict":
+                        InvalidateConfirmation();
+                        RequireHeld();
+                        policy = ReadPolicy();
+                        filters.RevokeResidentRule();
                         if (policy != null)
                         {
-                            // A late confirmation from a rejected mutation must not open this hold.
-                            policy["generation"] = Guid.NewGuid().ToString("N");
-                            StorePolicy(policy);
+                            policy.Remove("requested");
+                            RenewGeneration(policy);
                         }
+                        Record("conflict");
                         break;
                     case "mode-interlock-confirm":
                         policy = ReadPolicy();
                         string generation = Value(request, "Generation");
-                        if (policy == null || String.IsNullOrEmpty(generation) ||
+                        if (generationBlocked || policy == null || String.IsNullOrEmpty(generation) ||
+                            !String.Equals(generation, pendingGeneration, StringComparison.Ordinal) ||
                             !String.Equals(generation, Value(policy, "generation"), StringComparison.Ordinal) ||
                             !String.Equals(Value(request, "Mode"), Value(policy, "mode"), StringComparison.Ordinal))
                             return PipeServer.Error("stale_mode", "This confirmation does not match the current protective transition.");
 
-                        if (Value(policy, "mode") == "rule" && filters.ResidentHasObjects())
+                        // Both supported core versions always arm the hold before confirmation.
+                        // Consume even on a failed install. An on-disk snapshot alone is never a receipt.
+                        InvalidateConfirmation();
+                        if (policy.ContainsKey("requested") || (filters.ResidentHasObjects() && !filters.ResidentVerified()))
                         {
                             RequireHeld();
-                            return PipeServer.Error("resident_enabled", "Cannot release Rule mode while resident protection is enabled.");
+                            return PipeServer.Error("resident_unverified", "A verified handoff is required.");
                         }
 
                         if (Value(policy, "mode") == "global" &&
                             (!filters.HasGlobalPacketPolicy() || !ResidentAllowsGlobal()))
                         {
                             RequireHeld();
+                            // The tray POST rereads the policy once Global is installed.
+                            RenewGeneration(policy);
                             awaitingGlobal = true;
                             break;
                         }
@@ -355,6 +485,7 @@ namespace MihomoAppGuard
                         if (Value(policy, "mode") == "rule")
                         {
                             RequireHeld();
+                            filters.RevokeResidentRule();
                             filters.InstallRuleBoundary(request);
                             sessionRuleBoundaryReady = filters.SyncSessionRuleBoundary();
                         }
@@ -364,11 +495,18 @@ namespace MihomoAppGuard
                             filters.RemoveRuleBoundary();
                         }
 
-                        policy["generation"] = Guid.NewGuid().ToString("N");
-                        StorePolicy(policy);
-                        filters.SetPersistentModeHold(false);
+                        RenewGeneration(policy);
+                        // A previous readback may be stale after session sync or disk IO.
+                        // Commit the handoff only if the replacement still exists in WFP.
+                        if (!filters.TryReleaseToPolicy(Value(policy, "mode"), request))
+                        {
+                            RequireHeld();
+                            Record("recovery");
+                            return PipeServer.Error("replacement_lost", "Protection changed during handoff. The network hold remains.");
+                        }
                         if (filters.ModeInterlockHasObjects())
                             return PipeServer.Error("hold_remains", "The mode interlock is still installed.");
+                        Record(Value(policy, "mode") == "rule" ? "rule" : "global");
                         break;
                     case "mode-interlock-off":
                         RequireHeld();
@@ -376,8 +514,10 @@ namespace MihomoAppGuard
                             return PipeServer.Error("resident_unverified", "Repair or explicitly disable resident protection before releasing the mode hold.");
                         policy = new Dictionary<string, object> { { "mode", "off" }, { "claudeHosts", new string[0] } };
                         StorePolicy(policy);
+                        filters.RevokeResidentRule();
                         filters.RemoveRuleBoundary();
                         filters.SetPersistentModeHold(false);
+                        Record(filters.ResidentHasObjects() ? "standby" : "off");
                         if (filters.ModeInterlockHasObjects())
                             return PipeServer.Error("hold_remains", "The mode interlock is still installed.");
                         break;
@@ -399,13 +539,14 @@ namespace MihomoAppGuard
                 {
                     resident = filters.ResidentHasObjects();
                     verified = resident && filters.ResidentVerified();
-                    active = verified && filters.ResidentActive();
+                    active = verified && (Value(policy, "mode") == "rule" ?
+                        filters.ResidentRuleActive() : (Value(policy, "mode") == "global" && filters.ResidentActive()));
                     held = filters.PersistentModeHoldVerified();
                     boundary = filters.RuleBoundaryVerified();
                     if (command == "mode-interlock-status" && !shuttingDown && !filters.ModeInterlockHasObjects())
                     {
                         bool global = filters.HasGlobalPacketPolicy();
-                        ready = (!resident || (active && Value(policy, "mode") == "global")) &&
+                        ready = Value(policy, "requested") == null && (!resident || active) &&
                             ProtectionOwnership.Ready(Value(policy, "mode"), legacy, held, global, boundary);
                     }
                 }
@@ -419,6 +560,7 @@ namespace MihomoAppGuard
                 return new Dictionary<string, object> {
                     { "Ok", true }, { "Held", held },
                     { "Resident", resident }, { "ResidentVerified", verified }, { "ResidentActive", active },
+                    { "Requested", Value(policy, "requested") }, { "Events", events.ToArray() },
                     { "AwaitingGlobal", awaitingGlobal },
                     { "SessionRuleBoundaryReady", sessionRuleBoundaryReady },
                     { "RuleBoundary", boundary },
@@ -551,6 +693,10 @@ namespace MihomoAppGuard
                     case "--mode-interlock-stage":
                         if (args.Length != 2) return Usage();
                         return Client("mode-interlock-stage", new Dictionary<string, object> { { "Mode", args[1] } }, false);
+                    case "--mode-interlock-follow":
+                        if (args.Length != 3) return Usage();
+                        return Client("mode-interlock-follow", new Dictionary<string, object> {
+                            { "Mode", args[1] }, { "Generation", args[2] } }, false);
                     case "--mode-interlock-confirm":
                         if (args.Length != 3 && args.Length != 5) return Usage();
                         var confirmation = new Dictionary<string, object> { { "Mode", args[1] }, { "Generation", args[2] } };

@@ -1,5 +1,6 @@
 ﻿param(
-    [switch]$AutoEnable
+    [switch]$AutoEnable,
+    [switch]$CheckInstallation
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,6 +51,7 @@ try {
         (Join-Path $PSScriptRoot 'TrayEntry.ps1'),
         (Join-Path $PSScriptRoot 'Clash-Kill-Switch.ps1'),
         (Join-Path $PSScriptRoot 'Tray.ps1'),
+        (Join-Path $PSScriptRoot 'TrayView.ps1'),
         (Join-Path $PSScriptRoot 'DesktopIntegration.ps1'),
         (Join-Path $PSScriptRoot 'KillSwitch.cs'),
         (Join-Path $PSScriptRoot 'MihomoGuard.ico')
@@ -59,7 +61,7 @@ try {
     $clientLocalPath = Join-Path $PSScriptRoot 'client.local.json'
     if (Test-Path -LiteralPath $clientLocalPath) { $targets += $clientLocalPath }
     # Optional Application Protection components are loaded or executed elevated when present.
-    foreach ($optional in @('AppProtection.ps1', 'ManagedCore.ps1', 'CoreUpdates.ps1', 'MihomoAppGuard.exe', 'managed-core.sha256')) {
+    foreach ($optional in @('AppProtection.ps1', 'MihomoPrivacy.exe', 'ManagedCore.ps1', 'CoreUpdates.ps1', 'MihomoAppGuard.exe', 'managed-core.sha256')) {
         $optionalPath = Join-Path $PSScriptRoot $optional
         if (Test-Path -LiteralPath $optionalPath) { $targets += $optionalPath }
     }
@@ -74,19 +76,19 @@ try {
             if (($cur.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
                 throw "拒绝高权限启动：路径包含重解析点 ($($cur.FullName))。"
             }
-            $acl = Get-Acl -LiteralPath $cur.FullName
+            $acl = $cur.GetAccessControl()
             $isLeafOrParent = $depth -lt 2
             $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
             if (!$owner -or $allowedSids -notcontains $owner.Value) {
                 throw "拒绝高权限启动：$($cur.FullName) 的所有者必须是 SYSTEM、Administrators 或 TrustedInstaller。"
             }
             $mask = if ($isLeafOrParent) { $leafWriteMask } else { $ancestorDangerMask }
-            foreach ($ace in $acl.Access) {
+            # Work with SIDs directly. A blocked network must not delay account translation.
+            foreach ($ace in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
                 if ($ace.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
                 if (($ace.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
                 if (([int64]$ace.FileSystemRights -band [int64]$mask) -eq 0) { continue }
-                $sid = try { $ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { '' }
-                if ($allowedSids -notcontains $sid) {
+                if ($allowedSids -notcontains $ace.IdentityReference.Value) {
                     throw "拒绝从普通用户可写目录提权运行：$($cur.FullName) 存在非管理员写入/删除权限。请将整个文件夹复制到受保护目录（如 C:\Program Files\Mihomo-Kill-Switch）后再启动。"
                 }
             }
@@ -95,8 +97,28 @@ try {
         }
     }
 
+    # The installed service already contains KillSwitch.cs. Only use the
+    # image that passed every path check above. Load bytes so upgrades can
+    # replace the executable after the service stops, with no persistent lock.
+    $guardImage = Join-Path $PSScriptRoot 'MihomoAppGuard.exe'
+    $verifiedTrayAssembly = $null
+    if ($targets -contains $guardImage) {
+        $verifiedTrayAssembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($guardImage))
+        if ([ClashKillSwitch].Assembly -ne $verifiedTrayAssembly -or [KillSwitchOptions].Assembly -ne $verifiedTrayAssembly) {
+            throw 'The installed tray and service components do not match.'
+        }
+    }
+    if ($CheckInstallation) {
+        if ($AutoEnable -or !$verifiedTrayAssembly) { throw 'Installation check requires the packaged service and no activation.' }
+        & (Join-Path $PSScriptRoot 'Clash-Kill-Switch.ps1') -Tray -CheckInstallation
+        return
+    }
     & (Join-Path $PSScriptRoot 'Clash-Kill-Switch.ps1') -Tray -AutoEnable:$AutoEnable
 } catch {
+    if ($CheckInstallation) {
+        [Console]::Error.WriteLine($_.Exception.Message)
+        exit 1
+    }
     [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Clash Kill Switch', 'OK', 'Error')
     exit 1
 }

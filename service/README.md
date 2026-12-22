@@ -28,6 +28,7 @@ system DNS fence or package tags that have yet to be deployed.
 | `service/AppGuard.Ipc.cs` | Named pipe protocol, ACL, authorization, client with server-image check |
 | `service/AppGuard.Engine.cs` | Single writer: apply/disable/reconcile/self-heal, status |
 | `service/AppGuard.Service.cs` | `MihomoAppGuard.exe`: service, session host, CLI |
+| `TrayView.ps1` | Windows Forms controls and status rendering. The tray verifies its path before loading. |
 | `AppProtection.ps1` | Tray page (dot-sourced by `Tray.ps1`) |
 
 ## Rule ownership
@@ -290,3 +291,10 @@ of the LocalSystem service; running it under a less privileged account is a foll
    `app-policy.json`, `pending\` and `protected-run\` under `%ProgramData%\MihomoKillSwitch`. The user's
    protected proxy config is kept.
 5. In a guest, revert to the snapshot if anything above fails.
+
+
+### Resident handoffs in the v1.8.0 local preview
+
+The administrator-only follow request consumes a live mode generation and requires a verified resident floor, a healthy outgoing mode and an opposite Rule or Global target. The reply reserves a selection under a persistent traffic hold. It cannot confirm a switch. The tray verifies the saved and active Verge modes, stages the target and requires a fresh core confirmation. Old generations, conflicting requests, Direct and TUN changes cannot use this route to release the hold.
+
+The service keeps a dynamic WFP lease for Rule. Permanent filters and boot filters remain installed. The verified core can perform rule-directed DIRECT routing over IPv4. Other applications must use TUN or a local proxy, subject to their independent restrictions. Physical IPv6 stays blocked. Losing the lease blocks external traffic until a new handoff. The status reply exposes a bounded list of in-memory state codes and local times only.

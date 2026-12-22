@@ -1,5 +1,5 @@
 diff --git a/hub/hub.go b/hub/hub.go
-index 29ddd2e61cf56fed59518b60b3d12641ec3016b7..67388f93c67eb9c384d679a96990e5ea48206781 100644
+index 29ddd2e61cf56fed59518b60b3d12641ec3016b7..ca3f6cac7d77f60a039eb4f04560e56bb10b8a46 100644
 --- a/hub/hub.go
 +++ b/hub/hub.go
 @@ -101,6 +101,5 @@ func Parse(configBytes []byte, options ...Option) error {
@@ -11,10 +11,10 @@ index 29ddd2e61cf56fed59518b60b3d12641ec3016b7..67388f93c67eb9c384d679a96990e5ea
 +	return route.ApplyInterlockedStartup(cfg, func() { ApplyConfig(cfg) })
  }
 diff --git a/hub/route/configs.go b/hub/route/configs.go
-index 75c275630c2b0204caa6190a150278216c80d9fe..cc948b0c4bbaa9c69ccc75f7c01d33ad5484d006 100644
+index 75c275630c2b0204caa6190a150278216c80d9fe..0353e1ed2844ee3828a4d5e8e619d8ca7d21987a 100644
 --- a/hub/route/configs.go
 +++ b/hub/route/configs.go
-@@ -339,6 +339,18 @@ func patchConfigs(w http.ResponseWriter, r *http.Request) {
+@@ -339,6 +339,28 @@ func patchConfigs(w http.ResponseWriter, r *http.Request) {
  		return
  	}
  
@@ -26,18 +26,28 @@ index 75c275630c2b0204caa6190a150278216c80d9fe..cc948b0c4bbaa9c69ccc75f7c01d33ad
 +		return
 +	}
 +	changesRoute := general.Tun != nil || (general.Mode != nil && *general.Mode != tunnel.Mode())
-+	if !allowInterlockMutation(w, r, checkModeInterlockPatch(general), changesRoute) {
++	following := general.Mode != nil && policy.canFollow(tunnel.Mode(), *general.Mode, listener.LastTunConf.Enable && general.Tun == nil)
++	if following {
++		// A resident mode change can only *close* the gate. The tray checks the
++		// saved and running modes, TUN, filters and selected node separately.
++		reply, err := callModeBroker(policy.Broker, "--mode-interlock-follow", general.Mode.String(), policy.Generation)
++		if err != nil || !reply.Held || reply.Requested != general.Mode.String() {
++			render.Status(r, http.StatusConflict)
++			render.JSON(w, r, newError("ClashKill could not reserve this handoff"))
++			return
++		}
++	} else if !allowInterlockMutation(w, r, checkModeInterlockPatch(general), changesRoute) {
 +		return
 +	}
 +
  	if general.AllowLan != nil {
  		listener.SetAllowLan(*general.AllowLan)
  	}
-@@ -399,6 +411,13 @@ func patchConfigs(w http.ResponseWriter, r *http.Request) {
+@@ -399,6 +421,13 @@ func patchConfigs(w http.ResponseWriter, r *http.Request) {
  		resolver.DisableIPv6 = !*general.IPv6
  	}
  
-+	if general.Mode != nil || general.Tun != nil {
++	if !following && (general.Mode != nil || general.Tun != nil) {
 +		if err := confirmModeInterlock(policy); err != nil {
 +			render.Status(r, http.StatusServiceUnavailable)
 +			render.JSON(w, r, newError(err.Error()))
@@ -47,7 +57,7 @@ index 75c275630c2b0204caa6190a150278216c80d9fe..cc948b0c4bbaa9c69ccc75f7c01d33ad
  	render.NoContent(w, r)
  }
  
-@@ -449,7 +468,23 @@ func updateConfigs(w http.ResponseWriter, r *http.Request) {
+@@ -449,7 +478,23 @@ func updateConfigs(w http.ResponseWriter, r *http.Request) {
  		}
  	}
  
@@ -73,10 +83,10 @@ index 75c275630c2b0204caa6190a150278216c80d9fe..cc948b0c4bbaa9c69ccc75f7c01d33ad
  
 diff --git a/hub/route/mode_interlock.go b/hub/route/mode_interlock.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..ed4337bfe5c6dbdf0d958b72f47d887e800e0d3f
+index 0000000000000000000000000000000000000000..c1d1dcdd90bc77d649b855316e56f358bf38141d
 --- /dev/null
 +++ b/hub/route/mode_interlock.go
-@@ -0,0 +1,301 @@
+@@ -0,0 +1,309 @@
 +package route
 +
 +import (
@@ -110,6 +120,7 @@ index 0000000000000000000000000000000000000000..ed4337bfe5c6dbdf0d958b72f47d887e
 +var interlockMutation sync.Mutex
 +
 +type modePolicy struct {
++	Follow      bool     `json:"follow"`
 +	Generation  string   `json:"generation"`
 +	Broker      string   `json:"broker"`
 +	Mode        string   `json:"mode"`
@@ -146,6 +157,11 @@ index 0000000000000000000000000000000000000000..ed4337bfe5c6dbdf0d958b72f47d887e
 +		return modePolicy{}, errors.New("invalid ClashKill mode policy")
 +	}
 +	return policy, nil
++}
++
++func (p modePolicy) canFollow(current, target tunnel.TunnelMode, tun bool) bool {
++	return p.Follow && tun && p.Mode == current.String() && p.Generation != "" && len(p.ClaudeHosts) == 0 &&
++		((current == tunnel.Rule && target == tunnel.Global) || (current == tunnel.Global && target == tunnel.Rule))
 +}
 +
 +func (p modePolicy) authorize(mode tunnel.TunnelMode, tun bool, rules []C.Rule) error {
@@ -254,9 +270,10 @@ index 0000000000000000000000000000000000000000..ed4337bfe5c6dbdf0d958b72f47d887e
 +		return
 +	}
 +	render.JSON(w, r, render.M{
-+		"version": 1,
-+		"mode":    policy.Mode,
-+		"claude":  len(policy.ClaudeHosts) != 0,
++		"version":        1,
++		"mode":           policy.Mode,
++		"residentFollow": true,
++		"claude":         len(policy.ClaudeHosts) != 0,
 +	})
 +}
 +
@@ -290,6 +307,7 @@ index 0000000000000000000000000000000000000000..ed4337bfe5c6dbdf0d958b72f47d887e
 +}
 +
 +type interlockReply struct {
++	Requested      string
 +	Ok             bool
 +	Held           bool
 +	AwaitingGlobal bool
@@ -380,10 +398,10 @@ index 0000000000000000000000000000000000000000..ed4337bfe5c6dbdf0d958b72f47d887e
 +}
 diff --git a/hub/route/mode_interlock_test.go b/hub/route/mode_interlock_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..e67886de323ea39940928a776d8ade28de281cb1
+index 0000000000000000000000000000000000000000..f671e6084449e620145d6735776bcb8f920fef36
 --- /dev/null
 +++ b/hub/route/mode_interlock_test.go
-@@ -0,0 +1,133 @@
+@@ -0,0 +1,155 @@
 +package route
 +
 +import (
@@ -517,6 +535,28 @@ index 0000000000000000000000000000000000000000..e67886de323ea39940928a776d8ade28
 +		}
 +	}
 +}
++
++func TestClashKillResidentFollow(t *testing.T) {
++	p := modePolicy{Mode: "rule", Generation: "receipt", Follow: true}
++	if !p.canFollow(tunnel.Rule, tunnel.Global, true) || p.canFollow(tunnel.Rule, tunnel.Direct, true) ||
++		p.canFollow(tunnel.Rule, tunnel.Global, false) || p.canFollow(tunnel.Global, tunnel.Rule, true) ||
++		p.canFollow(tunnel.Rule, tunnel.Rule, true) {
++		t.Fatal("invalid resident handoff")
++	}
++	p.Mode = "global"
++	if !p.canFollow(tunnel.Global, tunnel.Rule, true) {
++		t.Fatal("global to rule")
++	}
++	p.Follow = false
++	if p.canFollow(tunnel.Global, tunnel.Rule, true) {
++		t.Fatal("follow disabled")
++	}
++	p.Follow = true
++	p.ClaudeHosts = []string{"legacy.test"}
++	if p.canFollow(tunnel.Global, tunnel.Rule, true) {
++		t.Fatal("legacy")
++	}
++}
 diff --git a/hub/route/rules.go b/hub/route/rules.go
 index 04ba15c296539c079f1f3f2e8a0abded3a72b446..bb97b46f61c559a6c954b0a95d894b5dacfcbdff 100644
 --- a/hub/route/rules.go
@@ -537,7 +577,7 @@ index 04ba15c296539c079f1f3f2e8a0abded3a72b446..bb97b46f61c559a6c954b0a95d894b5d
  		rules := tunnel.Rules()
  		for index, disabled := range payload {
 diff --git a/hub/route/server.go b/hub/route/server.go
-index 6d37d4802bfe4e5caef8fc224479a1225c38ab8e..eda08f4c44a51d2796da0381d0646633f430eac5 100644
+index 6d37d4802bfe4e5caef8fc224479a1225c38ab8e..bda4d49938f0275ad90d4e984c6c28d5a66fc1ee 100644
 --- a/hub/route/server.go
 +++ b/hub/route/server.go
 @@ -125,6 +125,8 @@ func router(isDebug bool, secret string, dohServer string, cors Cors) *chi.Mux {
@@ -550,10 +590,10 @@ index 6d37d4802bfe4e5caef8fc224479a1225c38ab8e..eda08f4c44a51d2796da0381d0646633
  		r.Mount("/proxies", proxyRouter())
  		r.Mount("/group", groupRouter())
 diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
+index 9821fe56e1e54db3efee274440056f1e4e76ee26..f18eb7932db664d17eee9fecc072014be4781631 100644
 --- a/tunnel/tunnel.go
 +++ b/tunnel/tunnel.go
-@@ -214,7 +214,14 @@ func UpdateRules(newRules []C.Rule, newSubRule map[string][]C.Rule, newRuleProvi
- 	configMux.Unlock()
+@@ -215,6 +215,13 @@ func UpdateRules(newRules []C.Rule, newSubRule map[string][]C.Rule, newRuleProvi
  	return
  }
  

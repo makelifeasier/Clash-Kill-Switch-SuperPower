@@ -45,11 +45,98 @@ function ConvertFrom-HopLines([string]$text) {
     return $hops
 }
 
-$appPanel = [Windows.Forms.Panel]::new()
-$appPanel.SetBounds(0, 0, 572, 368)
-$appPanel.AutoScroll = $true
+# Route vertical input only on this tab. In particular, a read-only status box
+# or a short list under the pointer must not swallow scrolling for the whole page.
+if (!('ClashAppScrollPanel' -as [type])) {
+    Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+public sealed class ClashAppScrollPanel : Panel, IMessageFilter
+{
+    private const int WM_MOUSEWHEEL = 0x020A, SB_VERT = 1, WheelDelta = 120;
+    private int remainder;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScrollInfo
+    {
+        public int Size, Mask, Min, Max, Page, Pos, Track;
+    }
+    [DllImport("user32.dll")]
+    private static extern bool GetScrollInfo(IntPtr hwnd, int bar, ref ScrollInfo info);
+
+    public ClashAppScrollPanel()
+    {
+        DoubleBuffered = true;
+        AutoScroll = true;
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Application.AddMessageFilter(this);
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        Application.RemoveMessageFilter(this);
+        base.OnHandleDestroyed(e);
+    }
+
+    public static bool CanScrollInside(Control target, int delta, Point screen)
+    {
+        var text = target as TextBox;
+        if (!(target is ListBox) && (text == null || !text.Multiline)) return false;
+        if (!target.ClientRectangle.Contains(target.PointToClient(screen))) return false;
+        var info = new ScrollInfo { Size = Marshal.SizeOf(typeof(ScrollInfo)), Mask = 7 }; // range, page, position
+        if (!GetScrollInfo(target.Handle, SB_VERT, ref info) || info.Page <= 0) return false;
+        return delta > 0 ? info.Pos > info.Min : info.Pos + info.Page <= info.Max;
+    }
+
+    public bool PreFilterMessage(ref Message m)
+    {
+        if (m.Msg != WM_MOUSEWHEEL || !Visible || !Enabled || !IsHandleCreated) return false;
+        long keys = m.WParam.ToInt64();
+        if ((keys & 0x0C) != 0) return false; // leave Shift and Ctrl gestures alone
+        int delta = (short)(keys >> 16);
+        if (delta == 0) return false;
+        Control target = Control.FromChildHandle(m.HWnd);
+        if (target == null || target.TopLevelControl != TopLevelControl) return false;
+        long packed = m.LParam.ToInt64();
+        var screen = new Point((short)packed, (short)(packed >> 16));
+        if (!ClientRectangle.Contains(PointToClient(screen))) return false;
+        if (target.Focused && Contains(target) && CanScrollInside(target, delta, screen)) return false;
+
+        int lines = SystemInformation.MouseWheelScrollLines;
+        if (lines == 0) return true;
+        int page = ClientSize.Height;
+        int step = lines < 0 ? page : Math.Min(page, lines * Font.Height);
+        // Retain sub-pixel motion from fine wheels and touchpads without a timer.
+        int movement = remainder - delta * step;
+        int limit = Math.Max(0, DisplayRectangle.Height - page);
+        int current = -AutoScrollPosition.Y;
+        int next = Math.Max(0, Math.Min(limit, current + movement / WheelDelta));
+        remainder = (next == 0 && movement < 0 || next == limit && movement > 0) ? 0 : movement % WheelDelta;
+        if (current != next) AutoScrollPosition = new Point(0, next);
+        return true;
+    }
+}
+'@
+}
+$appPanel = [ClashAppScrollPanel]::new()
+$appPanel.Dock = 'Fill'
+$appPanel.AutoScrollMargin = [Drawing.Size]::new(0, 10)
 $appPanel.BackColor = $winBg
 $appProtectionPage.Controls.Add($appPanel)
+
+# The commands stay reachable even when the proxy and exit fields are in view.
+$appActions = [Windows.Forms.Panel]::new()
+$appActions.Dock = 'Bottom'
+$appActions.Height = 46
+$appActions.BackColor = $winBg
+$appProtectionPage.Controls.Add($appActions)
 
 $appStatusCard = [Windows.Forms.Panel]::new()
 $appStatusCard.SetBounds(14, 14, 520, 277)
@@ -87,9 +174,35 @@ $appLaunchHint.Text = T '请先退出所选应用。规则确认前，已有连�
 $appStatusCard.Controls.Add($appLaunchHint)
 
 $appEditCard = [Windows.Forms.Panel]::new()
-$appEditCard.SetBounds(14, 303, 520, 620)
+$appEditCard.SetBounds(14, 303, 520, 570)
 Set-CardChrome $appEditCard
 $appPanel.Controls.Add($appEditCard)
+
+# Keep the short idle state compact. On a real state transition, keep the
+# same part of the settings card in view if the user has scrolled into it.
+function Update-AppStatusLayout {
+    $compact = $appStatusText.Text -eq (T '正在读取状态…' 'Reading status...') -or
+               $appStatusText.Text -eq (T '应用保护未开启。全局保护不受影响。' 'Application Protection is off. Global Protection is unaffected.')
+    $scale = $appStatusCard.Width / 520.0
+    $height = if ($compact) { [int](34 * $scale) } else { [int](146 * $scale) }
+    $change = $height - $appStatusText.Height
+    if (!$change) { return }
+    $offset = -$appPanel.AutoScrollPosition.Y
+    $appPanel.SuspendLayout()
+    try {
+        $appStatusText.ScrollBars = if ($compact) { 'None' } else { 'Vertical' }
+        $appStatusText.Height = $height
+        $appLaunchBtn.Top += $change
+        $appLaunchHint.Top += $change
+        $appStatusCard.Height += $change
+        $appEditCard.Top += $change
+    } finally { $appPanel.ResumeLayout($true) }
+    if ($offset -gt 0) {
+        $appPanel.AutoScrollPosition = [Drawing.Point]::new(0, [Math]::Max(0, $offset + $change))
+    }
+}
+$appStatusText.Add_TextChanged({ Update-AppStatusLayout })
+Update-AppStatusLayout
 
 $chkAppEnable = [Windows.Forms.CheckBox]::new()
 $chkAppEnable.SetBounds(14, 10, 490, 24)
@@ -108,12 +221,13 @@ $appHostingHint.ForeColor = $textMuted
 $appEditCard.Controls.Add($appHostingHint)
 
 $appList = [Windows.Forms.ListBox]::new()
-$appList.SetBounds(14, 96, 380, 92)
+$appList.IntegralHeight = $false
+$appList.SetBounds(14, 96, 350, 92)
 $appList.HorizontalScrollbar = $true
 $appEditCard.Controls.Add($appList)
 
 $appAddBtn = [Windows.Forms.Button]::new()
-$appAddBtn.SetBounds(404, 96, 100, 28)
+$appAddBtn.SetBounds(374, 96, 130, 28)
 $appAddBtn.Text = T '添加程序…' 'Add app...'
 Set-SecondaryButtonStyle $appAddBtn
 $appEditCard.Controls.Add($appAddBtn)
@@ -123,35 +237,35 @@ $appAddExeItem = $appAddMenu.Items.Add((T '选择 Win32 可执行文件…' 'Cho
 $appAddChatGptItem = $appAddMenu.Items.Add('ChatGPT (MSIX)')
 
 $appAddHelperBtn = [Windows.Forms.Button]::new()
-$appAddHelperBtn.SetBounds(404, 128, 100, 28)
+$appAddHelperBtn.SetBounds(374, 128, 130, 28)
 $appAddHelperBtn.Text = T '添加辅助进程…' 'Add helper...'
 Set-SecondaryButtonStyle $appAddHelperBtn
 $appEditCard.Controls.Add($appAddHelperBtn)
 
 $appRemoveBtn = [Windows.Forms.Button]::new()
-$appRemoveBtn.SetBounds(404, 160, 100, 28)
+$appRemoveBtn.SetBounds(374, 160, 130, 28)
 $appRemoveBtn.Text = T '移除' 'Remove'
 Set-SecondaryButtonStyle $appRemoveBtn
 $appEditCard.Controls.Add($appRemoveBtn)
 
 function New-AppField([string]$label, [int]$y, [int]$height) {
     $l = [Windows.Forms.Label]::new()
-    $l.SetBounds(14, $y + 3, 140, 22)
+    $l.SetBounds(14, $y + 2, 160, 23)
     $l.Text = $label
     $appEditCard.Controls.Add($l)
     $box = [Windows.Forms.TextBox]::new()
-    $box.SetBounds(160, $y, 344, $height)
+    $box.SetBounds(180, $y, 324, $height)
     if ($height -gt 26) { $box.Multiline = $true; $box.ScrollBars = 'Vertical' }
     $appEditCard.Controls.Add($box)
     return $box
 }
 
-$appProxyExeBox = New-AppField (T '专用代理程序' 'Protected proxy exe') 198 24
-$appProxyCfgBox = New-AppField (T '专用代理配置' 'Protected proxy config') 228 24
+$appProxyExeBox = New-AppField (T '专用代理程序' 'Proxy executable') 198 24
+$appProxyCfgBox = New-AppField (T '专用代理配置' 'Proxy configuration') 228 24
 $appPortBox = New-AppField (T '受保护端口' 'Protected port') 258 24
-$appHopsBox = New-AppField (T '首跳（每行一个）' 'First hops (one per line)') 288 48
-$appObserverBox = New-AppField (T '出口观测 URL（可选）' 'Egress observer URL (optional)') 342 24
-$appExitBox = New-AppField (T '预期出口 IP（可选）' 'Expected exit IPs (optional)') 372 40
+$appHopsBox = New-AppField (T '首跳（每行一个）' 'Hops (one per line)') 288 48
+$appObserverBox = New-AppField (T '观测 URL（可选）' 'Check URL (optional)') 342 24
+$appExitBox = New-AppField (T '预期出口 IP（可选）' 'Exit IPs (optional)') 372 40
 
 $chkSystemDns = [Windows.Forms.CheckBox]::new()
 $chkSystemDns.SetBounds(14, 418, 490, 26)
@@ -178,28 +292,28 @@ $strictHint.Text = T '需 TCP 首跳、HTTPS 观测地址及预期 IP。每 2 �
 $appEditCard.Controls.Add($strictHint)
 
 $appApplyBtn = [Windows.Forms.Button]::new()
-$appApplyBtn.SetBounds(14, 570, 120, 32)
+$appApplyBtn.SetBounds(14, 7, 128, 32)
 $appApplyBtn.Text = T '应用' 'Apply'
 Set-SecondaryButtonStyle $appApplyBtn
-$appEditCard.Controls.Add($appApplyBtn)
+$appActions.Controls.Add($appApplyBtn)
 
 $appVerifyBtn = [Windows.Forms.Button]::new()
-$appVerifyBtn.SetBounds(142, 570, 120, 32)
+$appVerifyBtn.SetBounds(152, 7, 128, 32)
 $appVerifyBtn.Text = T '立即校验' 'Verify now'
 Set-SecondaryButtonStyle $appVerifyBtn
-$appEditCard.Controls.Add($appVerifyBtn)
+$appActions.Controls.Add($appVerifyBtn)
 
 $appDisableBtn = [Windows.Forms.Button]::new()
-$appDisableBtn.SetBounds(270, 570, 120, 32)
+$appDisableBtn.SetBounds(290, 7, 128, 32)
 $appDisableBtn.Text = T '关闭应用保护' 'Disable'
 Set-SecondaryButtonStyle $appDisableBtn
-$appEditCard.Controls.Add($appDisableBtn)
+$appActions.Controls.Add($appDisableBtn)
 
 $appRefreshBtn = [Windows.Forms.Button]::new()
-$appRefreshBtn.SetBounds(398, 570, 106, 32)
+$appRefreshBtn.SetBounds(428, 7, 128, 32)
 $appRefreshBtn.Text = T '刷新状态' 'Refresh'
 Set-SecondaryButtonStyle $appRefreshBtn
-$appEditCard.Controls.Add($appRefreshBtn)
+$appActions.Controls.Add($appRefreshBtn)
 
 function Update-AppHostingHint {
     $appHostingHint.Text = if ($chkAppHosting.Checked) {
@@ -583,7 +697,8 @@ function Request-AppStatus {
         $fallback = if ($r.ExitCode -ne 0 -and !$reply) {
             (T '无法连接应用保护服务：' 'Cannot reach the application protection service: ') + ("$($r.Error)".Trim())
         } else { '' }
-        $appStatusText.Text = Format-AppStatus $reply $fallback
+        $updated = Format-AppStatus $reply $fallback
+        if ($appStatusText.Text -cne $updated) { $appStatusText.Text = $updated }
         $appStatusText.ForeColor = if ($reply -and $reply.Status -and $reply.Status.PolicyEnabled -and (!$reply.Status.RulesActive -or ($reply.Status.StrictExit -and $reply.Status.StrictState -ne 'Ready'))) { $errRed } else { $textPrimary }
         $detailsTip.SetToolTip($appStatusText, $appStatusText.Text)
     }

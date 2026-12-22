@@ -7,7 +7,7 @@ $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'Manage
 foreach($fn in $ast.EndBlock.Statements) {
     if ($fn -isnot [Management.Automation.Language.FunctionDefinitionAst] -or $fn.Name -notin
         'Get-ManagedCoreBaseline','Assert-VergeMode','Assert-HotSwitchHold','Assert-HotSwitchOwner',
-        'Assert-HotSwitchSelection','Wait-VergeModeSaved','Switch-ManagedVergeMode') { continue }
+        'Assert-HotSwitchSelection','Wait-VergeModeSaved','Switch-ManagedVergeMode','Restore-ManagedTun') { continue }
     $text=$fn.Extent.Text
     # Never touch the installed application's lock or wait in real time for a failed save.
     if ($fn.Name -eq 'Switch-ManagedVergeMode') {
@@ -84,7 +84,11 @@ function Get-ModeProtectionController {
     if ($f.Fault -eq 'service-exit') { $f.Service.HasExited=$true }
     return $result
 }
-function Invoke-MihomoPipeRequest($pipe,$api,$ExpectedCoreHash) {
+function Invoke-MihomoPipeRequest($pipe,$api,$ExpectedCoreHash,$Method) {
+    if ($api -ceq '/clashkill-interlock' -and $pipe -ceq 'test' -and $Method -ceq 'POST' -and $ExpectedCoreHash -ceq $f.Core.Hash) {
+        $f.Held=$false
+        return
+    }
     if ($pipe -cne 'test' -or $api -cne '/configs' -or $ExpectedCoreHash -cne $f.Core.Hash) { throw 'unexpected request' }
     $mode=if ($f.Samples -and $f.Fault -eq 'runtime') { 'direct' } else { $f.Current }
     return '{"mode":"'+$mode+'","tun":{"enable":true}}'
@@ -150,5 +154,110 @@ foreach($fault in 'menu','save','lost-hold','drain','gui-pid','gui-time','gui-ex
     Check ($rejected -and $f.Held -and ($f.Stages -join ',') -ceq 'rule,rule') "fail closed $fault"
     if ($fault -in 'menu','save','lost-hold') { Check ($f.Events -notcontains 'drain') "no early disconnect $fault" }
     if ($fault -in 'late-save','drift') { Check ($f.Samples -eq 3) "third sample $fault" }
+}
+# Exercise the installed tray worker's ordering, not a mock of its final decision.
+# A slow diagnostic may finish after TUN, the selected proxy or the live core changed.
+$tray=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'Tray.ps1'),[ref]$null,[ref]$null)
+$action=($tray.EndBlock.Statements | Where-Object {
+    $_ -is [Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -eq '$runWorkerAction'
+}).Right.Expression.ScriptBlock.GetScriptBlock()
+function Get-SublayerAuditSummary([switch]$Chinese,$PendingAudit) {
+    $f.Fault=$f.AfterAudit
+    $f.Audits++
+    @{Summary='fixture'}
+}
+function Invoke-ModeProtectionBroker($what) {
+    if ($what -ne 'status') { throw 'unexpected broker call' }
+    @{Mode=$f.Current;ProtectionReady=$true;Held=$false;Ok=$true;RuleBoundary=($f.Current -eq 'rule')}
+}
+function Save-KillSwitchSettings {}
+function Enter-NamedMutex { 'fake' }
+function Exit-NamedMutex {}
+function Start-Protection { @{Session=@{}} }
+foreach ($target in 'rule','global') {
+    $from=if ($target -eq 'rule') { 'global' } else { 'rule' }
+    $kind=if ($target -eq 'rule') { 'SelectRuleProtection' } else { 'SelectGlobalProtection' }
+    foreach ($late in 'none','drift','core-time','gui-time','service-time','runtime','tun') {
+        New-Fixture $from
+        $f.AfterAudit=$late
+        $f.Audits=0
+        # Treat the initial controller selection separately from the three spaced samples.
+        $f.Samples=-1
+        $options=@{SwitchVergeMode=$true;PinUpstreamIps=$true;PacketLayerLock=$true}
+        $failure=$null
+        try { $answer=& $action $kind $options '' } catch { $failure=$_.Exception.Message }
+        Check ($f.Audits -eq 1) "single diagnostic before final receipt for $target ($late) $failure"
+        if ($late -eq 'none') {
+            Check (!$failure -and $answer.ClientMode.Mode -eq $target -and !$f.Held) "clean worker takeover for $target $failure"
+        } else {
+            Check ($failure -and $f.Held -and $TrayWorkerState.ActivationHold.Verified) "late $late during $target audit cannot release"
+        }
+    }
+}
+# Exercise the actual queued action with simulated WFP, services and selection.
+# Recovery never writes the user's profile or applies pending UI edits.
+function Get-HotSwitchSelection($controller,[switch]$AcrossRestart) {
+    if ($AcrossRestart) {
+        if ($f.Restarts -and $f.Fault -eq 'selector-after') { return 'changed' }
+        return 'selectors'
+    }
+    return 'session-'+$f.Restarts
+}
+function Save-KillSwitchSettings { throw 'no settings writes' }
+function Test-VergeTunRequested { $f.Fault -ne 'saved-off' }
+function Test-TunReady { return ($f.Restarts -or $f.Fault -eq 'already-up') }
+function Stop-ManagedVerge($paths,[switch]$ModeSwitch,$ExpectedOwner) {
+    if (!$f.Held -or !$ModeSwitch -or $ExpectedOwner.Gui.Id -ne 11 -or !$TrayWorkerState.ActivationHold.Verified) { throw 'unprotected stop' }
+    $f.Stops++
+}
+function Start-ManagedVerge($paths,[switch]$ModeSwitch) {
+    if (!$f.Held -or !$ModeSwitch -or $f.Stops -ne 1) { throw 'unprotected start' }
+    $f.Restarts++
+    $f.Core.Id++
+    if ($f.Fault -eq 'lost-outer') { $TrayWorkerState.ActivationHold.Verified=$false }
+    if ($f.Fault -eq 'restart') { throw 'restart failed' }
+}
+function Wait-ManagedCoreReady($paths,$hash,$mode,$tun,$managed,[switch]$ModeSwitch) {
+    if (!$ModeSwitch -or !$tun -or !$managed -or $mode -ne $f.Current -or $hash -cne $f.Core.Hash) { throw 'wrong replacement' }
+    if ($f.Fault -eq 'not-ready') { throw 'TUN unavailable' }
+}
+function New-TestPolicy {
+    $owner=[pscustomobject]@{ActiveSlot=0;Disposed=$false}
+    $owner|Add-Member ScriptMethod OwnsGlobalPacketPolicy { return !$this.Disposed }
+    $owner|Add-Member ScriptMethod Dispose { $this.Disposed=$true }
+    return @{Session=$owner;TunIfIndex=100;UpstreamFingerprint='locked';Effective=@{PinUpstreamIps=$true;PacketLayerLock=$true;AllowLan=$false}}
+}
+function Start-Protection($validate,$settings,$slot) {
+    if ($validate -or $settings.AllowLan -or $slot -ne 1 -or !$f.Held) { throw 'invalid rebind' }
+    $fresh=New-TestPolicy
+    if ($f.Fault -eq 'pin-drift') { $fresh.UpstreamFingerprint='wrong' }
+    if ($f.Fault -eq 'tun-index') { $fresh.TunIfIndex++ }
+    return $fresh
+}
+function Get-ValidatedTunAdapter { @{ifIndex=100} }
+foreach($target in 'rule','global') {
+    $faults=@('ok','already-up','unpaired','saved-off','restart','not-ready','lost-outer','selector-after','controller-pipe')
+    if ($target -eq 'global') { $faults+=@('pin-drift','tun-index') }
+    foreach($fault in $faults) {
+        New-Fixture $target $fault
+        $f.Restarts=0
+        $f.Stops=0
+        if ($target -eq 'global') {
+            $TrayWorkerState.Started=New-TestPolicy
+            $TrayWorkerState.Session=$TrayWorkerState.Started.Session
+        }
+        $TrayWorkerState.ActivationId='current'
+        $answer=$null
+        $err=$null
+        try { $answer=& $action RecoverTun @{AllowLan=$true} $target } catch { $err=$_.Exception.Message }
+        if ($fault -in 'ok','already-up') {
+            Check (!$err -and $answer.ActivationId -ceq 'current' -and $answer.RecoveredTun -and
+                $answer.ClientMode.Mode -eq $target -and $answer.ModeProtection.ProtectionReady -and !$f.Held -and
+                $f.Restarts -eq [int]($fault -eq 'ok')) "TUN recovery $target $fault ($err)"
+        } else {
+            Check ($err -and !$answer -and (!$f.Stops -or $f.Held) -and $f.Restarts -le 1) "TUN recovery safe failure $target $fault"
+            if ($fault -in 'unpaired','saved-off','controller-pipe') { Check (!$f.Stops) "no restart $fault" }
+        }
+    }
 }
 "PASS $checks offline hot handoff checks"

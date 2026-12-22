@@ -45,8 +45,11 @@ internal static class GuestProbe
                     Need(args, 5);
                     return EchoFlow(mode == "tcp", args[1], args[2], args[3], args[4]);
                 case "hold-tcp":
-                    Need(args, 5);
-                    return Hold(args[1], args[2], args[3], args[4]);
+                case "hold-udp":
+                case "watch-tcp":
+                case "watch-udp":
+                    if (args.Length != 5 && args.Length != 6) throw new UsageException("expected TARGET PORT SOURCE SECONDS [STOPFILE]");
+                    return Observe(args[1], args[2], args[3], args[4], args.Length == 6 ? args[5] : null);
                 case "dns-raw-udp":
                 case "dns-raw-tcp":
                     Need(args, 3);
@@ -74,7 +77,7 @@ internal static class GuestProbe
     {
         if (why != null) Console.Error.WriteLine("error: " + why);
         Console.Error.WriteLine("GuestProbe tcp|udp TARGET PORT SOURCE|any ATTEMPTS");
-        Console.Error.WriteLine("GuestProbe hold-tcp TARGET PORT SOURCE|any SECONDS");
+        Console.Error.WriteLine("GuestProbe hold-tcp|hold-udp|watch-tcp|watch-udp TARGET PORT SOURCE|any SECONDS [STOPFILE]");
         Console.Error.WriteLine("GuestProbe dns-raw-udp|dns-raw-tcp RESOLVER NAME");
         Console.Error.WriteLine("GuestProbe dns-system NAME");
         Console.Error.WriteLine("GuestProbe proxy-https PROXYPORT HOST PATH");
@@ -240,31 +243,42 @@ internal static class GuestProbe
         }
     }
 
-    // Opened before rules change; keeps sending a fresh token every 500 ms so peer logs and
-    // captures show exactly when (if ever) the existing flow stopped leaving the machine.
-    private static int Hold(string target, string port, string source, string seconds)
+    // "hold" uses one socket from before the change. "watch" repeats new connections.
+    // Record the beginning of the attempt separately from the result. An in-flight
+    // reply received after a commit must not be misattributed to a new send.
+    private static int Observe(string target, string port, string source, string seconds, string stopFile)
     {
         IPAddress address = Addr(target);
         var remote = new IPEndPoint(address, Int(port, 1, 65535));
         IPAddress src = Source(source, address.AddressFamily);
+        bool tcp = mode.EndsWith("-tcp", StringComparison.Ordinal);
+        bool fresh = mode.StartsWith("watch-", StringComparison.Ordinal);
         DateTime end = DateTime.UtcNow.AddSeconds(Int(seconds, 1, 3600));
         int echoed = 0, lost = 0;
-        using (Socket s = NewSocket(address.AddressFamily, true, 1000))
+        Socket s = null;
+        try
         {
-            if (!Connect(s, src, remote, NewToken())) return 1;
-            while (DateTime.UtcNow < end)
+            while (DateTime.UtcNow < end && (stopFile == null || !File.Exists(stopFile)))
             {
-                if (Exchange(s, true, remote, NewToken())) echoed++;
-                else
+                string token = NewToken();
+                Log("attempt", "-", remote.ToString(), token);
+                bool ok = true;
+                if (s == null)
                 {
-                    lost++;
-                    if (!s.Connected) break;
+                    s = NewSocket(address.AddressFamily, tcp, fresh ? 350 : 1000);
+                    ok = Connect(s, src, remote, token);
                 }
-                Thread.Sleep(500);
+                if (ok) ok = Exchange(s, tcp, remote, token);
+                if (ok) echoed++;
+                else lost++;
+                if (fresh) { s.Close(); s = null; }
+                else if (!ok && (tcp || !s.Connected)) break; // never reconnect a held socket
+                Thread.Sleep(fresh ? 100 : 250);
             }
-            Log("summary_echoed_" + echoed.ToString(CultureInfo.InvariantCulture) + "_lost_" + lost.ToString(CultureInfo.InvariantCulture),
-                Local(s), remote.ToString(), "-");
         }
+        finally { if (s != null) s.Close(); }
+        Log("summary_echoed_" + echoed.ToString(CultureInfo.InvariantCulture) + "_lost_" + lost.ToString(CultureInfo.InvariantCulture),
+            "-", remote.ToString(), "-");
         return lost == 0 && echoed > 0 ? 0 : 1;
     }
 
@@ -291,7 +305,12 @@ internal static class GuestProbe
     {
         if (n < 12) return "short_reply";
         if (reply[0] != query[0] || reply[1] != query[1]) return "id_mismatch";
-        if (n == query.Length && (reply[2] & 0x80) == 0) return "echo";   // a lab echo peer returned the query
+        if ((reply[2] & 0x80) == 0)
+        {
+            if (n != query.Length) return "invalid_echo";
+            for (int i = 0; i < n; i++) if (reply[i] != query[i]) return "invalid_echo";
+            return "echo";
+        }
         int rcode = reply[3] & 0x0F;
         int answers = (reply[6] << 8) | reply[7];
         return "reply_rcode" + rcode.ToString(CultureInfo.InvariantCulture) + "_an" + answers.ToString(CultureInfo.InvariantCulture);
@@ -301,12 +320,14 @@ internal static class GuestProbe
     {
         IPAddress address = Addr(resolver);
         var remote = new IPEndPoint(address, 53);
-        string token = NewToken();
-        string qname = token + "." + Domain(name);
+        string suffixName = Domain(name);
         var rng = new Random();
         int answered = 0;
         foreach (int qtype in new int[] { 1, 28 })
         {
+            // Require evidence for each RR type. A working A exchange cannot cover a missing AAAA.
+            string token = NewToken();
+            string qname = token + "." + suffixName;
             string suffix = qtype == 1 ? "_A" : "_AAAA";
             byte[] query = BuildQuery(rng.Next(0, 65536), qname, qtype);
             using (Socket s = NewSocket(address.AddressFamily, tcp, 3000))

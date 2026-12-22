@@ -1,6 +1,24 @@
 # Clash Kill Switch for Windows 11 x64
 
-[English README](../README.md) · [简体中文安装与应急恢复](使用与应急恢复.md) · [Release and SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.5.4)
+[English README](../README.md) · [简体中文安装与应急恢复](使用与应急恢复.md) · [Release and SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4)
+
+## Maintenance in the v1.8.0 local candidate
+
+Reopen the installer to upgrade an older version or repair the same version. It reuses the registered folder and rebuilds the program, service and selected shortcuts while keeping configuration. The tray has **Repair or uninstall**. Windows Installed Apps also offers **Modify**. Opening the registered Uninstall.exe requests confirmation.
+
+Close sensitive apps before removal. Active mode, resident, application or temporary protection can prevent removal. If prompted, confirm restoration of the original core in the tray. This can restart Verge and briefly block networking. Unverified recovery stops removal. A matching newer vendor core is kept.
+
+Removal restores managed browser, UDP and IPv6 settings. Restart affected browsers and reboot after system changes. Personal settings, foreign tasks and Claude Desktop Protection are kept. Release file locks before retrying. Use the matching installer to repair a damaged installation.
+
+## Tray startup in the v1.8.0 preview
+
+Setup validates the new files in a temporary directory under Program Files and builds the tray window off screen. The first Windows security check can add time to installation. This check does not enable protection or change the logon task. A failed check leaves the existing tray and service running. Verify the package and review system script policy before retrying.
+
+The two sign-in options stay disabled while Options reads the scheduled task. The tray distinguishes a disabled task or trigger, an invalid command, a conflicting task and a failed read. Reopen Options to retry a read. Check the path and owner of a conflicting or invalid task in Task Scheduler. The tray will leave it untouched. Saving requires a matching readback.
+
+Auto-start launches the tray. If you also choose **Try protection at sign-in**, the tray waits up to 90 seconds for the current client mode, the Windows TUN route and the protection service. It keeps the proxy selection. With strict settings it first attempts a temporary block. If the wait expires, the automatic attempt stops and any established block stays in place. Check the client and TUN, then retry manually. To release the temporary block, close sensitive apps first and use the tray menu. Always-on standby has its own control.
+
+Traffic may leave the PC before the task starts or while the first block is being established. Wait for confirmation of the selected protection mode before starting sensitive transfers.
 
 ## Before installation
 
@@ -18,6 +36,10 @@ Choose a dedicated folder under Program Files and keep the Start menu shortcuts 
 - Core replacement backs up the original, holds network traffic and restarts Clash Verge Rev. If startup fails, the app attempts to restore the original. A switch started through Rule protection can leave traffic blocked if the handoff cannot be verified.
 - With a supported managed core, switch between Rule and Global from the Protection tab. Global requires upstream pinning and packet blocking. Choose a fixed proxy for GLOBAL before switching in either direction. Clash Kill Switch uses the Verge 2.6.0 tray menu. Windows may briefly show hidden icons. The app, service and core stay running. The faster checks in v1.5.4 still require a brief network block and close existing proxy connections. If switching fails, keep the block in place, close any open menu and check the tray icon, TUN, the selected node and the managed core. Start Clash Verge Rev if needed. Use **Retry** or return to the previous mode. Wait for verification before resuming work.
 - **Auto-maintain core** is optional. An upgrade to a different supported build requires explicit permission. If no approved match is available, wait for support. Avoid replacing the service executable manually.
+
+## Always-on in the v1.8.0 preview
+
+With the bundled core and TUN, a change between Rule and Global in Verge or Kill Switch starts a blocked handoff. In Rule the trusted core may use DIRECT, so a site can see the direct address. Both modes block physical IPv6. Turning off the current mode leaves the PC offline if Always-on is enabled. Check the saved mode, TUN and fixed proxy, then retry from the Protection tab. A service restart alone does not confirm recovery.
 
 ## If the PC stays offline
 

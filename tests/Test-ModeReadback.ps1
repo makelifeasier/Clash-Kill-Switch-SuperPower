@@ -6,7 +6,7 @@ foreach($path in 'Clash-Kill-Switch.ps1','Tray.ps1'){
     $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root $path),[ref]$null,[ref]$null)
     foreach($def in $ast.EndBlock.Statements){
         if($def -is [Management.Automation.Language.FunctionDefinitionAst] -and $def.Name -in
-            'Read-MihomoConfigHeader','Get-ClientModeSnapshot','Get-ModeReadback','Get-ClientModeText','Get-RuleDisplay','Sync-GlobalSession','Get-CompletedTrayAction','Close-IdleTrayWorker','Get-TrayWorker','Start-TrayWorkerWarmup','Complete-TrayWorkerWarmup'){
+            'Read-MihomoConfigHeader','Get-ClientModeSnapshot','Get-ModeReadback','Test-ModeReadDue','Test-TunRecoveryDue','Get-ClientModeText','Get-RuleDisplay','Sync-GlobalSession','Get-CompletedTrayAction','Close-IdleTrayWorker','Get-TrayWorker','Start-TrayWorkerWarmup','Complete-TrayWorkerWarmup'){
             . ([scriptblock]::Create($def.Extent.Text))
         }
     }
@@ -15,7 +15,26 @@ $count=0
 function Assert-Status([bool]$condition,[string]$name){if(!$condition){throw "Failed: $name"}; $script:count++}
 function T($zh,$en){return $en}
 function Format-TrayUpstream($s){return $s}
+# A local signal can only advance a status read. Modifying its contents
+# cannot grant a mode switch. No filesystem watcher or host policy needed.
+$hint=[IO.Path]::GetTempFileName()
+try {
+    $poll=@{Idle=@{IsRunning=$false;ElapsedMilliseconds=0};SignalPath=$hint}
+    Assert-Status (Test-ModeReadDue $poll $true $false) 'immediate startup read'
+    $poll.Idle.IsRunning=$true
+    Assert-Status (!(Test-ModeReadDue $poll $true $false)) 'unchanged policy does not increase service calls'
+    [IO.File]::SetLastWriteTimeUtc($hint,[datetime]::UtcNow.AddSeconds(-10))
+    Assert-Status (Test-ModeReadDue $poll $true $false) 'new generation wakes resident read'
+    Assert-Status (!(Test-ModeReadDue $poll $true $false)) 'one wake per hint'
+    Assert-Status (Test-ModeReadDue $poll $false $true) 'explicit refresh'
+    $poll.SignalPath=$null
+    Assert-Status (!(Test-ModeReadDue $poll $true $false)) 'inaccessible signal does not spin'
+    $poll.Idle.ElapsedMilliseconds=1200
+    Assert-Status (Test-ModeReadDue $poll $true $false) 'normal polling survives missing hint'
+} finally { [IO.File]::Delete($hint) }
 $fixture=@{config='{"mode":"Rule","tun":{"enable":true}}';stock=$true;service='ready'}
+$fixture.tunUp=$true
+function Test-TunReady { return $fixture.tunUp }
 function Get-MihomoClientContext { @{Pipe='test'} }
 function Invoke-LocalMihomoGet($client,$api) {
     if($api -ne '/configs'){throw 'unexpected API'}
@@ -30,6 +49,7 @@ function Invoke-ModeProtectionBroker($action) {
     if($action -ne 'status'){throw 'unexpected mutation'}
     if($fixture.service -eq 'error'){throw 'no service'}
     if($fixture.service -eq 'stale'){return @{Mode='rule';Held=$false;RuleBoundary=$true}}
+    if($fixture.service -eq 'off'){return @{Mode='off';Held=$false;RuleBoundary=$false;ProtectionReady=$false}}
     return @{Mode='rule'; Held=$false; RuleBoundary=$true; ProtectionReady=$true}
 }
 $s=Get-ModeReadback $true
@@ -42,9 +62,26 @@ Assert-Status ($s.Client.Mode -eq 'global' -and $s.Client.Tun -and !$s.Client.In
 $fixture.stock=$false
 $s=Get-ModeReadback $true
 Assert-Status ($s.Client.Mode -eq 'global' -and $s.Client.Interlock) 'managed Global advertises the switch back to Rule'
+$previousService=$fixture.service
+$fixture.service='off'
+$fixture.tunUp=$false
+$login=Get-ModeReadback $true $false $true
+Assert-Status (!$login.Client.Tun -and $login.Client.TunUnverified -and $login.Policy.Mode -eq 'off') 'sign-in waits for Windows TUN even when policy is off'
+$fixture.tunUp=$true
+$login=Get-ModeReadback $true $false $true
+Assert-Status ($login.Client.Tun -and !$login.Client.TunUnverified) 'sign-in sees restored TUN'
+$fixture.service=$previousService
 $fixture.config='{"mode":"Rule","tun":{"enable":true}}'
 $s=Get-ModeReadback $true
 Assert-Status ((Get-RuleDisplay $s.Policy $s.Client).Level -eq 'ready') 'verified Rule requires both sources'
+$fixture.tunUp=$false
+$lost=Get-ModeReadback $true
+Assert-Status ($lost.Policy.ProtectionReady -and !$lost.Client.Tun -and $lost.Client.TunUnverified) 'Windows down despite core config'
+Assert-Status ((Get-RuleDisplay $lost.Policy $lost.Client).Level -ne 'ready' -and
+    (Get-ClientModeText $lost.Client) -eq 'Rule · TUN unavailable') 'disconnected adapter cannot show ready'
+$fixture.tunUp=$true
+$s=Get-ModeReadback $true
+Assert-Status ((Get-RuleDisplay $s.Policy $s.Client).Level -eq 'ready' -and !$s.Client.TunUnverified) 'route recovered'
 foreach($property in 'ProtectionReady','RuleBoundary','Held','LegacySpecializedPolicy'){
     $bad=$s.Policy.Clone()
     $bad[$property]=$property -in 'Held','LegacySpecializedPolicy'
@@ -212,5 +249,52 @@ try {
 } finally {
     [IO.File]::Delete($file)
     [IO.File]::Delete($replacement)
+}
+# Only sustained failure of a requested and protected TUN may schedule a restart.
+function Test-VergeTunRequested { $fixture.savedTun }
+function Invoke-ModeProtectionBroker($action) {
+    if($action -ne 'status'){throw 'unexpected mutation'}
+    return @{Ok=$true;Mode=$fixture.mode;Held=$false;RuleBoundary=($fixture.mode -eq 'rule');ProtectionReady=$true}
+}
+$fixture.stock=$false
+$fixture.tunUp=$false
+$fixture.savedTun=$true
+$pendingAction=@{}
+foreach ($target in 'rule','global') {
+    $fixture.mode=$target
+    $fixture.config='{"mode":"'+$target+'","tun":{"enable":true}}'
+    $workerState=@{}
+    if ($target -eq 'global') { $workerState=@{Session=@{};Started=@{Effective=@{PinUpstreamIps=$true;PacketLayerLock=$true};UpstreamFingerprint='fixture'}} }
+    $s=Get-ModeReadback $true
+    $s.CoreCompatibility='Ready'
+    Assert-Status ($s.Client.TunUnverified -and $s.TunRecoveryRequested) "saved and live TUN $target"
+    $state=@{}
+    Assert-Status (!(Test-TunRecoveryDue $s)) "skip one failed poll $target"
+    Assert-Status (!(Test-TunRecoveryDue $s)) "debounce $target"
+    $state.TunFailureSince=[datetime]::UtcNow.AddSeconds(-4)
+    Assert-Status (Test-TunRecoveryDue $s) "recover once $target"
+    $state.TunRetryAfter=[datetime]::UtcNow.AddMinutes(-10)
+    Assert-Status (!(Test-TunRecoveryDue $s)) "no repeated recovery $target"
+    foreach($flag in 'ActivationHold','Standby','ModeTransitionHold','Exiting','CorePromptOpen','CoreRecoveryHold') {
+        $state=@{TunFailureMode=$target;TunFailureSince=[datetime]::UtcNow.AddSeconds(-5)}
+        $state[$flag]=$true
+        Assert-Status (!(Test-TunRecoveryDue $s)) "skip $target $flag"
+    }
+    foreach($fault in 'held','unavailable','unpaired','saved-off','runtime-off','healthy','mode','unsigned') {
+        $state=@{TunFailureMode=$target;TunFailureSince=[datetime]::UtcNow.AddSeconds(-5)}
+        $fixture.savedTun=($fault -ne 'saved-off')
+        $candidate=Get-ModeReadback $true
+        $candidate.CoreCompatibility='Ready'
+        switch($fault) {
+            'held' {$candidate.Policy.Held=$true}
+            'unavailable' {$candidate.Unavailable=$true}
+            'unpaired' {$candidate.CoreCompatibility='Changed'}
+            'runtime-off' {$candidate.Client.TunUnverified=$false}
+            'healthy' {$candidate.Client.Tun=$true}
+            'mode' {$candidate.Client.Mode='direct'}
+            'unsigned' {$candidate.Client.Interlock=$false}
+        }
+        Assert-Status (!(Test-TunRecoveryDue $candidate)) "inhibit $target $fault"
+    }
 }
 "PASS $count tray status and mode readback checks"

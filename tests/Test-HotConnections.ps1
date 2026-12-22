@@ -54,6 +54,12 @@ function Invoke-MihomoPipeRequest($PipeName,$ApiPath,$Method='GET',$Body,$Expect
 $base='{"proxies":{"GLOBAL":{"type":"Selector","now":"Fixed"},"Fixed":{"type":"Selector","now":"Node:A"},"Node:A":{"type":"Http","id":"a"},"Other":{"type":"Selector","now":"Node:A"}}}'
 $fixture.selection=$base
 $first=Get-HotSwitchSelection $c
+$selectors=Get-HotSwitchSelection $c -AcrossRestart
+$fixture.selection=$base.Replace('"id":"a"','"id":"b"')
+Check ((Get-HotSwitchSelection $c -AcrossRestart) -ceq $selectors) 'restart changes process-local UUID'
+$fixture.selection=$base.Replace('Node:A','Node:B')
+Check ((Get-HotSwitchSelection $c -AcrossRestart) -cne $selectors) 'restart must preserve selection'
+$fixture.selection=$base
 Check ($first -cmatch '^[A-F0-9]{64}$') 'opaque selection fingerprint'
 $fixture.selection='{"proxies":{"Other":{"type":"Selector","now":"Node:A"},"Node:A":{"type":"Http","id":"a","alive":true},"Fixed":{"now":"Node:A","type":"Selector"},"GLOBAL":{"type":"Selector","now":"Fixed"}}}'
 Check ((Get-HotSwitchSelection $c) -ceq $first) 'unchanged selection with reordered metadata'

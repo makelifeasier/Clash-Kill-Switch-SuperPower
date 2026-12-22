@@ -10,6 +10,9 @@ namespace MihomoAppGuard.Tests
         {
             public bool Present, Verified, Active, Global, Held, Rule, FailWrite, FailRead;
             public int Writes;
+            public bool FailInstall, Lease;
+            internal override bool ResidentRuleActive() { return Lease; }
+            internal override void RevokeResidentRule() { Lease = false; }
             internal override bool ResidentHasObjects()
             {
                 if (FailRead) throw new InvalidOperationException("Simulated BFE read error.");
@@ -29,9 +32,19 @@ namespace MihomoAppGuard.Tests
             internal override bool PersistentModeHoldVerified() { return Held; }
             internal override bool ModeInterlockHasObjects() { return Held; }
             internal override void SetPersistentModeHold(bool on) { Held = on; }
+            internal override bool TryReleaseToPolicy(string mode, Dictionary<string, object> request)
+            {
+                if (mode == "rule" ? !Rule || (Present && (!Verified || !Lease)) : !Global || Rule || (Present && (!Verified || !Active))) return false;
+                Held = false;
+                return true;
+            }
             internal override bool RuleBoundaryHasObjects() { return Rule; }
             internal override bool RuleBoundaryVerified() { return Rule; }
-            internal override void InstallRuleBoundary(Dictionary<string, object> request) { Rule = true; }
+            internal override void InstallRuleBoundary(Dictionary<string, object> request)
+            {
+                if (FailInstall) throw new InvalidOperationException("Simulated boundary install failure.");
+                Rule = true; Lease = Present && Verified;
+            }
             internal override bool SyncSessionRuleBoundary() { return true; }
             internal override void RemoveRuleBoundary() { Rule = false; }
         }
@@ -93,21 +106,178 @@ namespace MihomoAppGuard.Tests
             Equal(0, filters.Writes, "no partial opt-in");
             filters.Rule = false;
             ModeCommand(broker, "resident-on");
-            Equal("resident_enabled", (string)ModeCommand(broker, "stage", "rule")["Code"], "resident rejects Rule");
-            Equal(0, store.Saves, "rejected transition not persisted");
+            ModeCommand(broker, "stage", "rule");
+            True(filters.Held && !filters.Lease, "stage never opens Rule");
+            ModeCommand(broker, "hold");
+            ModeCommand(broker, "confirm", "rule", CurrentGeneration(store));
+            True(!filters.Held && filters.Lease && (bool)ModeCommand(broker, "status")["ProtectionReady"], "resident Rule lease");
+            string id = CurrentGeneration(store);
+            Equal("access_denied", (string)ModeCommand(broker, "follow", "global", id, false)["Code"], "follow needs admin");
+            Equal("stale_mode", (string)ModeCommand(broker, "follow", "direct", id)["Code"], "no DIRECT");
+            Equal("stale_mode", (string)ModeCommand(broker, "follow", "rule", id)["Code"], "no same mode");
+            Equal("stale_mode", (string)ModeCommand(broker, "follow", "global", "bad")["Code"], "no stale generation");
+            var request = ModeCommand(broker, "follow", "global", id);
+            True((bool)request["Held"] && !filters.Lease && (string)request["Requested"] == "global", "reserve Global");
+            Equal("mode_pending", (string)ModeCommand(broker, "hold")["Code"], "old core cannot auto-confirm");
+            True(filters.Held && !(bool)ModeCommand(broker, "status")["ProtectionReady"], "cannot open before tray readback");
 
             ModeCommand(broker, "stage", "global");
             filters.Global = true;
             string generation = (string)((Dictionary<string, object>)PolicyJson.ParseValue(store.Json))["generation"];
+            ModeCommand(broker, "hold");
             var pending = ModeCommand(broker, "confirm", "global", generation);
             True((bool)pending["AwaitingGlobal"] && filters.Held, "missing dynamic permits retain hold");
             filters.Active = true;
-            ModeCommand(broker, "confirm", "global", generation);
+            Equal("stale_mode", (string)ModeCommand(broker, "confirm", "global", generation)["Code"], "pending answer consumed the original receipt");
+            True(filters.Held, "late pending answer cannot unlock");
+            ModeCommand(broker, "hold");
+            ModeCommand(broker, "confirm", "global", CurrentGeneration(store));
             True(!filters.Held && (bool)ModeCommand(broker, "status")["ProtectionReady"], "verified global takeover");
+            var follow = ModeCommand(broker, "follow", "rule", CurrentGeneration(store));
+            True((bool)follow["Held"] && (string)follow["Requested"] == "rule", "reserve Rule");
+            ModeCommand(broker, "stage", "global");
+            ModeCommand(broker, "hold");
+            ModeCommand(broker, "confirm", "global", CurrentGeneration(store));
             filters.Active = false;
             True(!(bool)ModeCommand(broker, "status")["ProtectionReady"], "lost permits cancel readiness");
             broker.ProtectServiceTransition(false);
             True(filters.Held && filters.Present, "startup cannot release an incomplete global transition");
+            filters.Global = false;
+            ModeCommand(broker, "stage", "rule");
+            ModeCommand(broker, "hold");
+            ModeCommand(broker, "confirm", "rule", CurrentGeneration(store));
+            broker.ProtectServiceTransition(true);
+            True(filters.Held && !filters.Lease && filters.Rule, "Rule lease revoked on shutdown");
+            broker.ProtectServiceTransition(false);
+            True(filters.Held && !filters.Lease, "no silent release on service restart");
+            ModeCommand(broker, "off");
+            True(!filters.Rule && filters.Present && !filters.Lease, "disable keeps floor only");
+            for (int i = 0; i < 16; i++)
+            {
+                ModeCommand(broker, "stage", "rule");
+                ModeCommand(broker, "off");
+            }
+            var entries = (string[])ModeCommand(broker, "status")["Events"];
+            Equal(24, entries.Length, "bounded diagnostic history");
+            foreach (string entry in entries)
+                True(entry.EndsWith(" stage-rule") || entry.EndsWith(" standby"), "no arguments or addresses in history");
+        }
+
+        private static string CurrentGeneration(MemoryStore store)
+        {
+            return ModeTransitionBroker.Value((Dictionary<string, object>)PolicyJson.ParseValue(store.Json), "generation");
+        }
+
+        private static void ModeReceiptIsolation()
+        {
+            foreach (string mode in new[] { "rule", "global" })
+            {
+                var filters = new MemoryModeFilters { Global = mode == "global" };
+                var store = new MemoryStore();
+                var broker = new ModeTransitionBroker(null, store, filters);
+                ModeCommand(broker, "stage", mode);
+                string first = CurrentGeneration(store);
+                Equal("stale_mode", (string)ModeCommand(broker, "confirm", mode, first)["Code"], "stage is not a core acknowledgment");
+                True(filters.Held, "no release without the core hold");
+                ModeCommand(broker, "stage", mode);
+                Equal("stale_mode", (string)ModeCommand(broker, "confirm", mode, first)["Code"], "two selections of the same mode");
+                string second = CurrentGeneration(store);
+                ModeCommand(broker, "conflict");
+                Equal("stale_mode", (string)ModeCommand(broker, "confirm", mode, second)["Code"], "conflict invalidates earlier selection");
+                string third = CurrentGeneration(store);
+                True((bool)ModeCommand(broker, "hold")["Held"] && CurrentGeneration(store) == third, "first hold uses core's pre-read generation");
+                var overlap = ModeCommand(broker, "hold");
+                True(!(bool)overlap["Ok"] && filters.Held, "overlapping holds cannot share one receipt");
+                Equal("stale_mode", (string)ModeCommand(broker, "confirm", mode, third)["Code"], "late confirm cannot release overlap");
+                string fourth = CurrentGeneration(store);
+                ModeCommand(broker, "hold");
+                store.FailSave = true;
+                Throws<System.IO.IOException>(() => ModeCommand(broker, "conflict"), "simulated write failure");
+                store.FailSave = false;
+                Equal("stale_mode", (string)ModeCommand(broker, "confirm", mode, fourth)["Code"], "failed renewal cannot revive an old receipt");
+                True(filters.Held, "write failure kept the hold");
+                ModeCommand(broker, "stage", mode);
+                string last = CurrentGeneration(store);
+                ModeCommand(broker, "hold");
+                ModeCommand(broker, "confirm", mode, last);
+                True(!filters.Held && (bool)ModeCommand(broker, "status")["ProtectionReady"], "fresh retry recovers");
+                Equal("stale_mode", (string)ModeCommand(broker, "confirm", mode, last)["Code"], "one-shot receipt");
+            }
+        }
+
+        private static void ModeRestartReceipt()
+        {
+            foreach (string mode in new[] { "rule", "global" })
+            {
+                var filters = new MemoryModeFilters { Global = mode == "global" };
+                var store = new MemoryStore();
+                var broker = new ModeTransitionBroker(null, store, filters);
+                ModeCommand(broker, "stage", mode);
+                string stale = CurrentGeneration(store);
+                ModeCommand(broker, "hold");
+                // No orderly shutdown. The previous process can no longer authenticate this reply.
+                broker = new ModeTransitionBroker(null, store, filters);
+                broker.ProtectServiceTransition(false);
+                var reply = ModeCommand(broker, "confirm", mode, stale);
+                True(!(bool)reply["Ok"] && filters.Held, "old receipt cannot release on restart");
+                ModeCommand(broker, "hold");
+                ModeCommand(broker, "confirm", mode, CurrentGeneration(store));
+                True(!filters.Held && (bool)ModeCommand(broker, "status")["ProtectionReady"], "restart permits fresh confirmation");
+
+                foreach (string temporary in new[] { null, "[]" })
+                {
+                    ModeCommand(broker, "hold");
+                    string snapshot = store.Json;
+                    string late = CurrentGeneration(store);
+                    store.Json = temporary;
+                    broker = new ModeTransitionBroker(null, store, filters);
+                    broker.ProtectServiceTransition(false);
+                    store.Json = snapshot;
+                    Equal("stale_mode", (string)ModeCommand(broker, "confirm", mode, late)["Code"], "restoring the file cannot restore a previous process's receipt");
+                    True(filters.Held, "hold remains after stale file recovery");
+                    ModeCommand(broker, "stage", mode);
+                    ModeCommand(broker, "hold");
+                    ModeCommand(broker, "confirm", mode, CurrentGeneration(store));
+                    True(!filters.Held, "normal core handoff after file recovery");
+                }
+            }
+        }
+
+        private static void ModeReleaseBoundary()
+        {
+            foreach (string mode in new[] { "rule", "global" })
+            {
+                var filters = new MemoryModeFilters { Global = mode == "global" };
+                var store = new MemoryStore();
+                var broker = new ModeTransitionBroker(null, store, filters);
+                ModeCommand(broker, "stage", mode);
+                ModeCommand(broker, "hold");
+                string ticket = CurrentGeneration(store);
+                store.AfterSave = delegate { filters.Global = filters.Rule = false; };
+                var reply = ModeCommand(broker, "confirm", mode, ticket);
+                True(!(bool)reply["Ok"] && filters.Held, "replacement disappeared while persisting " + mode);
+                True(!(bool)ModeCommand(broker, "status")["ProtectionReady"], "lost policy not reported as ready");
+                Equal("stale_mode", (string)ModeCommand(broker, "confirm", mode, ticket)["Code"], "failed release consumes receipt");
+                store.AfterSave = null;
+                filters.Global = mode == "global";
+                ModeCommand(broker, "hold");
+                ModeCommand(broker, "confirm", mode, CurrentGeneration(store));
+                True(!filters.Held && (bool)ModeCommand(broker, "status")["ProtectionReady"], "fresh verified replacement");
+                if (mode == "rule")
+                {
+                    ModeCommand(broker, "hold");
+                    string retry = CurrentGeneration(store);
+                    filters.FailInstall = true;
+                    Throws<InvalidOperationException>(() => ModeCommand(broker, "confirm", mode, retry), "rule installation fails");
+                    filters.FailInstall = false;
+                    Equal("stale_mode", (string)ModeCommand(broker, "confirm", mode, retry)["Code"], "failed installation consumes the receipt");
+                    True(filters.Held, "failed install keeps the hold");
+                    ModeCommand(broker, "stage", mode);
+                    ModeCommand(broker, "hold");
+                    ModeCommand(broker, "confirm", mode, CurrentGeneration(store));
+                    True(!filters.Held, "fresh retry after failed install");
+                }
+            }
         }
 
         private static void ResidentAuthorization()

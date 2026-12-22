@@ -1,11 +1,6 @@
-name: Windows release
+name: Windows candidate checks
 on:
   workflow_dispatch:
-    inputs:
-      draft:
-        description: Create a draft release from a version tag
-        type: boolean
-        default: false
   push:
     branches: [main]
 permissions:
@@ -42,6 +37,7 @@ jobs:
           & ./core/Build-InterlockCore.ps1 -MihomoSource "$pwd/upstream" -GoExe (Get-Command go.exe).Source -OutputDirectory $core
           & powershell.exe -NoProfile -File ./tests/Verify-Offline.ps1 -OutputDirectory $out -ManagedCoreDirectory $core
           if ($LASTEXITCODE) { throw 'Verification failed' }
+          & ./formal/Invoke-CI.ps1 -OfflineDirectory $out -OutputDirectory ./assurance
           $exe = Get-Item "$out/setup-check.exe"
           $version = $exe.VersionInfo.ProductVersion
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid installer version' }
@@ -50,6 +46,11 @@ jobs:
           Copy-Item $exe.FullName dist
           $hash = (Get-FileHash $exe.FullName).Hash
           "$hash  $($exe.Name)" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: protection-verification
+          path: assurance/
+          if-no-files-found: error
       - name: Bundle the patched core and dependency sources
         shell: powershell
         run: |
@@ -72,27 +73,6 @@ jobs:
           path: source-dist/
           compression-level: 0
           if-no-files-found: error
-  draft:
-    if: inputs.draft && startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-x64
-          path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: core-sources
-          path: dist
-      - name: Prepare release for review
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          test -f "dist/Clash-Kill-Switch-$GITHUB_REF_NAME-win-x64-Setup.exe"
-          (cd dist && sha256sum -- *.tar.gz >> SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --notes "Unsigned build. Review the checksums and Code signing policy before publishing."
+  # CI rebuilds are verification artifacts. Only the exact locally tested package
+  # can enter the release process described in release/README.md.
 

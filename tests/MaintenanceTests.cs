@@ -1,0 +1,161 @@
+namespace MihomoKillSwitchSetup
+{
+    using System;
+    using System.IO;
+    using System.Collections.Generic;
+    using System.Windows.Forms;
+
+    // Fake receipt and task definition. Nothing here starts Setup, stops a process,
+    // changes Task Scheduler, calls WFP or modifies the Windows registry.
+    public static class MaintenanceChecks
+    {
+        static int count;
+        static void Need(bool result, string reason)
+        {
+            count++;
+            if (!result) throw new Exception(reason);
+        }
+        static void Reject<T>(Action action, string reason) where T : Exception
+        {
+            count++;
+            try { action(); }
+            catch (T) { return; }
+            throw new Exception(reason);
+        }
+
+        static void TaskCases()
+        {
+            string dir = @"C:\Program Files\Example";
+            string args = "-NoProfile -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File \"" + dir + "\\TrayEntry.ps1\"";
+            string xml = "<Task xmlns='http://schemas.microsoft.com/windows/2004/02/mit/task'>" +
+                "<Principals><Principal><UserId>S-1-5-21-1</UserId><LogonType>InteractiveToken</LogonType>" +
+                "<RunLevel>HighestAvailable</RunLevel></Principal></Principals>" +
+                "<Triggers><LogonTrigger><UserId>Test</UserId></LogonTrigger></Triggers>" +
+                "<Actions><Exec><Command>" + Program.SystemPsExe + "</Command><Arguments>" +
+                args + " -AutoEnable</Arguments></Exec></Actions></Task>";
+            Func<string, bool> owns = definition => Program.OwnsLogonTask(definition, dir, "S-1-5-21-1", "Test");
+            Need(owns(xml), "Expected exact tray action");
+            Need(owns(xml.Replace(" -AutoEnable", "").Replace("RemoteSigned", "Bypass")), "Legacy task lost");
+            foreach (string foreign in new[] { null, xml.Replace(dir, dir + "Old"), xml.Replace("TrayEntry", "Other"),
+                xml.Replace("S-1-5-21-1", "Other"), xml.Replace(">Test<", ">Other<"), xml.Replace("HighestAvailable", "LeastPrivilege"),
+                xml.Replace("LogonTrigger", "BootTrigger"), xml.Replace("InteractiveToken", "Password"),
+                xml.Replace("</Actions>", "<Exec/></Actions>"), xml.Replace(" -AutoEnable", " -Other"),
+                xml.Replace(Program.SystemPsExe, "other.exe"), xml.Replace("<Command>", "<Command>unknown</Command><Command>") })
+            {
+                try { Need(!owns(foreign), "Foreign task accepted"); }
+                catch (InvalidDataException) { count++; }
+            }
+            Reject<System.Xml.XmlException>(() => owns("<!DOCTYPE Task><Task/>"), "DTD accepted");
+            int writes = 0;
+            Program.RemoveVerifiedTask(null, () => { throw new Exception("absent read"); }, () => writes++);
+            Reject<IOException>(() => Program.RemoveVerifiedTask(xml, () => "replaced", () => writes++), "Replaced task");
+            Reject<UnauthorizedAccessException>(() => Program.RemoveVerifiedTask(xml,
+                () => { throw new UnauthorizedAccessException(); }, () => writes++), "Read denied");
+            Need(writes == 0, "Unexpected task write");
+            Reject<IOException>(() => Program.RemoveVerifiedTask(xml, () => xml, () => writes++), "Delete readback missing");
+            Program.RemoveVerifiedTask(xml, () => writes == 1 ? xml : null, () => writes++);
+            Need(writes == 2, "Task not removed");
+            Need(Program.OwnedShortcut(Program.SystemPsExe, args, dir), "Tray link");
+            Need(!Program.OwnedShortcut(Program.SystemPsExe, args.Replace(dir, dir + "2"), dir), "Sibling link");
+            Need(!Program.OwnedShortcut("other.exe", args, dir), "Arbitrary exe link");
+            Need(Program.OwnedShortcut(dir + "\\Uninstall.exe", "--maintenance", dir), "Maintenance link");
+            Need(!Program.OwnedShortcut(dir + "\\Uninstall.exe", "--other", dir), "Foreign maintenance link");
+        }
+
+        static void CoreCases()
+        {
+            string a = new string('A', 64), b = new string('B', 64), c = new string('C', 64);
+            string enabled = "{\"Schema\":1,\"Original\":\"" + a + "\",\"Managed\":\"" + b +
+                "\",\"Verge\":\"2.6.0\",\"Mode\":\"rule\",\"Tun\":true,\"Phase\":\"Enabled\"}";
+            string restored = enabled.Replace("Enabled", "Restored");
+            string pending = enabled.Replace("Enabled", "Pending");
+            Need(!Program.NeedsCoreRestore(null, null, null, b), "No managed installation");
+            Need(Program.NeedsCoreRestore(enabled, a, b, b), "Must restore");
+            Need(Program.NeedsCoreRestore(pending, a, a, b), "Pending must complete");
+            Need(!Program.NeedsCoreRestore(restored, a, a, b), "Already restored");
+            Need(!Program.NeedsCoreRestore(enabled, c, c, b), "Vendor update must be kept");
+            Reject<InvalidOperationException>(() => Program.NeedsCoreRestore(enabled, c, b, b), "Changed vendor");
+            Reject<InvalidOperationException>(() => Program.NeedsCoreRestore(enabled, a, c, b), "Third-party replacement");
+            Reject<InvalidOperationException>(() => Program.NeedsCoreRestore(enabled, null, b, b), "Missing original");
+            Reject<InvalidOperationException>(() => Program.NeedsCoreRestore(null, a, b, b), "Lost record");
+            Reject<InvalidOperationException>(() => Program.NeedsCoreRestore(restored, a, b, b), "Stale receipt");
+            Reject<InvalidOperationException>(() => Program.NeedsCoreRestore("{}", a, b, b), "Malformed receipt");
+        }
+
+        static void Files()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "ClashKill-test-" + Guid.NewGuid().ToString("N"));
+            string[] names = { "Uninstall.exe", "TrayEntry.ps1", "Tray.ps1", "install-manifest.txt" };
+            var allow = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+            string exe = Path.Combine(dir, names[0]), manifest = Path.Combine(dir, names[3]);
+            string locked = Path.Combine(dir, names[2]), extra = Path.Combine(dir, "keep.txt");
+            Directory.CreateDirectory(dir);
+            try
+            {
+                foreach (string name in names) File.WriteAllText(Path.Combine(dir, name), name);
+                File.WriteAllText(extra, "mine");
+                Need(Program.ReadOwnedUninstallNames(names, allow).Length == 4, "Valid receipt");
+                foreach (string bad in new[] { "..\\Tray.ps1", "keep.txt", "TrayEntry.ps1", "Tray.ps1:other", "" })
+                    Reject<ArgumentException>(() => Program.ReadOwnedUninstallNames(new[] { names[0], names[1], bad, names[3] }, allow), "Unsafe receipt");
+                using (var handle = File.Open(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    Reject<IOException>(() => Program.CheckRemovableFiles(dir, names, false), "Missed locked file");
+                    Reject<IOException>(() => Program.RemovePayload(dir, names), "Missed mid-removal lock");
+                    Need(File.Exists(exe) && File.Exists(manifest), "Lost retry after lock");
+                }
+                Program.CheckRemovableFiles(dir, names, true);
+                Program.RemovePayload(dir, names);
+                File.SetAttributes(exe, FileAttributes.ReadOnly);
+                Reject<UnauthorizedAccessException>(() => Program.CommitRemoval(dir, () => { throw new UnauthorizedAccessException(); }), "Registry failure hidden");
+                Need(File.ReadAllText(exe) == names[0] && File.ReadAllText(manifest) == names[3], "Retry data lost");
+                int removes = 0;
+                Program.CommitRemoval(dir, () => removes++);
+                Need(removes == 1 && !File.Exists(exe) && !File.Exists(manifest), "Retry did not finish");
+                Need(File.ReadAllText(extra) == "mine" && Directory.GetFiles(dir).Length == 1, "Unrelated file lost");
+                string pending = Directory.CreateDirectory(Path.Combine(dir, "pending")).FullName;
+                string shared = Directory.CreateDirectory(Path.Combine(dir, "protected")).FullName;
+                string policy = Path.Combine(pending, "policy-" + Guid.NewGuid().ToString("N") + ".json");
+                string personal = Path.Combine(shared, "config.yaml"), unknown = Path.Combine(pending, "other.json");
+                File.WriteAllText(personal, "personal");
+                File.WriteAllText(policy, "temporary");
+                File.WriteAllText(unknown, "unknown");
+                Program.CleanMachineDirectory(dir);
+                Need(!File.Exists(policy), "Pending product file left behind");
+                Need(File.ReadAllText(personal) == "personal" && File.ReadAllText(unknown) == "unknown", "Personal data lost");
+                File.Delete(unknown);
+                File.Delete(personal);
+                Program.CleanMachineDirectory(dir);
+                Need(!Directory.Exists(shared) && !Directory.Exists(pending), "Empty product folders left behind");
+            }
+            finally
+            {
+                foreach (string name in names) File.Delete(Path.Combine(dir, name));
+                File.Delete(extra);
+                Directory.Delete(dir, false);
+            }
+        }
+
+        public static int Run()
+        {
+            TaskCases();
+            CoreCases();
+            Files();
+            Need(Program.IsUpgrade("1.7.0"), "Older version");
+            Need(!Program.IsUpgrade("1.8.0"), "Same version");
+            Reject<InvalidOperationException>(() => Program.IsUpgrade("1.9.0"), "Downgrade");
+            Reject<InvalidOperationException>(() => Program.IsUpgrade(null), "No registered version");
+            Need(!Program.IsInstalledCopy(@"C:\temp\Uninstall.exe", @"C:\Program Files\Example"), "Name-only uninstall");
+            foreach (string version in new string[] { null, "1.7.0", "1.8.0" })
+            using (var form = new SetupForm(Tuple.Create(version == null ? null : @"C:\Program Files\Example", version)))
+            {
+                var controls = new List<Button>();
+                foreach (Control c in form.Controls) if (c is Button) controls.Add((Button)c);
+                Need(controls.Count == (version == null ? 2 : 3), "Wrong maintenance buttons");
+                foreach (Button first in controls)
+                foreach (Button second in controls)
+                    if (first != second) Need(!first.Bounds.IntersectsWith(second.Bounds), "Overlapping buttons");
+            }
+            return count;
+        }
+    }
+}

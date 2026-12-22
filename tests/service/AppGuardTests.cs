@@ -53,6 +53,9 @@ namespace MihomoAppGuard.Tests
                 Run("resident: opt-in, standby and recovery", ResidentLifecycle);
                 Run("resident: rule exclusion and fail-closed handoff", ResidentModeProtection);
                 Run("resident: IPC toggles require elevation", ResidentAuthorization);
+                Run("mode: stale, overlapping and interrupted receipts", ModeReceiptIsolation);
+                Run("mode: service restart invalidates a pending receipt", ModeRestartReceipt);
+                Run("mode: recheck Rule and Global at hold release", ModeReleaseBoundary);
                 Run("identity: proxy, hops, verification settings", ProxyAndVerificationValidation);
                 Run("plan: invariants and ownership keys", PlanInvariants);
                 Run("plan: arbitration simulation", PlanSimulation);
@@ -247,7 +250,14 @@ namespace MihomoAppGuard.Tests
             public bool FailSave;
             public int Saves;
             public string Load() { return Json; }
-            public void Save(string json) { if (FailSave) throw new IOException("disk full (fake)"); Json = json; Saves++; }
+            public Action AfterSave;
+            public void Save(string json)
+            {
+                if (FailSave) throw new IOException("disk full (fake)");
+                Json = json;
+                Saves++;
+                if (AfterSave != null) AfterSave();
+            }
         }
 
         private sealed class FakeSockets : ISocketTable

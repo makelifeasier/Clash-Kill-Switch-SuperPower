@@ -7,6 +7,7 @@ param(
     [switch]$Validate,
     [switch]$Status,
     [switch]$Tray,
+    [switch]$CheckInstallation,
     [switch]$AutoEnable,
     [switch]$Probe,
     [switch]$AuditSublayers,
@@ -22,6 +23,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($CheckInstallation -and (!$Tray -or $PSBoundParameters.Count -ne 2)) {
+    throw 'Use -CheckInstallation only with -Tray.'
+}
 $localClientFile = Join-Path $PSScriptRoot 'client.local.json'
 if (Test-Path -LiteralPath $localClientFile -PathType Leaf) {
     $localClient = Get-Content -LiteralPath $localClientFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -52,7 +56,11 @@ if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     throw 'Run this script in an administrator PowerShell.'
 }
 
-Add-Type -Path (Join-Path $PSScriptRoot 'KillSwitch.cs')
+# TrayEntry can supply the already verified, compiled implementation.
+# Standalone and portable invocations keep their original source build.
+if (!$Tray -or !$verifiedTrayAssembly -or [ClashKillSwitch].Assembly -ne $verifiedTrayAssembly) {
+    Add-Type -Path (Join-Path $PSScriptRoot 'KillSwitch.cs')
+}
 
 if ($Status) {
     if ([ClashKillSwitch]::IsActive()) { 'ACTIVE' } else { 'OFF' }
@@ -193,7 +201,7 @@ function Test-ProtectedExecutablePath([string]$Path, [switch]$RequireTrustedAnce
     $depth = 0
     while ($null -ne $cur) {
         if (($cur.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
-        $acl = Get-Acl -LiteralPath $cur.FullName
+        $acl = $cur.GetAccessControl()
         $isLeafOrParent = $depth -lt 2
         if ($isLeafOrParent -or $RequireTrustedAncestors) {
             $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
@@ -458,7 +466,7 @@ function Invoke-MihomoPipeRequest(
 # Include every manual selector, plus the fixed GLOBAL chain. The live proxy
 # identity detects a replaced node with an unchanged display name. Exclude RTT,
 # traffic and other changing metadata. No node names leave this function.
-function Get-HotSwitchSelection($controller) {
+function Get-HotSwitchSelection($controller, [switch]$AcrossRestart) {
     if (!$controller.Pipe -or $controller.Hash -notmatch '\A[0-9A-F]{64}\z') { throw 'Invalid switch controller.' }
     $raw = Invoke-MihomoPipeRequest $controller.Pipe '/proxies' -ExpectedCoreHash $controller.Hash
     try {
@@ -490,7 +498,10 @@ function Get-HotSwitchSelection($controller) {
             throw 'Select a fixed proxy for GLOBAL before switching.'
         }
         if ($node.type -ceq 'Selector') { $name = $node.now; continue }
-        foreach ($field in $name,$node.type,$node.id,$node.'dialer-proxy') {
+        # Mihomo assigns a new random outbound id on process creation. Keep
+        # that id mandatory for hot switches and within each live session.
+        $id = if (!$AcrossRestart) { $node.id }
+        foreach ($field in $name,$node.type,$id,$node.'dialer-proxy') {
             if ($null -ne $field -and $field -isnot [string]) { throw 'Invalid live proxy identity.' }
             $rows.Add(('{0}:{1}' -f ([string]$field).Length,$field))
         }
@@ -536,7 +547,7 @@ function Invoke-MihomoPipeGet([string]$PipeName, [string]$ApiPath) {
 
 # The controller reports a routing mode. It cannot authorize release of a WFP hold.
 function Get-ClientModeSnapshot {
-    $view = [pscustomobject]@{ Mode='unknown'; Tun=$null; Interlock=$false }
+    $view = [pscustomobject]@{ Mode='unknown'; Tun=$null; TunUnverified=$false; Interlock=$false }
     try {
         $client = Get-MihomoClientContext
         if (!$client.Pipe -and !$client.Http) { return $view }
@@ -564,7 +575,7 @@ function Test-ModeCoreOffline {
     } catch { return $false }
 }
 
-function Get-ModeReadback([bool]$Managed, [bool]$RefreshCore = $false) {
+function Get-ModeReadback([bool]$Managed, [bool]$RefreshCore = $false, [bool]$AtSignIn = $false) {
     $client = Get-ClientModeSnapshot
     $policy = $null
     $failed = $false
@@ -575,6 +586,16 @@ function Get-ModeReadback([bool]$Managed, [bool]$RefreshCore = $false) {
                 $policy.RuleBoundary -isnot [bool] -or $policy.ProtectionReady -isnot [bool]) { throw 'Incomplete protection status.' }
         } catch { $failed = $true; $policy = $null }
     }
+    # A controller can keep tun.enable=true while Windows has disconnected
+    # the adapter. A live filter receipt alone cannot confirm the route.
+    $requested = $false
+    if (($AtSignIn -or ($policy -and $policy.Mode -in 'rule','global')) -and $client.Tun -and !(Test-TunReady)) {
+        $client.TunUnverified = $true
+        $client.Tun = $false
+        if ($client.Interlock -and !$MihomoConfig -and (Get-Command Test-VergeTunRequested -ErrorAction SilentlyContinue)) {
+            try { $requested = Test-VergeTunRequested } catch { $requested = $false }
+        }
+    }
     $compatibility = $null
     if ($Managed -and (Get-Command Get-ManagedCoreCompatibility -ErrorAction SilentlyContinue)) {
         if ($RefreshCore -or !$script:LastManagedCoreCheck -or ([datetime]::UtcNow - $script:LastManagedCoreCheck).TotalSeconds -ge 9) {
@@ -583,7 +604,7 @@ function Get-ModeReadback([bool]$Managed, [bool]$RefreshCore = $false) {
         }
         $compatibility = $script:ManagedCoreCompatibility
     }
-    return [pscustomobject]@{ Client=$client; Policy=$policy; Unavailable=$failed; CoreCompatibility=$compatibility }
+    return [pscustomobject]@{ Client=$client; Policy=$policy; Unavailable=$failed; CoreCompatibility=$compatibility; TunRecoveryRequested=$requested }
 }
 
 function Get-InstalledModeProtectionCore([switch]$Bundled) {
@@ -615,7 +636,7 @@ function Get-ModeProtectionController {
 }
 
 function Invoke-ModeProtectionBroker(
-    [ValidateSet('status','stage','off','hold','resident-on','resident-off')][string]$Action,
+    [ValidateSet('status','stage','off','hold','conflict','resident-on','resident-off')][string]$Action,
     [ValidateSet('global','rule')][string]$Mode
 ) {
     $root = Split-Path -Parent $script:SettingsPath
@@ -623,15 +644,29 @@ function Invoke-ModeProtectionBroker(
     if (!$exe -or $exe.PSIsContainer -or !(Test-ProtectedExecutablePath $exe.FullName)) {
         throw 'The ClashKill mode protection service is unavailable.'
     }
-    $argsForBroker = @("--mode-interlock-$Action")
-    if ($Action -eq 'stage') {
-        if (!$Mode) { throw 'Invalid requested protection mode.' }
-        $argsForBroker += $Mode
+    # Only installed tray reads use the embedded CLI transport. Open a
+    # fresh authenticated pipe every time. Mutations still use the CLI.
+    $assembly = [ClashKillSwitch].Assembly
+    $reader = $assembly.GetType('MihomoAppGuard.AppGuardClient', $false)
+    if ($Action -eq 'status' -and $reader) {
+        $constants = $assembly.GetType('MihomoAppGuard.AppGuardConstants', $true)
+        $parser = $assembly.GetType('MihomoAppGuard.PolicyJson', $true)
+        $raw = $reader::Send($constants::PipeName, '{"Command":"mode-interlock-status"}', $exe.FullName, 2500, $true, 6000)
+        $parsed = $parser::ParseValue($raw)
+        if ($parsed -isnot [Collections.Generic.Dictionary[string,object]] -or
+            $parsed['Ok'] -isnot [bool] -or !$parsed['Ok']) { throw 'Service status not confirmed.' }
+        $reply = $raw | ConvertFrom-Json
+    } else {
+        $argsForBroker = @("--mode-interlock-$Action")
+        if ($Action -eq 'stage') {
+            if (!$Mode) { throw 'Invalid requested protection mode.' }
+            $argsForBroker += $Mode
+        }
+        $output = @(& $exe.FullName @argsForBroker)
+        $exit = $LASTEXITCODE
+        if ($exit -ne 0) { throw "The ClashKill mode protection service rejected the request ($exit)." }
+        $reply = ($output -join [Environment]::NewLine) | ConvertFrom-Json
     }
-    $output = @(& $exe.FullName @argsForBroker)
-    $exit = $LASTEXITCODE
-    if ($exit -ne 0) { throw "The ClashKill mode protection service rejected the request ($exit)." }
-    $reply = ($output -join [Environment]::NewLine) | ConvertFrom-Json
     if ($Action -in 'resident-on','resident-off') {
         $on = $Action -eq 'resident-on'
         if ($reply.Ok -isnot [bool] -or !$reply.Ok -or $reply.Resident -isnot [bool] -or
@@ -639,8 +674,10 @@ function Invoke-ModeProtectionBroker(
             throw 'Resident strict protection was not confirmed. Check the service and retry.'
         }
     }
-    if ($reply.Ok -ne $true -or (($Action -in 'stage','hold') -and $reply.Held -ne $true) -or
-        ($Action -eq 'off' -and ($reply.Held -ne $false -or $reply.Mode -ne 'off'))) {
+    if ($reply.Ok -isnot [bool] -or !$reply.Ok -or $reply.Held -isnot [bool] -or
+        (($Action -in 'stage','hold','conflict') -and !$reply.Held) -or
+        ($Action -eq 'stage' -and ($reply.Mode -isnot [string] -or $reply.Mode -cne $Mode)) -or
+        ($Action -eq 'off' -and ($reply.Held -or $reply.Mode -cne 'off'))) {
         throw 'The ClashKill service did not verify the requested network state.'
     }
     return $reply
@@ -1234,6 +1271,11 @@ if ($Validate) {
 }
 
 if ($Tray) {
+    if ($CheckInstallation) {
+        # Only build the staged controls. An existing tray must keep its mutex and protection.
+        . (Join-Path $PSScriptRoot 'Tray.ps1') -CheckInstallation
+        return
+    }
     $trayMutex = Enter-NamedMutex 'Global\ClashManualKillSwitchTray' 'The kill switch tray is already running.'
     try {
         . (Join-Path $PSScriptRoot 'Tray.ps1') -AutoEnable:$AutoEnable

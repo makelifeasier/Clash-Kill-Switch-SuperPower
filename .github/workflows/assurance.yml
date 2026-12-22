@@ -1,0 +1,27 @@
+name: Protection model and regression checks
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and check Windows components without deployment
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'offline'
+          & powershell.exe -NoProfile -File ./tests/Verify-Offline.ps1 -OutputDirectory $out
+          if ($LASTEXITCODE) { throw 'Offline verification failed.' }
+          & ./formal/Invoke-CI.ps1 -OfflineDirectory $out -OutputDirectory ./assurance
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: protection-checks
+          path: assurance/
+          if-no-files-found: warn

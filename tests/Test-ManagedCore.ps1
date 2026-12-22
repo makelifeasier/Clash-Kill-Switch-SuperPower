@@ -89,7 +89,27 @@ Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $root 'KillSwitch.cs
         $script:fullReads=0
         $null=Get-CoreImageHash $one
         $null=Get-CoreImageHash $one
-        Check ($script:fullReads -eq 2) 'non-switch operations always hash independently'
+        Check ($script:fullReads -eq 2) 'unscoped operations always hash independently'
+
+        # A compatibility check owns a separate read scope even if invoked
+        # from a live worker. Force a mid-read failure and verify cleanup.
+        function Get-ManagedCorePaths { return @{Live=$one} }
+        function Get-ManagedCoreRecord { return $null }
+        function Get-ManagedCoreIdentity($paths) {
+            $a = Get-CoreImageHash $paths.Live
+            $b = Get-CoreImageHash $paths.Live
+            if ($a -ceq $b) { $script:pairChecked = $true }
+            throw 'intentional compatibility failure'
+        }
+        foreach ($attempt in 1,2) {
+            $script:pairChecked=$false
+            $script:fullReads=0
+            Check ((Get-ManagedCoreCompatibility) -eq 'Unavailable' -and $script:pairChecked -and
+                $script:fullReads -eq 1) 'one fresh digest per compatibility check'
+            $ex=[IO.File]::Open($one,'Open','ReadWrite','None')
+            $ex.Dispose()
+            Check $true 'compatibility failure releases the image'
+        }
     } finally {
         [IO.File]::Delete($one)
         [IO.File]::Delete($two)

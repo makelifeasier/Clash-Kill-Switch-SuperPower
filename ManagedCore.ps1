@@ -113,7 +113,7 @@ function Assert-HotSwitchOwner($ticket, $controller) {
         $svc.ProcessId -ne $base.Service.Id -or $identity.Id -ne $base.Identity.Id -or
         $identity.Started -ne $base.Identity.Started -or $identity.Pipe -cne $base.Identity.Pipe -or
         $identity.Hash -cne $base.Identity.Hash -or $controller.Hash -ine $identity.Hash -or
-        $controller.Pipe -cne $identity.Pipe -or !$controller.Interlock) {
+        $controller.Pipe -cne $identity.Pipe -or $controller.Interlock -isnot [bool] -or !$controller.Interlock) {
         throw 'Clash Verge, service or core changed during live handoff.'
     }
 }
@@ -143,7 +143,7 @@ function Switch-ManagedVergeMode($controller,[ValidateSet('global','rule')][stri
         $paths = Get-ManagedCorePaths
         $base = Get-ManagedCoreBaseline $paths
         if ($base.Identity.Hash -ine $controller.Hash -or $base.Identity.Pipe -cne $controller.Pipe -or
-            !$controller.Interlock -or !$base.Tun -or !(Test-TunReady) -or
+            $controller.Interlock -isnot [bool] -or !$controller.Interlock -or !$base.Tun -or !(Test-TunReady) -or
             !(Test-ManagedCorePair $paths (Get-ManagedCoreRecord $paths) $controller.Hash)) { throw 'Core identity or TUN changed.' }
         $saved = (Get-VergeModePreference).Mode
         if ($saved -notin 'rule','global' -or $base.Mode -ine $saved) {
@@ -179,6 +179,104 @@ function Switch-ManagedVergeMode($controller,[ValidateSet('global','rule')][stri
         if ($staged) { Set-VerifiedModeHold $target }
         throw
     } finally { if ($owns) { $lock.ReleaseMutex() }; $lock.Dispose() }
+}
+
+# A live /configs hint is insufficient to authorize restarting Verge. Also
+# require an unambiguous, saved TUN preference, and never write preferences.
+function Test-VergeTunRequested {
+    $path = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev\verge.yaml'
+    $file = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+    if ($file.PSIsContainer -or $file.Length -gt 4MB -or
+        (($file.Attributes -bor $file.Directory.Attributes) -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    $text = [IO.File]::ReadAllText($path,[Text.UTF8Encoding]::new($false,$true))
+    $keys = [regex]::Matches($text,'(?im)^(?:enable_tun_mode|''enable_tun_mode''|"enable_tun_mode")[ \t]*:')
+    return ($keys.Count -eq 1 -and $text -cmatch '(?m)^enable_tun_mode:[ \t]*true[ \t]*(?:#[^\r\n]*)?\r?$')
+}
+
+function Restore-ManagedTun([ValidateSet('rule','global')][string]$target) {
+    Assert-HotSwitchHold
+    $lock = Enter-NamedMutex 'Global\MihomoKillSwitch.ManagedCore' 'Another core operation is in progress.'
+    $staged = $false
+    try {
+        $paths = Get-ManagedCorePaths
+        $base = Get-ManagedCoreBaseline $paths
+        $controller = Get-ModeProtectionController
+        $policy = Invoke-ModeProtectionBroker status
+        $old = $TrayWorkerState.Session
+        $started = $TrayWorkerState.Started
+        if ($MihomoConfig -or !$base.Tun -or $base.Mode -ine $target -or $policy.Mode -cne $target -or
+            $policy.Held -or $policy.LegacySpecializedPolicy -or $policy.ProtectionReady -isnot [bool] -or !$policy.ProtectionReady -or
+            !(Test-ManagedCorePair $paths (Get-ManagedCoreRecord $paths) $controller.Hash) -or
+            ($target -eq 'rule' -and ($old -or !$policy.RuleBoundary -or ($policy.Resident -and (!$policy.ResidentVerified -or !$policy.ResidentActive)))) -or
+            ($target -eq 'global' -and (!$old -or ![object]::ReferenceEquals($old,$started.Session) -or
+                !$started.Effective.PinUpstreamIps -or !$started.Effective.PacketLayerLock -or !$started.UpstreamFingerprint -or
+                !$old.OwnsGlobalPacketPolicy()))) { throw 'TUN recovery preconditions changed.' }
+        $ticket = @{ Base=$base; Paths=$paths; Selection=(Get-HotSwitchSelection $controller) }
+        $selectors = Get-HotSwitchSelection $controller -AcrossRestart
+        if (!$ticket.Selection -or !$selectors) { throw 'Cannot verify the current proxy selection.' }
+        Assert-HotSwitchOwner $ticket $controller
+        Assert-HotSwitchSelection $ticket $controller
+        if (!(Test-VergeTunRequested) -or (Get-VergeModePreference).Mode -cne $target) { throw 'Saved mode or TUN changed.' }
+        Set-VerifiedModeHold $target
+        $staged = $true
+        Assert-HotSwitchHold
+        # Skip a restart if Windows has already recovered. Rebind either
+        # way because the restored adapter can have a different interface id.
+        if (!(Test-TunReady)) {
+            $cfg = (Invoke-MihomoPipeRequest $controller.Pipe '/configs' -ExpectedCoreHash $controller.Hash) | ConvertFrom-Json
+            if ($cfg.mode -ine $target -or $cfg.tun.enable -isnot [bool] -or !$cfg.tun.enable -or !(Test-VergeTunRequested)) {
+                throw 'TUN or mode was changed before recovery.'
+            }
+            Assert-HotSwitchOwner $ticket $controller
+            Assert-HotSwitchSelection $ticket $controller
+            Assert-HotSwitchHold
+            Stop-ManagedVerge $paths -ModeSwitch -ExpectedOwner $base
+            Assert-HotSwitchHold
+            Start-ManagedVerge $paths -ModeSwitch
+            Wait-ManagedCoreReady $paths $base.Identity.Hash $target $true $true -ModeSwitch
+            Assert-HotSwitchHold
+            $next = Get-ManagedCoreBaseline $paths
+            if ($next.Identity.Hash -cne $base.Identity.Hash -or $next.Version -cne $base.Version -or
+                $next.Mode -ine $target -or !$next.Tun -or
+                !(Test-ManagedCorePair $paths (Get-ManagedCoreRecord $paths) $next.Identity.Hash)) { throw 'Unexpected Verge restart.' }
+            $controller = Get-ModeProtectionController
+            $ticket = @{ Base=$next; Paths=$paths; Selection=(Get-HotSwitchSelection $controller) }
+        }
+        if (!$ticket.Selection -or $selectors -cne (Get-HotSwitchSelection $controller -AcrossRestart) -or !(Test-VergeTunRequested)) {
+            throw 'The proxy selection or TUN preference changed during recovery.'
+        }
+        $controller.HotSwitch = $ticket
+        Assert-VergeMode $controller $target -PassThru | Out-Null
+        $live = Invoke-ModeProtectionBroker status
+        if ($live.Mode -cne $target -or $live.Resident -ne $policy.Resident) { throw 'Protection changed during recovery.' }
+        # Startup can already have acknowledged a hold. Use a fresh generation
+        # to bind the restored adapter, without changing the selected mode.
+        Set-VerifiedModeHold $target
+        Assert-HotSwitchHold
+        if ($target -eq 'global') {
+            $slot = if ($old.ActiveSlot -eq 0) { 1 } else { 0 }
+            $new = Start-Protection $false $started.Effective $slot
+            if ($new.UpstreamFingerprint -cne $started.UpstreamFingerprint -or !$new.Session.OwnsGlobalPacketPolicy()) {
+                $new.Session.Dispose()
+                throw 'Global IP lock changed during TUN recovery.'
+            }
+            $TrayWorkerState.Started = $new
+            $TrayWorkerState.Session = $new.Session
+            $old.Dispose()
+        }
+        Assert-HotSwitchHold
+        $null = Invoke-MihomoPipeRequest $controller.Pipe '/clashkill-interlock' -Method POST -ExpectedCoreHash $controller.Hash
+        $status = Invoke-ModeProtectionBroker status
+        if ($status.Mode -cne $target -or $status.Held -or $status.ProtectionReady -isnot [bool] -or !$status.ProtectionReady -or
+            $status.Resident -ne $policy.Resident -or ($target -eq 'rule' -and !$status.RuleBoundary) -or
+            ($target -eq 'global' -and $new.TunIfIndex -ne (Get-ValidatedTunAdapter).ifIndex)) { throw 'TUN handoff not verified.' }
+        $view = Assert-VergeMode $controller $target -PassThru
+        return @{ ClientMode=$view; ModeProtection=$status; RecoveredTun=$true; Started=$TrayWorkerState.Started
+            ActivationId=$TrayWorkerState.ActivationId; Message=(T 'TUN 已恢复，原模式、节点和防护均已核验。' 'TUN restored. Mode, proxy and protection verified.') }
+    } catch {
+        if ($staged) { Set-VerifiedModeHold $target }
+        throw
+    } finally { Exit-NamedMutex $lock }
 }
 
 function Get-ManagedCorePaths {
@@ -278,6 +376,9 @@ function Test-ManagedCorePair($paths,$record,[string]$hash) {
 
 function Get-ManagedCoreCompatibility {
     $paths = Get-ManagedCorePaths
+    # Pin only for this read. Get-CoreImageHash still reopens the current
+    # path and verifies file identity before reusing a digest.
+    $switchImageReads = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     try {
         $record = Get-ManagedCoreRecord $paths
         if ($record -and $record.Phase -eq 'Pending') { return 'RecoveryPending' }
@@ -286,7 +387,13 @@ function Get-ManagedCoreCompatibility {
             if (!(Test-ManagedCorePair $paths $record $identity.Hash)) { return 'Changed' }
             # A damaged download must not prevent restoring a known original.
             try { $package = Get-InstalledModeProtectionCore } catch { return 'RecoveryPending' }
-            if ($identity.Hash -ine $package.Hash) { return 'RecoveryPending' }
+            if ($identity.Hash -ine $package.Hash) {
+                try {
+                    Assert-ManagedCoreSource $paths $record @{Identity=$identity;Version=$record.Verge} $record.Original
+                    # Require a new explicit migration unless the user's maintenance grant covers it.
+                    return 'Stock'
+                } catch { return 'RecoveryPending' }
+            }
         } else { $package = Get-InstalledModeProtectionCore }
         if ($identity.Hash -eq $package.Hash -and (Test-ManagedCorePair $paths $record $identity.Hash)) {
             $null = Get-ModeProtectionController
@@ -294,6 +401,10 @@ function Get-ManagedCoreCompatibility {
         }
         return 'Stock'
     } catch { return 'Unavailable' }
+    finally {
+        foreach ($image in $switchImageReads.Values) { $image.Stream.Dispose() }
+        $switchImageReads.Clear()
+    }
 }
 
 # Construct only a local lookup key. Read a fresh service instance on every check,
@@ -430,7 +541,7 @@ function Wait-VergeServiceStatus($control, [ValidateSet('Running','Stopped')][st
     throw "Clash Verge service did not reach $wanted."
 }
 
-function Stop-ManagedVerge($paths, [switch]$ModeSwitch) {
+function Stop-ManagedVerge($paths, [switch]$ModeSwitch, $ExpectedOwner = $null) {
     $gui = @(Get-Process -Name 'clash-verge' -ErrorAction SilentlyContinue)
     foreach ($item in $gui) {
         if ($item.Path -ine $paths.Gui -or $item.SessionId -ne (Get-Process -Id $PID).SessionId) {
@@ -440,6 +551,9 @@ function Stop-ManagedVerge($paths, [switch]$ModeSwitch) {
     $svc = Get-ManagedVergeService
     if (!$svc -or $svc.PathName.Trim('"') -ine $paths.ServiceImage -or
         !(Test-ProtectedExecutablePath $paths.ServiceImage -RequireTrustedAncestors)) { throw 'The Clash Verge service changed.' }
+    if ($ExpectedOwner -and ($gui.Count -ne 1 -or $gui[0].Id -ne $ExpectedOwner.Gui.Id -or
+        $gui[0].StartTime.ToUniversalTime().Ticks -ne $ExpectedOwner.GuiStarted -or $svc.ProcessId -ne $ExpectedOwner.Service.Id -or
+        $ExpectedOwner.Service.HasExited -or $ExpectedOwner.Gui.HasExited)) { throw 'Clash Verge changed before recovery.' }
     foreach ($item in $gui) {
         Stop-Process -InputObject $item -ErrorAction Stop
         if (!$item.WaitForExit(5000)) { throw 'Clash Verge is still running.' }
@@ -509,7 +623,14 @@ function Assert-ManagedCoreSwitchIdle {
 }
 
 function Assert-ManagedCoreSource($paths, $prior, $base, [string]$vendor) {
-    if (($prior -and $prior.Phase -eq 'Pending') -or $base.Identity.Hash -cne $vendor) {
+    # A reviewed in-place update is valid only for this exact predecessor and vendor.
+    # It can never replace the saved vendor backup or select a different downloaded core.
+    $predecessor = ($base.Version -ceq '2.6.0' -and
+        $vendor -ceq 'AB30F18DBE4DAA7923CE119287E6493C190A63EB18CA12ECBC00AB2549AE7A89' -and
+        $base.Identity.Hash -ceq '69F200DF78D392510C15ACB1AF9BE249DC7473EE51811768E7D2D9379B8917E6' -and
+        (!$prior -or ($prior.Phase -ceq 'Enabled' -and $prior.Verge -ceq $base.Version -and
+            $prior.Original -ceq $vendor -and $prior.Managed -ceq $base.Identity.Hash)))
+    if (($prior -and $prior.Phase -eq 'Pending') -or ($base.Identity.Hash -cne $vendor -and !$predecessor)) {
         throw (T '当前核心并非可核验的原版，或上次切换尚未恢复。请检查防护选项。' 'Check Protection Options. The current core is not verified stock or recovery is pending.')
     }
     if ($prior -and $prior.Phase -eq 'Enabled' -and [version]$base.Version -lt [version]$prior.Verge) {
@@ -590,7 +711,7 @@ function Invoke-ManagedCoreChange([bool]$enable, [string]$ExpectedOriginal = '',
             if ($Maintenance -and !(Test-CoreMaintenanceGrant $prior $base.Version $vendor $approved.Hash (Get-KillSwitchSettings))) {
                 throw 'Core maintenance permission changed.'
             }
-            $record = [pscustomobject]@{ Schema=1; Original=$live; Managed=$approved.Hash.ToUpperInvariant(); Verge=$base.Version; Mode=$base.Mode; Tun=$base.Tun; Phase='Pending' }
+            $record = [pscustomobject]@{ Schema=1; Original=$vendor; Managed=$approved.Hash.ToUpperInvariant(); Verge=$base.Version; Mode=$base.Mode; Tun=$base.Tun; Phase='Pending' }
         } else {
             if (!$prior -or $prior.Verge -ne $base.Version -or $vendor -cne $prior.Original -or
                 $live -cnotin @($prior.Managed,$prior.Original) -or ($live -eq $prior.Original -and $prior.Phase -ne 'Pending')) {
@@ -613,7 +734,24 @@ function Invoke-ManagedCoreChange([bool]$enable, [string]$ExpectedOriginal = '',
             throw 'The original stable core backup could not be verified.'
         }
         $barrier = [ClashKillSwitch]::HoldForModeTransition($false)
-        if (!$barrier.IsActivationHoldVerified()) { throw 'Could not establish a temporary network block.' }
+        $checkBarrier = {
+            if (!$barrier.IsActivationHoldVerified()) { throw 'Could not verify the temporary network block.' }
+        }
+        # Core shutdown and health checks can outlive the dynamic WFP session.
+        # Renew only for recovery. A lost hold must never authorize publication.
+        $repairBarrier = {
+            $verified = try { $barrier.IsActivationHoldVerified() } catch { $false }
+            if (!$verified) {
+                $fresh = [ClashKillSwitch]::HoldForModeTransition($false)
+                try {
+                    if (!$fresh.IsActivationHoldVerified()) { throw 'Could not renew the temporary network block.' }
+                } catch { $fresh.Dispose(); throw }
+                $oldBarrier = $barrier
+                $barrier = $fresh
+                $oldBarrier.Dispose()
+            }
+        }
+        & $checkBarrier
         Assert-ManagedCoreSwitchIdle
         if ((Get-Item -LiteralPath $paths.Gui).VersionInfo.ProductVersion -cne $base.Version -or
             (Get-FileHash -LiteralPath $paths.Original).Hash -cne $vendor -or (Get-FileHash -LiteralPath $paths.Live).Hash -cne $live) {
@@ -631,22 +769,29 @@ function Invoke-ManagedCoreChange([bool]$enable, [string]$ExpectedOriginal = '',
         }
         Save-ManagedCoreRecord $paths $record
         try {
+            & $checkBarrier
             if ($enable) { Select-ManagedCoreApproval $paths $approved }
+            & $checkBarrier
             Stop-ManagedVerge $paths
             $source = if ($enable) {$approved.Path} else {$backup}
             $wanted = if ($enable) {$record.Managed} else {$record.Original}
             if ((Get-FileHash -LiteralPath $paths.Original).Hash -cne $record.Original -or
                 (Get-Item -LiteralPath $paths.Gui).VersionInfo.ProductVersion -cne $record.Verge) { throw 'Clash Verge changed during publication.' }
+            & $checkBarrier
             if ($wanted -cne $live) { Publish-ManagedVergeCore $paths $source $wanted $live }
+            & $checkBarrier
             Start-ManagedVerge $paths
             Wait-ManagedCoreReady $paths $wanted $base.Mode $base.Tun $enable
+            & $checkBarrier
             if (!$enable) { Reset-ManagedCoreApproval $paths }
             $record.Phase = if ($enable) {'Enabled'} else {'Restored'}
             Save-ManagedCoreRecord $paths $record
+            & $checkBarrier
             return @{ Outcome=$record.Phase; Hold=$null }
         } catch {
             $reason = $_.Exception.Message
             try {
+                . $repairBarrier
                 Stop-ManagedVerge $paths
                 $actual = (Get-FileHash -LiteralPath $paths.Live).Hash
                 if ((Get-Item -LiteralPath $paths.Gui).VersionInfo.ProductVersion -cne $record.Verge -or
@@ -654,17 +799,23 @@ function Invoke-ManagedCoreChange([bool]$enable, [string]$ExpectedOriginal = '',
                     throw 'Clash Verge was updated during the operation.'
                 }
                 if ($actual -cne $record.Original) {
-                    if ($actual -cne $record.Managed) { throw 'The approved core was replaced by another operation.' }
+                    if ($actual -cne $record.Managed -and $actual -cne $live) { throw 'The approved core was replaced by another operation.' }
+                    & $checkBarrier
                     Publish-ManagedVergeCore $paths $backup $record.Original $actual
                 }
+                & $checkBarrier
                 Start-ManagedVerge $paths
                 Wait-ManagedCoreReady $paths $record.Original $base.Mode $base.Tun $false
+                & $checkBarrier
                 Reset-ManagedCoreApproval $paths
                 $record.Phase = 'Restored'
                 Save-ManagedCoreRecord $paths $record
+                & $checkBarrier
                 return @{ Outcome='RolledBack'; Hold=$null; Reason=$reason }
             } catch {
-                $failure = @{ Outcome='RecoveryPending'; Hold=$barrier; Reason=$reason; RecoveryReason=$_.Exception.Message }
+                $recoveryReason = $_.Exception.Message
+                try { . $repairBarrier } catch { $recoveryReason += ' ' + $_.Exception.Message }
+                $failure = @{ Outcome='RecoveryPending'; Hold=$barrier; Reason=$reason; RecoveryReason=$recoveryReason }
                 $barrier = $null
                 return $failure
             }

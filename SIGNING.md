@@ -2,7 +2,9 @@
 
 The Windows installer is unsigned. There is no Windows publisher certificate or SignPath endorsement. Verify the release checksum before running an installer. Git signatures and GitHub build provenance cover separate objects. Only trust an attestation that matches the exact file digest.
 
-[makelifeasier](https://github.com/makelifeasier) maintains the repository, reviews changes and approves releases. The Windows workflow builds and tests source and can create a draft from a version tag. Public release requires manual review. Signed builds will be published separately with new checksums.
+[makelifeasier](https://github.com/makelifeasier) maintains the repository, reviews changes and approves releases. The Windows workflow builds and tests candidates. It has no release write access. The [release checks](release/README.md) compare the exact tested installer, embedded executables, source archives, signed core catalog and public evidence before manual publication. Any signed rebuild needs new hashes and fresh tests.
+
+For a [Microsoft Store EXE submission](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msi/app-package-requirements), the publisher must provide trusted signatures for the installer and every included portable executable. The [Store assessment](release/STORE.md) records the current blockers. Windows trust on one machine alone cannot establish Store eligibility.
 
 ## Companion core updates
 

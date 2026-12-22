@@ -4,14 +4,16 @@
 param(
     [Parameter(Mandatory)][string]$ReleaseDirectory,
     [Parameter(Mandatory)][string]$SiteDirectory,
-    [Parameter(Mandatory)][string]$Version
+    [Parameter(Mandatory)][string]$Version,
+    [string]$DocumentationDirectory
 )
 $ErrorActionPreference = 'Stop'
 if ($Version -cnotmatch '^\d+\.\d+\.\d+$') { throw 'Supply a stable numeric version.' }
 $root = Split-Path -Parent $PSScriptRoot
+if (!$DocumentationDirectory) { $DocumentationDirectory = $root }
 . "$root\CoreUpdates.ps1"
 $tag = "v$Version"
-$repo = 'https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower'
+$repo = 'https://github.com/makelifeasier/mihomo-kill-switch-windows'
 $setup = "Clash-Kill-Switch-$tag-win-x64-Setup.exe"
 $source = "mihomo-kill-switch-windows-$tag-source.zip"
 function Require-Text($file,[string[]]$expected) {
@@ -21,20 +23,28 @@ function Require-Text($file,[string[]]$expected) {
     }
 }
 $links = @("$repo/releases/download/$tag/$setup", "$repo/releases/tag/$tag", "$repo/releases/download/$tag/SHA256SUMS.txt")
-Require-Text "$root\README.md" $links
-Require-Text "$root\README.zh-CN.md" $links
-Require-Text "$SiteDirectory\index.html" $links
-Require-Text "$SiteDirectory\zh\index.html" $links
+foreach ($page in @("$DocumentationDirectory\README.md","$DocumentationDirectory\README.zh-CN.md",
+                    "$SiteDirectory\index.html","$SiteDirectory\zh\index.html")) {
+    Require-Text $page $links
+    $body = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $page).Path)
+    $prefix = [regex]::Escape($repo) + '/releases/(?:tag|download)/([^/"''?#)\s]+)'
+    foreach ($link in [regex]::Matches($body, $prefix)) {
+        if ($link.Groups[1].Value -cne $tag) { throw "Stale release link in $page" }
+    }
+    foreach ($item in [regex]::Matches($body,'Clash-Kill-Switch-v[\w.-]+-Setup\.exe')) {
+        if ($item.Value -cne $setup) { throw "Stale installer name in $page" }
+    }
+}
 Require-Text "$root\Tray.ps1" @('$appVersion = '''+$Version+'''')
 Require-Text "$root\installer\Installer.cs" @("AssemblyInformationalVersion(""$Version"")","""DisplayVersion"", ""$Version""","AssemblyFileVersion(""$Version.0"")")
 Require-Text "$root\installer\app.manifest" @("version=""$Version.0""")
-Require-Text "$root\installer\使用与应急恢复.md" @($tag)
-Require-Text "$root\installer\Recovery.md" @("$repo/releases/tag/$tag", $setup)
+Require-Text "$DocumentationDirectory\installer\使用与应急恢复.md" @($tag)
+Require-Text "$DocumentationDirectory\installer\Recovery.md" @("$repo/releases/tag/$tag", $setup)
 Require-Text "$root\installer\Build-Installer.ps1" @($setup)
-Require-Text "$root\CHANGELOG.md" @("## $tag")
+Require-Text "$DocumentationDirectory\CHANGELOG.md" @("## $tag")
 foreach ($lang in 'en','zh') {
     $page = if ($lang -eq 'zh') { "$SiteDirectory\zh\index.html" } else { "$SiteDirectory\index.html" }
-    $readme = if ($lang -eq 'zh') { "$root\README.zh-CN.md" } else { "$root\README.md" }
+    $readme = if ($lang -eq 'zh') { "$DocumentationDirectory\README.zh-CN.md" } else { "$DocumentationDirectory\README.md" }
     foreach ($section in 'protection','options','appearance') {
         $image = "$section-$lang.png"
         Require-Text $page @("images/$image")
@@ -61,12 +71,20 @@ foreach ($entry in $catalog.entries) {
 $notice = Get-Content "$root\core\MIHOMO-NOTICE.md" -Raw -Encoding UTF8
 if ($notice -cnotmatch 'Mihomo-v\d+\.\d+\.\d+-clashkill-corresponding-source\.tar\.gz') { throw 'Missing core source reference.' }
 $files += $Matches[0]
-Require-Text "$root\core\UPDATES.md" @("$repo/releases/download/$tag/$($Matches[0])", "-Version $Version")
+Require-Text "$DocumentationDirectory\core\UPDATES.md" @("$repo/releases/download/$tag/$($Matches[0])", "-Version $Version")
 $checks = @(Get-Content -LiteralPath "$ReleaseDirectory\SHA256SUMS.txt" -Encoding ASCII)
 $files = @($files | Sort-Object -Unique)
 if ($checks.Count -ne $files.Count) { throw 'Incomplete or unexpected release files.' }
+$items = @(Get-ChildItem -LiteralPath $ReleaseDirectory -Force)
+if ($items.Count -ne $files.Count+1) { throw 'Unexpected release directory contents.' }
+foreach ($item in $items) {
+    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $item.Name -cnotin ($files + 'SHA256SUMS.txt')) { throw "Unexpected release item $($item.Name)" }
+}
 foreach ($file in $files) {
     $hash = (Get-FileHash -LiteralPath "$ReleaseDirectory\$file").Hash
-    if ($checks -notcontains "$hash  $file") { throw "Checksum mismatch for $file" }
+    if (@($checks | Where-Object { $_ -imatch ('^'+$hash+'  ') -and $_.Substring(66) -ceq $file }).Count -ne 1) {
+        throw "Checksum mismatch for $file"
+    }
 }
 "PASS $tag release links, metadata, signed catalog and $($files.Count) checksums"

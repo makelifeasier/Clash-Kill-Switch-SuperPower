@@ -2,12 +2,13 @@
 <#
 .SYNOPSIS
 One-shot offline verification for the Application Protection branch. Safe on a host:
-no WFP changes, no service installation, no TUN or network changes. Everything is written under -OutputDirectory.
+no WFP changes, no service installation, no TUN or system network changes.
+Privacy tests use loopback only, with a disposable HKCU key and a temporary directory.
 
 .STEPS
   1. Parse every PowerShell script with the PowerShell parser.
   2. Compile KillSwitch.cs alone (legacy Global Protection library).
-  3. Build MihomoAppGuard.exe.
+  3. Build MihomoAppGuard.exe and test privacy policy recovery with fake filters.
   4. Check the tray warning and safe launch controls offline.
   5. Compile and run the offline AppGuard tests.
   6. Verify the legacy global entry point independently.
@@ -73,7 +74,10 @@ Step 'Compile KillSwitch.cs (Global Protection)' {
 
 Step 'Build MihomoAppGuard.exe' { Invoke-Child (Join-Path $root 'service\Build-Service.ps1') @('-OutputDirectory', $OutputDirectory) }
 
+Step 'Browser privacy and IPv6 recovery' { Invoke-Child (Join-Path $PSScriptRoot 'Test-Privacy.ps1') @('-OutputDirectory', $OutputDirectory) }
 Step 'Tray application protection' { Invoke-Child (Join-Path $PSScriptRoot 'Test-AppProtection.ps1') @('-OutputDirectory', $OutputDirectory) }
+Step 'Tray startup and scheduled task readback' { Invoke-Child (Join-Path $PSScriptRoot 'Test-TrayStartup.ps1') @() }
+Step 'Options layout and application scrolling' { Invoke-Child (Join-Path $PSScriptRoot 'Test-TrayLayout.ps1') @() }
 
 Step 'AppGuard offline tests' { Invoke-Child (Join-Path $PSScriptRoot 'Test-AppGuard.ps1') @('-OutputDirectory', $OutputDirectory) }
 
@@ -86,12 +90,14 @@ Step 'Rule core setup and maintenance' { Invoke-Child (Join-Path $PSScriptRoot '
 Step 'Signed core updates' { Invoke-Child (Join-Path $PSScriptRoot 'Test-CoreUpdates.ps1') @() }
 Step 'Core update candidate discovery' { Invoke-Child (Join-Path $PSScriptRoot 'Test-CoreCandidate.ps1') @() }
 Step 'Resident installer safety' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ResidentInstaller.ps1') @() }
+Step 'Maintenance tray and async update' { Invoke-Child (Join-Path $PSScriptRoot 'Test-MaintenanceTray.ps1') @() }
 Step 'Activation barrier handoff' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ActivationHold.ps1') @() }
 
 Step 'Tray status and mode readback' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ModeReadback.ps1') @() }
 Step 'Hot mode handoff' { Invoke-Child (Join-Path $PSScriptRoot 'Test-HotHandoff.ps1') @() }
 Step 'Hot switch selection and connection cleanup' { Invoke-Child (Join-Path $PSScriptRoot 'Test-HotConnections.ps1') @() }
 
+Step 'Guest evidence controls' { Invoke-Child (Join-Path $PSScriptRoot 'Test-GuestEvidence.ps1') @('-OutputDirectory', $OutputDirectory) }
 Step 'Compile guest tooling (no execution)' {
     foreach ($src in @('GuestProbe.cs', 'EchoPeer.cs')) {
         $path = Join-Path $PSScriptRoot "guest\$src"

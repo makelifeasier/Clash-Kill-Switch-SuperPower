@@ -2,10 +2,22 @@
 # Compile only against a fake filter store. Do not run Setup, access service control or touch WFP.
 $ErrorActionPreference = 'Stop'
 $installer = Join-Path (Split-Path $PSScriptRoot) 'installer\Installer.cs'
-$source = [IO.File]::ReadAllText($installer)
+$source = [IO.File]::ReadAllText($installer) + [Environment]::NewLine +
+    [IO.File]::ReadAllText((Join-Path (Split-Path $installer) 'Maintenance.cs'))
 $stub = @'
+namespace ClashPrivacy {
+    internal class Machine {}
+    internal class PrivacyStore {
+        public PrivacyStore(Machine m, bool zh) {}
+        public static IDisposable Lock() {return null;}
+        public bool HasChanges() {return false;}
+        public void RestoreAll() {throw new Exception("Unexpected recovery");}
+    }
+}
 internal static class ClashKillSwitch
 {
+    public sealed class Layer { public string Name { get; set; } }
+    public static Layer[] AuditHighWeightSublayers(ushort weight) { throw new Exception("Unexpected live audit"); }
     public static bool Present, Verified, KeepOnRelease, ReadFailed;
     public static int Releases, Prunes;
     public static bool ResidentHasObjects()
@@ -39,6 +51,11 @@ namespace MihomoKillSwitchSetup
         }
         public static void Run()
         {
+            Program.RequireTrayCheck(0, "CLASHKILL_TRAY_OK\r\n", "");
+            MustReject(() => Program.RequireTrayCheck(0, "", ""), "Silent failure accepted");
+            MustReject(() => Program.RequireTrayCheck(0, "CLASHKILL_TRAY_OK\nnoise", ""), "Unexpected output accepted");
+            MustReject(() => Program.RequireTrayCheck(1, "CLASHKILL_TRAY_OK", ""), "Nonzero exit accepted");
+            MustReject(() => Program.RequireTrayCheck(0, "CLASHKILL_TRAY_OK", "error"), "Error stream ignored");
             Need(!Program.ReadResidentForUpgrade(), "Changed default");
             Program.CheckResidentBeforeUninstall();
             ClashKillSwitch.Present = true;
@@ -63,9 +80,11 @@ namespace MihomoKillSwitchSetup
 }
 '@
 $refs = @(
-    'System.dll', 'System.Core.dll', 'System.ServiceProcess.dll', 'System.Web.Extensions.dll',
+    'System.dll', 'System.Xml.dll', 'System.Core.dll', 'System.ServiceProcess.dll', 'System.Web.Extensions.dll',
     'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll'
 )
-Add-Type -TypeDefinition ($source + [Environment]::NewLine + $stub) -ReferencedAssemblies $refs
+$checks = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'MaintenanceTests.cs'))
+Add-Type -TypeDefinition ($source + [Environment]::NewLine + $stub + [Environment]::NewLine + $checks) -ReferencedAssemblies $refs
 [MihomoKillSwitchSetup.ResidentInstallerChecks]::Run()
+"PASS $([MihomoKillSwitchSetup.MaintenanceChecks]::Run()) maintenance checks"
 'PASS resident setup, upgrade, uninstall and explicit recovery checks'
