@@ -14,7 +14,7 @@ if (-not $OutputDirectory) { $OutputDirectory = Join-Path (Split-Path -Parent $P
 $sources = @(
     'AppGuard.Policy.cs', 'AppGuard.Plan.cs', 'AppGuard.Wfp.cs', 'AppGuard.Net.cs',
     'AppGuard.Strict.cs', 'AppGuard.Ownership.cs',
-    'AppGuard.Verify.cs', 'AppGuard.Ipc.cs', 'AppGuard.Engine.cs', 'AppGuard.SystemDns.cs', 'AppGuard.PackageTagPolicy.cs', 'AppGuard.PackageProcessTags.cs', 'AppGuard.Service.cs'
+    'AppGuard.RestrictedProxy.cs', 'AppGuard.Verify.cs', 'AppGuard.Ipc.cs', 'AppGuard.Engine.cs', 'AppGuard.SystemDns.cs', 'AppGuard.PackageTagPolicy.cs', 'AppGuard.PackageProcessTags.cs', 'AppGuard.Service.cs'
 ) | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $sources += Join-Path (Split-Path -Parent $PSScriptRoot) 'KillSwitch.cs'
 

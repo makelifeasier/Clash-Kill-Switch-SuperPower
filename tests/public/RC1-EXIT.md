@@ -1,0 +1,15 @@
+# RC1 出口实测与对照
+
+在源码根目录运行以下命令，输出路径须未占用。回环脚本使用独立进程，不改变系统路由。
+
+```powershell
+python -I -B tests/public/rc1_exit_tests.py
+python -I -B tests/public/rc1_exit_controls.py --output controls.json
+python -I -B tests/public/rc1_exit.py --sender sender.json --witness witness.json --installer setup.exe --output result.json
+```
+
+前两项只校准判定。第三项需要独立采集的一对 JSON 数组，字段约束见 [score 和 campaign](rc1_exit.py)，样例结构见[对照发生器](rc1_exit_controls.py)。每轮用唯一 trial、安装器 imageSha256、lane、kind 和 source 配对。公网数据用 remote，回环用 control。不得改写来源。按协议和地址族分组，分别覆盖 fresh 和 existing。
+
+在获授权的两个不同出口执行 A→B→A。独立业务端记录匿名出口、流和收包序号，与发送、核验、撤权、退出和恢复事件对应。只在同一单调时间轴算延迟。保留正常收包、故意违规、超时、分流、缺失和旧连接固定原出口的对照。未观察到切换不能证明实时阻断。退出码 0、1、2 分别代表记录通过、失败和证据不足。工具不验证采集端真实性，不授权发布。
+
+在 Windows PowerShell 5.1 另运行 `tests\Test-RestrictedProxy.ps1 -OutputDirectory <新目录> -GoExe <go.exe> -ManagedCoreDirectory <已验证核心目录>`。它只验证本地测试宿主、代理、文件权限与终止行为。正式服务、WFP 首跳和安装生命周期需要单独实测。

@@ -486,6 +486,32 @@ namespace MihomoKillSwitchSetup
                     : "Active protection detected. Check the tray and retry uninstall.");
         }
 
+        // Only after the supervisor has stopped. The admin-owned sidecar identifies our
+        // disposable cache. Do not descend into directories or follow reparse points.
+        private static void CleanProxyCaches(string parent)
+        {
+            foreach (string receipt in Directory.GetFiles(parent,"cache-*.owned"))
+            {
+                if (!Regex.IsMatch(Path.GetFileName(receipt),@"\Acache-[0-9a-f]{32}\.owned\z")) continue;
+                if ((File.GetAttributes(receipt)&FileAttributes.ReparsePoint)!=0 || new FileInfo(receipt).Length!=0)
+                    throw new IOException("Unexpected protected cache receipt.");
+                string cache=receipt.Substring(0,receipt.Length-6);
+                if (Directory.Exists(cache))
+                {
+                    if ((File.GetAttributes(cache)&FileAttributes.ReparsePoint)!=0)
+                        throw new IOException("Redirected protected cache.");
+                    foreach (string item in Directory.GetFileSystemEntries(cache))
+                    {
+                        if ((File.GetAttributes(item)&(FileAttributes.ReparsePoint|FileAttributes.Directory))!=0)
+                            throw new IOException("Unexpected object in protected cache.");
+                        File.Delete(item);
+                    }
+                    Directory.Delete(cache,false);
+                }
+                File.Delete(receipt);
+            }
+        }
+
         internal static void CleanMachineDirectory(string dir)
         {
             if (!Directory.Exists(dir)) return;
@@ -495,6 +521,7 @@ namespace MihomoKillSwitchSetup
                 string path = Path.Combine(dir, sub);
                 if (!Directory.Exists(path)) continue;
                 if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException("Redirected machine state.");
+                if (sub == "protected-run") CleanProxyCaches(path);
                 foreach (string file in Directory.GetFiles(path))
                 {
                     string name = Path.GetFileName(file);

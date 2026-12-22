@@ -26,6 +26,8 @@ namespace MihomoAppGuard
         public string Detail;
         // Keyed hash of the observed address, stable for one service lifetime. Lets drift be seen without logging the IP.
         public string ObservedTag;
+        // Position in the current policy, never persisted or returned in status.
+        internal int ExpectedIndex = -1;
         public DateTime AtUtc = DateTime.UtcNow;
     }
 
@@ -88,8 +90,8 @@ namespace MihomoAppGuard
                     Write(raw, "CONNECT " + authority + " HTTP/1.1\r\nHost: " + authority + "\r\nProxy-Connection: close\r\n\r\n");
                     string connectHead = ReadHead(raw, clock);
                     if (connectHead == null) return Fail(EgressVerdict.Malformed, "The protected proxy returned an incomplete CONNECT response.");
-                    if (!Regex.IsMatch(connectHead, @"^HTTP/1\.[01] 200\b"))
-                        return Fail(EgressVerdict.ProxyRefused, "The protected proxy refused the tunnel (" + FirstLine(connectHead) + ").");
+                    if (!IsSuccessfulStatus(connectHead))
+                        return Fail(EgressVerdict.ProxyRefused, "The protected proxy refused the tunnel (" + StatusCode(connectHead) + ").");
 
                     Stream secure;
                     try
@@ -111,20 +113,24 @@ namespace MihomoAppGuard
                     using (secure)
                     {
                         // Observe a live upstream even when the proxy was idle before this probe.
+                        Remaining(clock);
                         if (observeTunnel != null) observeTunnel();
+                        Remaining(clock);
                         Write(secure, "GET " + observer.PathAndQuery + " HTTP/1.1\r\nHost: " + observer.Host +
                             "\r\nUser-Agent: MihomoAppGuard-verify\r\nAccept: text/plain, application/json\r\nConnection: close\r\n\r\n");
                         byte[] response = ReadResponse(secure, clock);
-                        string text = Encoding.UTF8.GetString(response);
+                        Remaining(clock);
+                        string text = new UTF8Encoding(false, true).GetString(response);
                         int split = text.IndexOf("\r\n\r\n", StringComparison.Ordinal);
                         if (split < 0) return Fail(EgressVerdict.Malformed, "Observer response has no header terminator.");
                         string head = text.Substring(0, split);
-                        if (!Regex.IsMatch(head, @"^HTTP/1\.[01] 200\b")) return Fail(EgressVerdict.HttpError, "Observer returned " + FirstLine(head) + ".");
+                        if (!IsSuccessfulStatus(head)) return Fail(EgressVerdict.HttpError, "Observer returned " + StatusCode(head) + ".");
                         body = text.Substring(split + 4);
                     }
                 }
             }
             catch (TimeoutException) { return Fail(EgressVerdict.Timeout, "The egress check timed out."); }
+            catch (DecoderFallbackException) { return Fail(EgressVerdict.Malformed, "Invalid observer text encoding."); }
             catch (IOException ex)
             {
                 var se = ex.InnerException as SocketException;
@@ -140,11 +146,11 @@ namespace MihomoAppGuard
             if (expectedExitIps == null || expectedExitIps.Count == 0)
                 return new EgressResult { Verdict = EgressVerdict.MissingExpectation, ObservedTag = tag,
                     Detail = "Egress observed through the protected path, but no expected exit IP is configured." };
-            foreach (string e in expectedExitIps)
+            for (int i = 0; i < expectedExitIps.Count; i++)
             {
                 IPAddress exp;
-                if (IPAddress.TryParse(e, out exp) && SocketClassifier.SameAddress(exp, observed))
-                    return new EgressResult { Verdict = EgressVerdict.Match, ObservedTag = tag,
+                if (IPAddress.TryParse(expectedExitIps[i], out exp) && SocketClassifier.SameAddress(exp, observed))
+                    return new EgressResult { Verdict = EgressVerdict.Match, ObservedTag = tag, ExpectedIndex = i,
                         Detail = "Observed exit address matches an expected exit IP. This is an address match only; it does not establish route attribution or address type." };
             }
             return new EgressResult { Verdict = EgressVerdict.Mismatch, ObservedTag = tag,
@@ -157,17 +163,58 @@ namespace MihomoAppGuard
             if (body == null) return null;
             string trimmed = body.Trim();
             if (trimmed.Length == 0 || trimmed.Length > 4096) return null;
-            var candidates = new List<string>();
-            Match json = Regex.Match(trimmed, "^\\{\\s*\"(?:ip|origin|address)\"\\s*:\\s*\"([^\"]{2,64})\"\\s*(?:,[^{}]*)?\\}$", RegexOptions.IgnoreCase);
-            if (json.Success) candidates.Add(json.Groups[1].Value);
-            else
+            string value = trimmed;
+            if (trimmed[0] == '{')
             {
-                foreach (Match m in Regex.Matches(trimmed, @"(?m)^ip=(\S+)\s*$")) candidates.Add(m.Groups[1].Value);
-                if (candidates.Count == 0 && trimmed.IndexOf('\n') < 0) candidates.Add(trimmed);
+                // Accept a small flat JSON object. A deserializer which keeps
+                // only the last duplicate key cannot establish uniqueness.
+                const string scalar = @"""(?:[^""\\\x00-\x1f]|\\(?:[""\\/bfnrt]|u[0-9a-fA-F]{4}))*""" +
+                    @"|true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[Ee][+-]?[0-9]+)?";
+                const string field = @"\G[ \t\r\n]*(\{|,)[ \t\r\n]*""([A-Za-z0-9_.-]+)""[ \t\r\n]*:[ \t\r\n]*(" +
+                    scalar + @")[ \t\r\n]*";
+                var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                int end = 0;
+                value = null;
+                foreach (Match item in Regex.Matches(trimmed, field))
+                {
+                    if (item.Groups[1].Value != (end == 0 ? "{" : ",")) return null;
+                    string name = item.Groups[2].Value;
+                    if (!keys.Add(name)) return null;
+                    bool address = String.Equals(name, "ip", StringComparison.OrdinalIgnoreCase) ||
+                        String.Equals(name, "origin", StringComparison.OrdinalIgnoreCase) ||
+                        String.Equals(name, "address", StringComparison.OrdinalIgnoreCase);
+                    if (address != (end == 0)) return null;
+                    if (address)
+                    {
+                        string quoted = item.Groups[3].Value;
+                        if (quoted[0] != '"') return null;
+                        value = quoted.Substring(1, quoted.Length - 2);
+                    }
+                    end = item.Index + item.Length;
+                }
+                if (end != trimmed.Length - 1 || trimmed[end] != '}') return null;
             }
-            if (candidates.Count != 1) return null;
+            else if (trimmed.IndexOf('=') >= 0)
+            {
+                // Do not extract an ip= substring from an error page, or
+                // discard a duplicated/empty field in a trace response.
+                value = null;
+                var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string raw in trimmed.Split('\n'))
+                {
+                    string line = raw.TrimEnd('\r');
+                    int split = line.IndexOf('=');
+                    if (split <= 0 || line.IndexOf('\r') >= 0 || line.IndexOf('\0') >= 0) return null;
+                    string name = line.Substring(0, split);
+                    if (!Regex.IsMatch(name, @"\A[a-zA-Z0-9_.-]+\z") || !keys.Add(name)) return null;
+                    if (name == "ip") value = line.Substring(split + 1);
+                }
+            }
+            if (value == null || !Regex.IsMatch(value, @"\A[0-9a-fA-F:.]{2,64}\z")) return null;
             IPAddress ip;
-            if (!IPAddress.TryParse(candidates[0], out ip) || candidates[0].IndexOf('%') >= 0) return null;
+            if (!IPAddress.TryParse(value, out ip)) return null;
+            // IPAddress.TryParse also accepts integer, hex and octal IPv4.
+            if (ip.AddressFamily == AddressFamily.InterNetwork && value != ip.ToString()) return null;
             if (ip.AddressFamily != AddressFamily.InterNetwork && ip.AddressFamily != AddressFamily.InterNetworkV6) return null;
             return ip;
         }
@@ -252,11 +299,16 @@ namespace MihomoAppGuard
             return data;
         }
 
-        private static string FirstLine(string head)
+        private static bool IsSuccessfulStatus(string head)
         {
-            int i = head.IndexOf('\r');
-            string line = i < 0 ? head : head.Substring(0, i);
-            return line.Length > 64 ? line.Substring(0, 64) : line;
+            return Regex.IsMatch(head, @"\AHTTP/1\.[01] 200(?: [^\x00-\x1f\x7f]*)?(?:\r\n|\z)");
+        }
+
+        private static string StatusCode(string head)
+        {
+            // Never include an arbitrary server-supplied reason in diagnostics.
+            Match status = Regex.Match(head, @"\AHTTP/1\.[01] ([0-9]{3})(?: |\r\n|\z)");
+            return status.Success ? "HTTP " + status.Groups[1].Value : "invalid HTTP status";
         }
 
         private static EgressResult Fail(EgressVerdict v, string detail) { return new EgressResult { Verdict = v, Detail = detail }; }
@@ -437,19 +489,27 @@ namespace MihomoAppGuard
         private static extern IntPtr CreateJobObject(IntPtr attributes, string name);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref ExtendedLimits info, int length);
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+        internal IntPtr Handle { get { if (handle == IntPtr.Zero) throw new ObjectDisposedException("job"); return handle; } }
         [DllImport("kernel32.dll")]
         private static extern bool CloseHandle(IntPtr handle);
 
         private IntPtr handle;
 
-        public KillOnCloseJob()
+        // The DNS configuration helper uses its own multi-process job.
+        [DllImport("kernel32.dll", SetLastError=true)]
+        private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+        public void Assign(Process process)
+        {
+            if (!AssignProcessToJobObject(Handle,process.Handle)) throw new System.ComponentModel.Win32Exception();
+        }
+
+        public KillOnCloseJob(bool singleProxy = false)
         {
             handle = CreateJobObject(IntPtr.Zero, null);
             if (handle == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
             var info = new ExtendedLimits();
-            info.Basic.LimitFlags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            info.Basic.LimitFlags = 0x2000u | (singleProxy ? 8u : 0u); // KILL_ON_JOB_CLOSE + ACTIVE_PROCESS
+            info.Basic.ActiveProcessLimit = 1;
             if (!SetInformationJobObject(handle, 9 /* JobObjectExtendedLimitInformation */, ref info, Marshal.SizeOf(typeof(ExtendedLimits))))
             {
                 var error = new System.ComponentModel.Win32Exception();
@@ -457,11 +517,6 @@ namespace MihomoAppGuard
                 handle = IntPtr.Zero;
                 throw error;
             }
-        }
-
-        public void Assign(Process p)
-        {
-            if (!AssignProcessToJobObject(handle, p.Handle)) throw new System.ComponentModel.Win32Exception();
         }
 
         public void Dispose()
@@ -482,6 +537,8 @@ namespace MihomoAppGuard
         private ProtectedProxySettings settings;
         private Process process;
         private KillOnCloseJob job;
+        private string cache;
+        private string runPolicy;
         private string startedConfigHash;
         private int backoffSeconds = 2;
         private DateTime nextAttemptUtc = DateTime.MinValue;
@@ -520,9 +577,14 @@ namespace MihomoAppGuard
                 // An explicit apply also reloads a config that drifted since start.
                 bool changed = settings == null || next == null || settings.Executable != next.Executable ||
                                settings.Config != next.Config || settings.Port != next.Port || ConfigDrift;
+                if (changed || stopping) {
+                    stopping = true;
+                    StopProcess();
+                    backoffSeconds = 2;
+                    nextAttemptUtc = DateTime.MinValue;
+                }
                 settings = next;
                 stopping = next == null;
-                if (changed) { StopProcess(); backoffSeconds = 2; nextAttemptUtc = DateTime.MinValue; }
                 if (next == null)
                 {
                     // Also close the kill-on-close job. This terminates descendants
@@ -552,8 +614,7 @@ namespace MihomoAppGuard
                     }
                     try { LastExitCode = process.ExitCode; } catch (InvalidOperationException) { LastExitCode = null; }
                     LastExitUtc = DateTime.UtcNow;
-                    process.Dispose();
-                    process = null;
+                    StopProcess();
                     State = ProxyState.Backoff;
                     Detail = "Protected proxy exited; protected applications fail closed until it restarts.";
                     nextAttemptUtc = DateTime.UtcNow.AddSeconds(backoffSeconds);
@@ -572,62 +633,54 @@ namespace MihomoAppGuard
             string why = FileTrust.UntrustedWriter(settings.Executable) ?? FileTrust.UntrustedWriter(settings.Config) ??
                 FileTrust.UntrustedExecutor(settings.Executable);
             if (why != null) { Unavailable("Protected proxy files are not admin-only: " + why); return; }
-            string yaml;
-            try { yaml = File.ReadAllText(settings.Config); }
-            catch (IOException ex) { Unavailable("Cannot read protected proxy config: " + ex.Message); return; }
-            catch (UnauthorizedAccessException ex) { Unavailable("Cannot read protected proxy config: " + ex.Message); return; }
-            LintResult lint = ProtectedConfigLint.Check(yaml, settings.Port);
-            LintWarnings = lint.Warnings;
-            if (lint.Errors.Count > 0) { Unavailable("Protected proxy config rejected: " + string.Join(" ", lint.Errors.ToArray())); return; }
-
-            List<SocketRow> rows = sockets.Snapshot();
-            ListenerResult listener = SocketClassifier.CheckListener(rows, settings.Port, settings.Executable, sockets.ImageOf);
-            if (listener.Verdict == ListenerVerdict.Foreign) { Unavailable("Protected port is occupied by another program."); return; }
-            if (listener.Verdict == ListenerVerdict.Owned) { Unavailable("Another instance of the protected proxy image already listens on the protected port."); return; }
-            foreach (Process other in Process.GetProcesses())
+            using (var heldImage = new FileStream(settings.Executable, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var heldConfig = new FileStream(settings.Config, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                using (other)
+                string yaml;
+                try { yaml = File.ReadAllText(settings.Config); }
+                catch (IOException ex) { Unavailable("Cannot read protected proxy config: " + ex.Message); return; }
+                catch (UnauthorizedAccessException ex) { Unavailable("Cannot read protected proxy config: " + ex.Message); return; }
+                LintResult lint = ProtectedConfigLint.Check(yaml, settings.Port);
+                LintWarnings = lint.Warnings;
+                if (lint.Errors.Count > 0) { Unavailable("Protected proxy config rejected: " + string.Join(" ", lint.Errors.ToArray())); return; }
+
+                List<SocketRow> rows = sockets.Snapshot();
+                ListenerResult listener = SocketClassifier.CheckListener(rows, settings.Port, settings.Executable, sockets.ImageOf);
+                if (listener.Verdict == ListenerVerdict.Foreign) { Unavailable("Protected port is occupied by another program."); return; }
+                if (listener.Verdict == ListenerVerdict.Owned) { Unavailable("Another instance of the protected proxy image already listens on the protected port."); return; }
+                foreach (Process other in Process.GetProcesses())
                 {
-                    if (other.Id <= 4) continue;
-                    string image = sockets.ImageOf(other.Id);
-                    if (image != null && string.Equals(image, settings.Executable, StringComparison.OrdinalIgnoreCase))
-                    { Unavailable("An instance of the protected proxy image was started outside the service."); return; }
+                    using (other)
+                    {
+                        if (other.Id <= 4) continue;
+                        string image = sockets.ImageOf(other.Id);
+                        if (image != null && string.Equals(image, settings.Executable, StringComparison.OrdinalIgnoreCase))
+                        { Unavailable("An instance of the protected proxy image was started outside the service."); return; }
+                    }
                 }
-            }
 
-            // The dedicated proxy is supervised separately from the shared TUN core.
-            // Its WFP plan limits egress to configured first hops, including when both cores use the same binary.
-            string dedicatedModePolicy = Path.Combine(workDir, "dedicated-interlock.json");
-            new FilePolicyStore(dedicatedModePolicy).Save("{\"mode\":\"off\"}");
-            var psi = new ProcessStartInfo {
-                FileName = settings.Executable,
-                Arguments = "-d \"" + workDir + "\" -f \"" + settings.Config + "\"",
-                WorkingDirectory = workDir,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = false,
-                RedirectStandardError = false
-            };
-            psi.EnvironmentVariables["MIHOMO_KILLSWITCH_INTERLOCK_POLICY"] = dedicatedModePolicy;
-            psi.EnvironmentVariables.Remove("MIHOMO_KILLSWITCH_INTERLOCK_BROKER");
-            try
-            {
-                startedConfigHash = FileTrust.Sha256(settings.Config);
-                if (job == null) job = new KillOnCloseJob();
-                process = Process.Start(psi);
-                try { job.Assign(process); }
-                catch (System.ComponentModel.Win32Exception ex)
+                // The dedicated proxy is supervised separately from the shared TUN core.
+                // Its WFP plan limits egress to configured first hops, including when both cores use the same binary.
+                StopProcess();
+                runPolicy = Path.Combine(workDir, "dedicated-interlock.json");
+                try
+                {
+                    new FilePolicyStore(runPolicy).Save("{\"mode\":\"off\"}");
+                    RestrictedProxy.RecoverCaches(workDir);
+                    startedConfigHash = FileTrust.Sha256(settings.Config);
+                    job = new KillOnCloseJob(true);
+                    process = RestrictedProxy.Start(settings.Executable, heldConfig, workDir, runPolicy, job, out cache);
+                    RestartCount++;
+                    State = ProxyState.Running;
+                    ConfigDrift = false;
+                    Detail = "Restricted protected proxy started.";
+                }
+                catch
                 {
                     StopProcess();
-                    Unavailable("Could not bind the protected proxy lifetime to its host: " + ex.Message);
-                    return;
+                    throw;
                 }
-                RestartCount++;
-                State = ProxyState.Running;
-                ConfigDrift = false;
-                Detail = "Protected proxy started.";
             }
-            catch (System.ComponentModel.Win32Exception ex) { Unavailable("Protected proxy failed to start: " + ex.Message); }
         }
 
         private void CheckDrift()
@@ -650,12 +703,25 @@ namespace MihomoAppGuard
 
         private void StopProcess()
         {
-            if (process == null) return;
-            try { if (!process.HasExited) { process.Kill(); process.WaitForExit(5000); } }
-            catch (InvalidOperationException) { }
-            catch (System.ComponentModel.Win32Exception) { }
-            process.Dispose();
-            process = null;
+            // Close the only job handle first. Keep the PID until exit has actually been observed.
+            if (job != null) { job.Dispose(); job = null; }
+            if (process != null)
+            {
+                if (!process.WaitForExit(5000))
+                    throw new InvalidOperationException("Protected proxy exit unconfirmed.");
+                process.Dispose();
+                process = null;
+            }
+            if (cache != null)
+            {
+                RestrictedProxy.RemoveCache(workDir, cache);
+                cache = null;
+            }
+            if (runPolicy != null)
+            {
+                File.Delete(runPolicy);
+                runPolicy = null;
+            }
         }
 
         public void Dispose()

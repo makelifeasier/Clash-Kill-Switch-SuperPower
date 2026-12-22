@@ -170,10 +170,10 @@ A new service instance always starts with zero successful checks.
 | Setting | Strict behavior |
 | --- | --- |
 | Schedule | Target a probe every 2 seconds when the listener is available. The ordinary `IntervalSeconds` applies only outside strict mode. |
-| Validity | 6 seconds from a successful check, using both elapsed time and UTC. A separate one-second watchdog checks the lease while the observer request is running. |
+| Validity | 6 seconds from the start of a successful check, using both elapsed time and UTC. A separate one-second watchdog checks the lease while the observer request is running. |
 | Timeout | Revoke on the first timeout and stop the supervised proxy. Network operations use a timeout of at most 3 seconds. |
 | Confirmed failure | An exit mismatch, changed proxy process, first-hop mismatch, incomplete rules or invalid verification result triggers isolation. |
-| Recovery | Recheck the rules, identity, listener, live upstream and exit on two separate successful probes. A failed probe resets the recovery count. |
+| Recovery | Recheck the rules, identity, listener, live upstream and exit on two separate fresh probes matching the same expected exit. A failed probe resets the recovery count. |
 
 If the proxy's live upstream differs from the configured first hop, the service requests isolation
 before sending the observer GET. For HTTPS replies with a unique valid `Content-Length`, it reads the

@@ -467,7 +467,7 @@ namespace MihomoAppGuard
             }
 
             if (previousPlan != null && previousPlan.LeasePermits.Count > 0)
-                IsolateLocked("PolicyChange");
+                IsolateBeforeMutationLocked("PolicyChange");
             bool alreadyInstalled = false;
             if (reason == "startup")
             {
@@ -613,7 +613,7 @@ namespace MihomoAppGuard
         {
             bool hadSystemDns = effectivePlan != null && effectivePlan.ProtectSystemDns;
             lock (stateGate) hadSystemDns |= effective.ProtectSystemDns;
-            if (effectivePlan != null && effectivePlan.LeasePermits.Count != 0) IsolateLocked("Disabling");
+            if (effectivePlan != null && effectivePlan.LeasePermits.Count != 0) IsolateBeforeMutationLocked("Disabling");
             string dnsCleanupWarning = null;
             if (hosting == Hosting.Persistent && options.ConfigureSystemDns != null)
             {

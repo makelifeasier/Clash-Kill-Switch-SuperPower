@@ -17,8 +17,9 @@ namespace MihomoAppGuard
         private int strictWatching, strictChecking;
         private bool stopping, leased, revokeFailed;
         private int successfulChecks, verifiedPid, verifiedRestart;
+        private int verifiedExit = -1;
         private long epoch, validThrough, nextProbe;
-        private DateTime validUntil;
+        private DateTime validFrom, validUntil;
         private string strictReason = "VerificationRequired";
 
         private List<string> OwnershipConflicts(AppPolicy p)
@@ -78,18 +79,28 @@ namespace MihomoAppGuard
 
         private bool Fresh()
         {
-            return validThrough != 0 && strictClock.ElapsedMilliseconds < validThrough && options.UtcNow() < validUntil;
+            if (validThrough == 0 || strictClock.ElapsedMilliseconds >= validThrough) return false;
+            DateTime now = options.UtcNow();
+            return now >= validFrom && now < validUntil;
         }
 
         private void ResetStrictLocked()
         {
             epoch++;
             successfulChecks = verifiedPid = verifiedRestart = 0;
+            verifiedExit = -1;
             validThrough = nextProbe = 0;
-            validUntil = DateTime.MinValue;
+            validFrom = validUntil = DateTime.MinValue;
             strictReason = "VerificationRequired";
             leased = revokeFailed = false;
             lock (stateGate) pairedHopMatch = false;
+        }
+
+        private void IsolateBeforeMutationLocked(string why)
+        {
+            IsolateLocked(why);
+            if (revokeFailed)
+                throw new PolicyException("Strict isolation is unconfirmed. Keep the existing rules and retry after isolation succeeds.");
         }
 
         private void IsolateLocked(string why)
@@ -104,14 +115,27 @@ namespace MihomoAppGuard
             catch (Exception ex)
             {
                 revokeFailed = true;
-                SetError("Cannot confirm strict permit removal: " + ex.Message);
+                strictReason = "RevocationRetry";
+                SetError("Cannot confirm strict permit removal: " + ex.GetType().Name);
             }
             // WFP reauthorization of an existing flow can be asynchronous. Close
             // the supervised process too, then verify through a fresh instance.
             bool drift = supervisor.ConfigDrift;
-            supervisor.Configure(null);
+            try
+            {
+                supervisor.Configure(null);
+                if (supervisor.Pid != 0) throw new InvalidOperationException("The old proxy is still running.");
+            }
+            catch (Exception ex)
+            {
+                // ResetStrictLocked advances epoch, so the generic stale-probe
+                // handler cannot record this error. Retry both operations on tick.
+                revokeFailed = true;
+                strictReason = "ProxyStopFailed";
+                SetError("Cannot confirm protected proxy shutdown: " + ex.GetType().Name);
+            }
             if (!stopping && !revokeFailed && !drift && !inconsistent) supervisor.Configure(effective.ProtectedProxy);
-            SetEvent("Strict protection: " + why + (revokeFailed ? "; permit removal unconfirmed." : "; temporary permits revoked."));
+            SetEvent("Strict protection: " + why + (revokeFailed ? "; isolation unconfirmed." : "; temporary permits revoked."));
         }
 
         private bool CurrentStrict(RulePlan plan)
@@ -132,6 +156,8 @@ namespace MihomoAppGuard
             if (!SameIdentities(executor.Inspect(plan), effectiveAppIds)) return "RulesIncomplete";
             FirstHopResult hop = SocketClassifier.CheckFirstHop(sockets.Snapshot(), pid, effective.ProtectedProxy.FirstHops);
             if (hop.Verdict == FirstHopVerdict.Mismatch) return "FirstHopMismatch";
+            // Rule readback and socket enumeration may span the old deadline.
+            if (validThrough != 0 && !Fresh()) return "VerificationExpired";
             return null;
         }
 
@@ -205,6 +231,7 @@ namespace MihomoAppGuard
                 IList<byte[]> ids;
                 int pid, restart;
                 long start;
+                DateTime startUtc;
                 lock (writeGate)
                 {
                     if (!CurrentStrict(plan)) return;
@@ -217,11 +244,13 @@ namespace MihomoAppGuard
                     if (problem != null) { IsolateLocked(problem); return; }
                     lock (stateGate) pairedHopMatch = false;
                     start = strictClock.ElapsedMilliseconds;
+                    startUtc = options.UtcNow();
                     nextProbe = start + StrictInterval * 1000L;
                 }
 
                 FirstHopResult hop = null;
-                EgressObserver observer = options.ObserverFactory(p.ProtectedProxy.Port, Math.Min(3000, options.EgressTimeoutMs), new Uri(p.Verification.ObserverUrl));
+                int timeout = Math.Min(3000, options.EgressTimeoutMs);
+                EgressObserver observer = options.ObserverFactory(p.ProtectedProxy.Port, timeout, new Uri(p.Verification.ObserverUrl));
                 EgressResult result = observer.Check(p.Verification.ExpectedExitIps, delegate(System.Net.IPEndPoint client)
                 {
                     return supervisor.Pid == pid && supervisor.RestartCount == restart && executor.Inspect(plan).Complete &&
@@ -252,6 +281,15 @@ namespace MihomoAppGuard
                 // observation lifetime. Never delay isolation on a known mismatch.
                 long observed = strictClock.ElapsedMilliseconds;
                 DateTime observedUtc = options.UtcNow();
+                // Even the first sample needs a clock guard. No previous lease
+                // exists to expire if the system slept during the first probe.
+                if (result.Verdict == EgressVerdict.Match)
+                {
+                    if (observed - start >= timeout || observedUtc < startUtc || (observedUtc - startUtc).TotalMilliseconds >= timeout)
+                        result = new EgressResult { Verdict = EgressVerdict.Timeout, Detail = "The observation deadline elapsed." };
+                    else if (result.ExpectedIndex < 0 || result.ExpectedIndex >= p.Verification.ExpectedExitIps.Count)
+                        result = new EgressResult { Verdict = EgressVerdict.Malformed, Detail = "No verified expected address." };
+                }
                 string evidence = result.Verdict == EgressVerdict.Match && hop != null && hop.Verdict == FirstHopVerdict.Match
                     ? VerifyStrictEvidence(p, plan, ids) : null;
 
@@ -294,8 +332,13 @@ namespace MihomoAppGuard
 
                     verifiedPid = pid;
                     verifiedRestart = restart;
-                    validThrough = observed + StrictValidity * 1000L;
-                    validUntil = observedUtc.AddSeconds(StrictValidity);
+                    // A and B can both be allowed exits. A single observation
+                    // of each does not demonstrate stable recovery on either.
+                    if (!leased && verifiedExit != result.ExpectedIndex) successfulChecks = 0;
+                    verifiedExit = result.ExpectedIndex;
+                    validThrough = start + StrictValidity * 1000L;
+                    validFrom = observedUtc;
+                    validUntil = startUtc.AddSeconds(StrictValidity);
                     if (!Fresh()) { IsolateLocked("StaleProbe"); return; }
                     successfulChecks = Math.Min(successfulChecks + 1, StrictMatches);
                     if (!leased && successfulChecks >= StrictMatches)
@@ -328,19 +371,22 @@ namespace MihomoAppGuard
             {
                 bool current = strict && CurrentStrict(plan);
                 bool intact = current && SameIdentities(installed, effectiveAppIds);
-                bool ready = intact && leased && Fresh() && !inconsistent && pid == verifiedPid &&
+                bool fresh = current && Fresh();
+                bool ready = intact && leased && fresh && !inconsistent && !supervisor.ConfigDrift && pid == verifiedPid &&
                     supervisor.Pid == pid && supervisor.RestartCount == verifiedRestart &&
                     (bool)s["ProxyListenerVerified"] && conflicts.Count == 0 &&
                     (!p.ProtectSystemDns || (dnsRouteVerified && (bool)s["DnsListenerVerified"]));
                 string state = !strict ? "Off" : !intact || revokeFailed ? "IsolationFailed" :
                     leased && !ready ? "Pending" :
-                    strictChecking != 0 || (!leased && successfulChecks > 0) ? "Checking" :
+                    strictChecking != 0 || (!leased && fresh && successfulChecks > 0) ? "Checking" :
                     ready ? "Ready" : "Isolated";
                 s["StrictState"] = state;
                 s["StrictIsolated"] = intact && !leased && !revokeFailed;
-                s["StrictReason"] = !strict ? "" : !intact ? "RulesUnverified" : strictReason;
+                s["StrictReason"] = !strict ? "" : !intact ? "RulesUnverified" :
+                    revokeFailed ? strictReason : supervisor.ConfigDrift ? "ProxyConfigChanged" :
+                    validThrough != 0 && !fresh ? "VerificationExpired" : strictReason;
                 s["StrictValidUntilUtc"] = current && validThrough != 0 ? validUntil.ToString("u", CultureInfo.InvariantCulture) : "";
-                s["StrictSuccesses"] = current ? successfulChecks : 0;
+                s["StrictSuccesses"] = fresh ? successfulChecks : 0;
                 if ((strict && state != "Ready") || conflicts.Count != 0 || !ReferenceEquals(plan, effectivePlan))
                 {
                     s["ProxyPathVerified"] = false;

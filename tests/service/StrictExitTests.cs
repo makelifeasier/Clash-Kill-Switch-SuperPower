@@ -75,10 +75,13 @@ namespace MihomoAppGuard.Tests
         private sealed class TestSupervisor : ProxySupervisor
         {
             internal int CurrentPid, Stops;
+            internal bool FailStop, IgnoreStop;
             internal TestSupervisor(FakeSockets sockets) : base(sockets, tempRoot) { }
             public override int Pid { get { return CurrentPid; } }
             public override void Configure(ProtectedProxySettings next)
             {
+                if (next == null && FailStop) throw new IOException("simulated stop failure");
+                if (next == null && IgnoreStop) return;
                 if (next == null) { if (CurrentPid > 0) Stops++; CurrentPid = 0; }
                 else { CurrentPid = 42; RestartCount++; }
             }
@@ -87,6 +90,7 @@ namespace MihomoAppGuard.Tests
         private sealed class TestObserver : EgressObserver
         {
             internal EgressVerdict Verdict = EgressVerdict.Match;
+            internal int ExpectedIndex;
             internal Action BeforeTunnel, During;
             internal TestObserver() : base(0, null, 0, null) { }
             public override EgressResult Check(IList<string> ips, Func<IPEndPoint, bool> peer, Action tunnel)
@@ -96,7 +100,7 @@ namespace MihomoAppGuard.Tests
                 if (BeforeTunnel != null) BeforeTunnel();
                 tunnel();
                 if (During != null) During();
-                return new EgressResult { Verdict = Verdict, Detail = "fixture" };
+                return new EgressResult { Verdict = Verdict, Detail = "fixture", ExpectedIndex = ExpectedIndex };
             }
         }
 
@@ -273,8 +277,174 @@ namespace MihomoAppGuard.Tests
             }
         }
 
+        private static void StrictObserverAmbiguity()
+        {
+            foreach (string body in new[] {
+                "{\"ip\":\"198.51.100.7\",\"ip\":\"203.0.113.12\"}",
+                "{\"ip\":\"198.51.100.7\",\"Origin\":\"203.0.113.12\"}",
+                "{\"ip\":\"198.51.100.7\",\"\\u0069p\":\"203.0.113.12\"}",
+                "{\"ip\":\"198.51.100.7\",not-json}",
+                "{\"ip\":\"198.51.100.7\",}",
+                "fl=1\nip=198.51.100.7\nip=\n", "<html>\nip=198.51.100.7\n</html>",
+                "198.51.100.007", "3325256711", "0xc6336407", "198.51.100.7\0", "[2001:db8::1]"
+            }) True(EgressObserver.ParseObservedAddress(body) == null, "invalid or ambiguous observer body accepted");
+            foreach (string body in new[] {
+                "{\"ip\":\"198.51.100.7\",\"country\":\"ZZ\",\"count\":3,\"active\":true}",
+                "{\"origin\":\"198.51.100.7\"}", "fl=1\r\nip=198.51.100.7\r\nts=1\r\n", "198.51.100.7\n"
+            }) Equal("198.51.100.7", EgressObserver.ParseObservedAddress(body).ToString(), "supported observer body");
+            Equal("2001:db8::1", EgressObserver.ParseObservedAddress("2001:db8::1").ToString(), "bare IPv6");
+        }
+
+        private static void StrictHttpOutcomes()
+        {
+            var expected = new List<string> { "198.51.100.7" };
+            using (var fx = new FixtureProxy())
+            {
+                foreach (string status in new[] { "429 Too Many Requests", "503 Unavailable", "200-invalid", "200.1", "200\tOK" })
+                {
+                    fx.ObserverReply = "HTTP/1.1 " + status + "\r\n\r\n198.51.100.7";
+                    Equal(EgressVerdict.HttpError, Observe(fx, expected, 3000).Verdict, "invalid status or rate limit");
+                }
+                fx.ObserverReply = "HTTP/1.1 200 OK\r\n\r\n{\"ip\":\"198.51.100.7\",\"ip\":\"203.0.113.12\"}";
+                Equal(EgressVerdict.Malformed, Observe(fx, expected, 3000).Verdict, "multiple addresses");
+                fx.ObserverReply = "HTTP/1.1 200 OK\r\n\r\n198.51.100.7";
+                fx.ConnectReply = "HTTP/1.1 200-invalid 200 response\r\n\r\n";
+                Equal(EgressVerdict.ProxyRefused, Observe(fx, expected, 3000).Verdict, "malformed CONNECT status");
+            }
+        }
+
+        private static void StrictFreshPair()
+        {
+            using (var f = new StrictFixture())
+            {
+                var policy = StrictPolicy();
+                policy.Verification.ExpectedExitIps.Add("203.0.113.12");
+                f.Guard.Apply(policy);
+                f.Guard.RunEgressCheck();
+                f.Observer.ExpectedIndex = 1;
+                f.Guard.RunEgressCheck();
+                f.AssertState("Checking", false);
+                Equal(1, (int)f.Guard.BuildStatus()["StrictSuccesses"], "new exit starts its own pair");
+                f.Guard.RunEgressCheck();
+                f.AssertState("Ready", true);
+                f.Observer.ExpectedIndex = -1;
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+                f.Observer.ExpectedIndex = 0;
+                foreach (EgressVerdict failure in new[] { EgressVerdict.Timeout, EgressVerdict.HttpError,
+                    EgressVerdict.Malformed, EgressVerdict.Mismatch, EgressVerdict.TlsFailure, EgressVerdict.Error })
+                {
+                    f.Guard.RunEgressCheck();
+                    f.AssertState("Checking", false);
+                    f.Observer.Verdict = failure;
+                    f.Guard.RunEgressCheck();
+                    f.AssertState("Isolated", false);
+                    Equal(0, (int)f.Guard.BuildStatus()["StrictSuccesses"], "ineligible result erases recovery");
+                    f.Observer.Verdict = EgressVerdict.Match;
+                }
+                f.Open();
+                f.Observer.Verdict = EgressVerdict.HttpError;
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+                f.Open();
+                f.Observer.Verdict = EgressVerdict.Malformed;
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+            }
+        }
+
+        private static void StrictLateReply()
+        {
+            using (var f = new StrictFixture())
+            {
+                f.Guard.Apply(StrictPolicy());
+                f.Observer.During = () => f.Now = f.Now.AddSeconds(8);
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+                f.Observer.During = () => f.Now = f.Now.AddSeconds(-1);
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+                f.Observer.During = null;
+                f.Guard.RunEgressCheck();
+                f.AssertState("Checking", false);
+                f.Now = f.Now.AddSeconds(-2);
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+                f.Open();
+                f.Observer.During = () => f.Now = f.Now.AddMilliseconds(3001);
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+                f.Observer.During = null;
+                f.Open();
+            }
+        }
+
+        private static void StrictStopFailure()
+        {
+            using (var f = new StrictFixture())
+            {
+                f.Guard.Apply(StrictPolicy());
+                f.Open();
+                f.Proxy.FailStop = true;
+                f.Observer.Verdict = EgressVerdict.Mismatch;
+                f.Guard.RunEgressCheck();
+                f.AssertState("IsolationFailed", false);
+                True(!(bool)f.Guard.BuildStatus()["StrictIsolated"], "old proxy stop not confirmed");
+                f.Observer.Verdict = EgressVerdict.Match;
+                f.Guard.RunEgressCheck();
+                f.Guard.RunEgressCheck();
+                f.AssertState("IsolationFailed", false);
+                f.Proxy.FailStop = false;
+                f.Proxy.IgnoreStop = true;
+                f.Guard.StrictTick();
+                f.AssertState("IsolationFailed", false);
+                f.Proxy.IgnoreStop = false;
+                f.Guard.StrictTick();
+                f.AssertState("Isolated", false);
+                f.Open();
+            }
+        }
+
+        private static void StrictMutationOnRevokeFailure()
+        {
+            using (var f = new StrictFixture())
+            {
+                f.Guard.Apply(StrictPolicy());
+                f.Open();
+                int original = f.Rules.ReplaceCount;
+                try
+                {
+                    f.Rules.FailRevoke = true;
+                    Throws<PolicyException>(() => f.Guard.Apply(StrictPolicy()), "reapply must confirm revocation");
+                    Equal(original, f.Rules.ReplaceCount, "failed revocation retains base filters");
+                    f.AssertState("IsolationFailed", true);
+                    Throws<PolicyException>(() => f.Guard.Disable(), "disable interrupted on uncertain revocation");
+                    f.AssertState("IsolationFailed", true);
+                    Equal(0, f.Proxy.Pid, "no restart with uncertain lease removal");
+                }
+                finally { f.Rules.FailRevoke = false; }
+                f.Guard.Apply(StrictPolicy());
+                f.Open();
+                try
+                {
+                    f.Proxy.FailStop = true;
+                    Throws<PolicyException>(() => f.Guard.Disable(), "disable interrupted on uncertain stop");
+                    f.AssertState("IsolationFailed", false);
+                }
+                finally { f.Proxy.FailStop = false; }
+                f.Guard.Disable();
+                f.AssertState("Off", false);
+            }
+        }
+
         private static void StrictLifecycle()
         {
+            Run("strict: ambiguous observer address rejected", StrictObserverAmbiguity);
+            Run("strict: malformed HTTP and rate limiting", StrictHttpOutcomes);
+            Run("strict: two fresh matching checks for one exit", StrictFreshPair);
+            Run("strict: late results and clock rollback", StrictLateReply);
+            Run("strict: process stop requires confirmation", StrictStopFailure);
+            Run("strict: failed revocation blocks policy mutations", StrictMutationOnRevokeFailure);
             using (var f = new StrictFixture())
             {
                 int scans = 0;

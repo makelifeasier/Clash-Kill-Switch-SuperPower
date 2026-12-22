@@ -6,7 +6,7 @@ foreach($path in 'Clash-Kill-Switch.ps1','Tray.ps1'){
     $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root $path),[ref]$null,[ref]$null)
     foreach($def in $ast.EndBlock.Statements){
         if($def -is [Management.Automation.Language.FunctionDefinitionAst] -and $def.Name -in
-            'Read-MihomoConfigHeader','Get-ClientModeSnapshot','Get-ModeReadback','Test-ModeReadDue','Test-TunRecoveryDue','Get-ClientModeText','Get-RuleDisplay','Sync-GlobalSession','Get-CompletedTrayAction','Close-IdleTrayWorker','Get-TrayWorker','Start-TrayWorkerWarmup','Complete-TrayWorkerWarmup'){
+            'Read-MihomoConfigHeader','Get-ClientModeSnapshot','Get-ModeReadback','Test-ModeReadDue','Test-TunRecoveryDue','Get-ClientModeText','Get-TrayDiagnosticSummary','Get-RuleDisplay','Sync-GlobalSession','Get-CompletedTrayAction','Close-IdleTrayWorker','Get-TrayWorker','Start-TrayWorkerWarmup','Complete-TrayWorkerWarmup'){
             . ([scriptblock]::Create($def.Extent.Text))
         }
     }
@@ -15,6 +15,18 @@ $count=0
 function Assert-Status([bool]$condition,[string]$name){if(!$condition){throw "Failed: $name"}; $script:count++}
 function T($zh,$en){return $en}
 function Format-TrayUpstream($s){return $s}
+$fixture=[pscustomobject]@{
+    LastResult='private-data'; ClientMode=@{Mode="rule";Tun=$true;TunUnverified=$false}
+    ModeProtection=@{Mode="global";Held=$false;Resident=$true};ModeUnavailable=$false
+    Session=$null;ActiveSettings=$null
+}
+$report=Get-TrayDiagnosticSummary $fixture '1.9.0'
+Assert-Status ($report.Contains('Client mode = Rule') -and $report.Contains('Service mode = Global') -and !$report.Contains('private-data')) 'diagnostic whitelist'
+$fixture.ClientMode.Mode="bad private-data"
+$fixture.ModeProtection.Mode="private-data"
+$fixture.ModeProtection.Held="private-data"
+$report=Get-TrayDiagnosticSummary $fixture 'private-data'
+Assert-Status (!$report.Contains('private-data') -and $report.Contains('Unknown')) 'reject freeform diagnostics'
 # A local signal can only advance a status read. Modifying its contents
 # cannot grant a mode switch. No filesystem watcher or host policy needed.
 $hint=[IO.Path]::GetTempFileName()

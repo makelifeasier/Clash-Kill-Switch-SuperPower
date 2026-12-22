@@ -215,6 +215,53 @@ function Get-ClientModeText($view) {
     return "$mode · $tun"
 }
 
+function Get-TrayDiagnosticSummary($snapshot, $version) {
+    # Only render values from the fixed vocabulary below. Error messages,
+    # UI captions and controller responses can include personal information.
+    $unknown = T '未知' 'Unknown'
+    function Format-DiagnosticFlag($value) {
+        if ($value -isnot [bool]) { return $unknown }
+        if ($value) { return (T '是' 'Yes') }
+        return (T '否' 'No')
+    }
+    $build = if ($version -is [string] -and $version -cmatch '\A[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z') { "v$version" } else { $unknown }
+    $client = $snapshot.ClientMode
+    $routing = $unknown
+    if ($client.Mode -is [string]) {
+        $routing = switch -CaseSensitive ($client.Mode) {
+            'rule'   { T '规则' 'Rule' }
+            'global' { T '全局' 'Global' }
+            'direct' { T '直连' 'Direct' }
+            default  { $unknown }
+        }
+    }
+    $tun = if ($routing -eq $unknown -or $client.TunUnverified) { $unknown } else { Format-DiagnosticFlag $client.Tun }
+    $policy = if ($snapshot.ModeUnavailable -is [bool] -and !$snapshot.ModeUnavailable) { $snapshot.ModeProtection }
+    $mode = $unknown
+    if ($policy.Mode -is [string]) {
+        $mode = switch -CaseSensitive ($policy.Mode) {
+            'rule'   { T '规则' 'Rule' }
+            'global' { T '全局' 'Global' }
+            'off'    { T '关闭' 'Off' }
+            default  { $unknown }
+        }
+    }
+    $active = if ($null -ne $snapshot.Session) { $snapshot.ActiveSettings }
+    $lines = @(
+        "Clash Kill Switch $build"
+        (T '托盘状态快照（未重新检测）' 'Tray snapshot (not rechecked)')
+        (T "客户端模式 = $routing" "Client mode = $routing")
+        "TUN = $tun"
+        ((T '服务模式' 'Service mode') + ' = ' + $mode)
+        ((T '服务保持阻断' 'Service hold') + ' = ' + (Format-DiagnosticFlag $policy.Held))
+        ((T '常驻严格保护' 'Always-on') + ' = ' + (Format-DiagnosticFlag $policy.Resident))
+        ((T '托盘全局会话' 'Tray global session') + ' = ' + (Format-DiagnosticFlag ($null -ne $snapshot.Session)))
+        ((T '会话锁定上游' 'Session upstream pinning') + ' = ' + (Format-DiagnosticFlag $active.PinUpstreamIps))
+        ((T '会话包层拦截' 'Session packet lock') + ' = ' + (Format-DiagnosticFlag $active.PacketLayerLock))
+    )
+    return ($lines -join [Environment]::NewLine)
+}
+
 function Get-RuleDisplay($policy, $client) {
     $label = T '规则保护待确认' 'Rule protection unverified'
     $hint = T '等待服务确认网络规则。' 'Waiting for the service to verify the network filters.'
@@ -1521,8 +1568,7 @@ $form.Add_KeyDown({
 })
 $copyBtn.Add_Click({
     try {
-        $report = @("$appName v$appVersion", $clientInfoLabel.Text, $statusLabel.Text, $statusHint.Text, $upstreamLabel.Text, $auditLabel.Text, $state.LastResult)
-        [Windows.Forms.Clipboard]::SetText(($report -join [Environment]::NewLine))
+        [Windows.Forms.Clipboard]::SetText((Get-TrayDiagnosticSummary $state $appVersion))
         $progressLabel.ForeColor = [Drawing.SystemColors]::ControlText
         Show-ActionStage (T '诊断摘要已复制。' 'Diagnostics copied.')
     } catch {

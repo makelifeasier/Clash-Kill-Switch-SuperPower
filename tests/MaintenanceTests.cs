@@ -119,7 +119,17 @@ namespace MihomoKillSwitchSetup
                 File.WriteAllText(personal, "personal");
                 File.WriteAllText(policy, "temporary");
                 File.WriteAllText(unknown, "unknown");
+                string work = Directory.CreateDirectory(Path.Combine(dir,"protected-run")).FullName;
+                string orphan = Directory.CreateDirectory(Path.Combine(work,"cache-"+Guid.NewGuid().ToString("N"))).FullName;
+                string mine = Directory.CreateDirectory(Path.Combine(work,"cache-"+Guid.NewGuid().ToString("N"))).FullName;
+                File.WriteAllText(orphan+".owned","");
+                File.WriteAllText(Path.Combine(orphan,"cache.db"),"test");
+                File.WriteAllText(Path.Combine(mine,"test"),"personal");
                 Program.CleanMachineDirectory(dir);
+                Need(!Directory.Exists(orphan) && !File.Exists(orphan+".owned"),"Orphaned proxy cache");
+                Need(File.ReadAllText(Path.Combine(mine,"test"))=="personal","Unowned cache removed");
+                File.Delete(Path.Combine(mine,"test"));
+                Directory.Delete(mine,false);
                 Need(!File.Exists(policy), "Pending product file left behind");
                 Need(File.ReadAllText(personal) == "personal" && File.ReadAllText(unknown) == "unknown", "Personal data lost");
                 File.Delete(unknown);
