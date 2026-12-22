@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Clash Kill Switch v1.8.0 | Always-on for Clash Verge Rev on Windows 11</title>
-  <meta name="description" content="Block unintended direct traffic on Windows 11. Compare tools, set up Rule or Global protection, and read the IPv4, IPv6 and reboot standby test results.">
+  <meta name="description" content="An open-source kill switch for Clash Verge Rev on Windows 11. Always-on Rule and Global, app exit checks, browser privacy and optional Claude Desktop Protection integration.">
   <link rel="canonical" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <link rel="alternate" hreflang="en" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <link rel="alternate" hreflang="zh-CN" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/">
   <link rel="alternate" hreflang="x-default" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Clash Kill Switch v1.8.0 | Always-on for Clash Verge Rev on Windows 11">
-  <meta property="og:description" content="Block unintended direct traffic on Windows 11. Compare tools, set up Rule or Global protection, and read the IPv4, IPv6 and reboot standby test results.">
+  <meta property="og:description" content="An open-source kill switch for Clash Verge Rev on Windows 11. Always-on Rule and Global, app exit checks, browser privacy and optional Claude Desktop Protection integration.">
   <meta property="og:url" content="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="zh_CN">
@@ -21,8 +21,8 @@
   <meta property="og:image:alt" content="Clash Kill Switch on Windows 11 with an English interface preview">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="site.css?v=1804">
-  <script defer src="gallery.js?v=1804"></script>
+  <link rel="stylesheet" href="site.css?v=1805">
+  <script defer src="gallery.js?v=1805"></script>
 </head>
 <body>
   <nav aria-label="Main navigation">
@@ -53,14 +53,17 @@
       <div>
         <p class="kicker">WINDOWS 11 x64　 /　 v1.8.0</p>
         <h1>Clash Kill Switch</h1>
-        <p class="lead">Keep Clash Verge Rev split routing. Block direct fallback if TUN fails.</p>
-        <p class="summary">New in v1.8.0, Always-on follows both Rule and Global. A switch pauses traffic until the proxy and filters are verified. Bring your own proxy. Rule still honors DIRECT.</p>
+        <p class="lead">Protect the PC, verify app exits and control browser privacy.</p>
+        <p class="summary">Keep Clash Verge Rev split routing or switch to Global. Traffic pauses until the proxy and TUN are verified. Both modes offer protection across reboots. Bring your own proxy. Rule honors DIRECT.</p>
         <div class="actions">
           <a class="cta" href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> Download for Windows</a>
-          <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0">Release notes</a>
-          <a href="#setup">Setup</a>
-          <a href="#results">Test results</a>
+          <div class="action-links">
+            <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0">Release notes</a>
+            <a href="#setup">Setup</a>
+            <a href="#claude">Claude integration</a>
+          </div>
         </div>
+        <p class="case"><a href="#results">Reboot standby test</a> · 45,116 attempts, 0 outbound IP packets observed.</p>
         <p class="safety">Free · GPLv3 · Unsigned installer. Verify the <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt">SHA-256</a> before running it.</p>
       </div>
       <figure>
@@ -69,7 +72,7 @@
           <div class="figure-links">          <a href="images/protection-en.png?v=180" data-caption="Clash Kill Switch showing verified Rule protection and the Switch to Global button" aria-current="true">Protection</a>
           <a href="images/options-en.png?v=180" data-caption="Managed core, upstream IP pinning and packet blocking options">Options</a>
           <a href="images/appearance-en.png?v=180" data-caption="Language and font settings in Clash Kill Switch">Appearance</a></div>
-          v1.8.0 preview with simulated status.
+          Interface in v1.8.0 · Simulated session
         </figcaption>
       </figure>
     </header>
@@ -77,12 +80,13 @@
       <section class="compare" id="compare">
         <p class="eyebrow">OPEN-SOURCE ALTERNATIVES</p>
         <h2>Which tool fits your setup?</h2>
+        <p class="overview">Among the 12 tools we compared, Clash Kill Switch brings a broad set of controls to Clash Verge Rev on Windows 11. One tray covers tunnel failures, recovery, individual app exits and privacy policies for four browsers. Choose by use case.</p>
         <div class="choices">
             <article><h3>Keep using Clash</h3><p>Choose <strong>Clash Kill Switch</strong> for protected mode changes and offline standby across reboots. Rule needs a companion core. Switching closes old connections.</p></article>
             <article><h3>Check an exit or use a VPN</h3><p>For an exit check when enabling protection, see <a href="https://github.com/tweetyluckless/clash-egress-guard">clash-egress-guard</a>. For VPN servers with an integrated kill switch, see <a href="https://mullvad.net/en/help/using-mullvad-vpn-app">Mullvad VPN</a>.</p></article>
             <article><h3>Inspect app connections</h3><p>See <a href="https://github.com/henrypp/simplewall">simplewall</a> for custom WFP rules or <a href="https://safing.io/">Portmaster</a> for a connection monitor. Our focus is keeping Clash in control during failures.</p></article>
         </div>
-        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.md#compare-12-tools">Compare 12 implementations ↗</a><a href="#claude">Only need Claude and a dedicated Firefox?</a></div>
+        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.md#compare-12-tools">Compare 12 implementations ↗</a><a href="#claude">How does Claude integration work?</a></div>
       </section>
       <section id="protection">
         <p class="eyebrow">WINDOWS FILTERING PLATFORM · MIHOMO</p>
@@ -94,7 +98,7 @@
           <div><dt>Unexpected TUN loss</dt><dd>If Verge still requests TUN during a verified session, the tray can try to restore a failed adapter or route under a block. It respects an intentional shutdown.</dd></div>
           <div><dt>An app needs a fixed exit</dt><dd><strong>Strict app protection</strong> checks the dedicated proxy process, first hop and expected public IP. Two consecutive matches grant temporary access. At the first mismatch or timeout, the service attempts to revoke access and stop the proxy.</dd></div>
           <div><dt>Browser privacy and IPv6</dt><dd>New controls cover WebRTC, QUIC, browser DoH, DNS prefetch and IPv6. Choose each independently. Strict settings can affect calls.</dd></div>
-          <div class="companion-link" id="claude"><dt>Claude Desktop and a dedicated Firefox</dt><dd>Install <a href="https://github.com/makelifeasier/claude-desktop-protection/releases/latest">Claude Desktop Protection</a> independently for Claude, helpers, exit checks and its dedicated Firefox. Options in Kill Switch adds a shortcut. The two products have separate settings and updates. Whole-PC rules still apply.</dd></div>
+          <div class="companion-link" id="claude"><dt>What happens to Claude during a switch?</dt><dd>With <a href="#companion">Claude Desktop Protection</a> installed and linked, the companion drops its relay if PC protection loses readiness. Once ready, it rechecks local rules, Cage and the exit before allowing reconnection. <a href="#companion">Set up the two switches ↓</a></dd></div>
         </dl>
         <p class="muted">Strict checks target a two-second interval. A successful result is valid for six seconds. Each probe observes its own route, and the exit can change between checks.</p>
         <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.md#compare-12-tools">Compare 12 tools ↗</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/service/README.md">How App Protection works ↗</a></div>
@@ -126,14 +130,20 @@
         <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/installer/Recovery.md">Installation &amp; recovery</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/SIGNING.md">Signing policy</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0">Release files &amp; source</a></div>
       </section>
       <section class="companion" id="companion">
-        <p class="eyebrow">SEPARATE DOWNLOAD</p>
+        <p class="eyebrow">OPTIONAL INTEGRATION · SEPARATE DOWNLOAD</p>
         <h2>Claude Desktop Protection</h2>
-        <p>The companion currently needs Claude Desktop MSIX, ClaudeCage, a dedicated Mihomo instance and Node.js. Configure and verify the route in its own panel.</p>
+        <p>Kill Switch controls outbound traffic for the PC. The companion protects Claude Desktop, its helpers, a dedicated route and an optional dedicated Firefox. Either app works alone. The two switches do different jobs.</p>
+        <dl>
+          <div><dt>Open the companion from the tray</dt><dd>In Kill Switch, select <strong>Options → Show Claude protection (separate app)</strong>. On the Protection tab, choose Claude Protection to open its panel or get the download link. Showing this shortcut leaves integration off.</dd></div>
+          <div><dt>Pause Claude while PC protection is unavailable</dt><dd>Wait for Rule or Global protection to be ready. In the companion’s route wizard (配置线路), open 持续校验 and select <strong>启用与 Clash Kill Switch 的联动</strong>. Save, enable protection and wait for verification before starting Claude or Firefox. Linking is off by default.</dd></div>
+        </dl>
+        <p class="muted">Requires Claude Desktop MSIX, ClaudeCage, a dedicated Mihomo instance and Node.js. Linking grants no direct exceptions and keeps your proxy choice. If Global blocks Cage’s first hop, select an existing upstream tunnel in the companion. The default Hysteria2 hop needs UDP. Stopping the relay manually cancels recovery. The integration never launches apps automatically.</p>
         <div class="meta">
           <a href="https://makelifeasier.github.io/claude-desktop-protection/">Project website</a>
           <a href="https://github.com/makelifeasier/claude-desktop-protection/releases/download/v1.0.8/Claude-Desktop-Protection-v1.0.8-win-x64-Setup.exe">Download v1.0.8</a>
           <a href="https://github.com/makelifeasier/claude-desktop-protection/releases/tag/v1.0.8">Checksums &amp; source</a>
           <a href="https://github.com/makelifeasier/claude-desktop-protection/blob/main/docs/setup.md">Setup</a>
+          <a href="https://github.com/makelifeasier/claude-desktop-protection/blob/v1.0.8/docs/runtime.md#联动接口">Readiness and recovery</a>
           <a href="https://github.com/makelifeasier/claude-desktop-protection/blob/main/SIGNING.md">Signing policy</a>
         </div>
       </section>
