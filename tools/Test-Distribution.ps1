@@ -81,7 +81,13 @@ function Get-PackageInventory {
 function Test-StagedFiles([switch]$VerifyTag) {
     & $PythonPath -I -B "$PSScriptRoot\distribution.py" --verify --output $stage
     if ($LASTEXITCODE -ne 0) { throw 'Staged file verification failed.' }
-    & "$PSScriptRoot\Test-ReleaseSync.ps1" -ReleaseDirectory "$stage\dist" -SiteDirectory "$stage\site" -DocumentationDirectory "$stage\docs" -Version $pin.version -VerifyTag:$VerifyTag
+    # ReflectionOnlyLoad(byte[]) cannot inspect the same identity twice in one
+    # .NET Framework app domain. Re-read each copy in a fresh Windows PS process.
+    $syncArgs = @('-ReleaseDirectory', "$stage\dist", '-SiteDirectory', "$stage\site",
+                  '-DocumentationDirectory', "$stage\docs", '-Version', $pin.version)
+    if ($VerifyTag) { $syncArgs += '-VerifyTag' }
+    & "$PSHOME\powershell.exe" -NoProfile -NonInteractive -File "$PSScriptRoot\Test-ReleaseSync.ps1" @syncArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Release synchronization check failed.' }
 }
 [void][IO.Directory]::CreateDirectory($reports)
 try {

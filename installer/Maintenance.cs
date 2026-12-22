@@ -234,6 +234,16 @@ namespace MihomoKillSwitchSetup
                 return BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "");
         }
 
+        // A sharing violation can leave the original untouched. Do not overwrite a
+        // locked file with an identical copy or report a successful partial restore.
+        internal static void RestoreInstallFile(string saved, string target)
+        {
+            string expected = HashFile(saved);
+            if (OptionalHash(target) == expected) return;
+            File.Copy(saved, target, true);
+            if (HashFile(target) != expected) throw new IOException("Could not restore " + Path.GetFileName(target));
+        }
+
         static string OptionalHash(string path)
         {
             try { return HashFile(path); }
@@ -308,7 +318,8 @@ namespace MihomoKillSwitchSetup
                 if (!String.Equals(dir, registration.Item1, StringComparison.OrdinalIgnoreCase) ||
                     !IsUpgrade(registration.Item2)) throw new InvalidOperationException(L10n.UninstallNoReceipt);
             }
-            else if (!String.Equals(dir, registration.Item1, StringComparison.OrdinalIgnoreCase) || IsUpgrade(registration.Item2))
+            else if (!String.Equals(dir, registration.Item1, StringComparison.OrdinalIgnoreCase) ||
+                (IsUpgrade(registration.Item2) && (restore || new Version(registration.Item2) < new Version(1, 8, 0))))
             {
                 if (restore) throw CoreUnconfirmed();
                 StopLegacyTray(dir);

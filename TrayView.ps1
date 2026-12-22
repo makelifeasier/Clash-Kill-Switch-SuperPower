@@ -697,7 +697,7 @@ function Update-TrayState {
     $residentSwitch.CheckState = if ($residentView -in 'Unknown','Incomplete') { 'Indeterminate' } elseif ($resident) { 'Checked' } else { 'Unchecked' }
     $residentSwitch.Enabled = $managedModeInstalled -and !$busy -and $residentView -ne 'Unknown'
     $residentHint = switch ($residentView) {
-        'Unknown' { T '正在等待 1.8.0 服务确认。需要安装版。' 'Waiting for the installed 1.8.0 service.' }
+        'Unknown' { T '正在等待 1.9.0 服务确认。需要安装版。' 'Waiting for the installed 1.9.0 service.' }
         'Incomplete' { T '规则不完整，请停止敏感传输并检查服务。' 'Incomplete rules. Stop sensitive transfers and check the service.' }
         'Off' { T '默认关闭。启用会阻断整机外网及远程连接，重启后仍有效。' 'Off by default. Blocks external and remote traffic, including after restart.' }
         default { T '已启用。随规则和全局切换，关闭模式保护会断网待命。' 'Follows Rule and Global. Turning off mode protection blocks traffic.' }

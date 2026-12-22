@@ -9,8 +9,8 @@ $cksDir = Split-Path -Parent $instDir
 $outputsDir = Split-Path -Parent $cksDir
 $documentCheck = Join-Path $cksDir 'tools\Test-ReleaseDocuments.ps1'
 & $documentCheck
-$zipPath = if ($PayloadZip) { (Resolve-Path -LiteralPath $PayloadZip).Path } else { Join-Path $outputsDir 'Clash-Kill-Switch-1.8.0-Windows.zip' }
-$outExe = if ($OutputExe) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputExe) } else { Join-Path $outputsDir 'Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe' }
+$zipPath = if ($PayloadZip) { (Resolve-Path -LiteralPath $PayloadZip).Path } else { Join-Path $outputsDir 'Clash-Kill-Switch-1.9.0-Windows.zip' }
+$outExe = if ($OutputExe) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputExe) } else { Join-Path $outputsDir 'Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe' }
 $outSha = "$outExe.sha256"
 $icoPath = Join-Path $cksDir 'MihomoGuard.ico'
 $manifestPath = Join-Path $instDir 'app.manifest'

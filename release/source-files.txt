@@ -32,6 +32,8 @@ core/UPDATES.md
 docs/acceptance/v1.8.0.json
 docs/acceptance/v1.8.0.md
 docs/acceptance/v1.8.0.zh-CN.md
+docs/acceptance/v1.9.0.md
+docs/acceptance/v1.9.0.zh-CN.md
 docs/images/appearance-en.png
 docs/images/appearance-zh.png
 docs/images/options-en.png

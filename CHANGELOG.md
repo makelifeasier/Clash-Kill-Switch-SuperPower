@@ -2,6 +2,22 @@
 
 [Releases](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases) · [English setup](installer/Recovery.md) · [简体中文](README.zh-CN.md)
 
+## v1.9.0
+
+**[下载正式版](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.9.0) · [Download for Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe)** · [SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/SHA256SUMS.txt) · [中文验收报告](docs/acceptance/v1.9.0.zh-CN.md) · [Test report](docs/acceptance/v1.9.0.md)
+
+### 一键更新
+
+- **从 v1.8.0 及更早版本升级**　请先下载并运行一次安装器，保留原设置。升级结束后复核防护状态。
+- **以后升级**　在托盘或「诊断」点击「检查更新」。确认后自动下载并核对项目签名清单、GitHub 附件、文件大小和 SHA-256，安装完成后重新打开托盘。下载可取消。
+- **保护占用时暂缓安装**　不会替你关闭防护。已验证的下载最多在内存中保留 30 分钟，稍后可点「安装更新」。
+- **失败恢复**　如果文件占用中断替换，安装器会尝试恢复原版和服务，并在验证成功后重开托盘。关闭占用程序后再检查更新。如果提示恢复不完整，请保留备份并使用原版本修复。
+- **独立组件**　配套核心自动维护、Clash Verge Rev 和 Claude Desktop Protection 的更新各自独立。Windows 安装器尚无 Authenticode 签名。
+
+### One-click updates
+
+Run Setup once if upgrading from v1.8.0 or earlier. For future upgrades, choose **Check for Updates** in the tray or **Check Updates** in Diagnostics. After confirmation, the updater verifies the project signature, GitHub asset and downloaded bytes before installation. It keeps settings and reopens the tray. Active protection can defer installation for up to 30 minutes without being switched off. If file replacement fails, Setup attempts to restore the previous installation. Check protection after any upgrade or recovery.
+
 ## v1.8.0
 
 **[下载正式版](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0) · [Download for Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe)** · [SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt) · [中文验收报告](docs/acceptance/v1.8.0.zh-CN.md) · [Test report](docs/acceptance/v1.8.0.md)

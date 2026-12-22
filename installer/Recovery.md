@@ -1,14 +1,16 @@
 # Clash Kill Switch for Windows 11 x64
 
-[English README](../README.md) · [简体中文安装与应急恢复](使用与应急恢复.md) · [Release and SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0)
+[English README](../README.md) · [简体中文安装与应急恢复](使用与应急恢复.md) · [Release and SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.9.0)
 
 ## First installation
 
 1. Close sensitive apps. In Clash Verge Rev, verify that your proxy works and turn on TUN. Choose Rule for split routing or a fixed GLOBAL proxy for Global.
-2. Download the [installer](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe) and [SHA-256 list](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt). Run `Get-FileHash .\Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe -Algorithm SHA256` in Downloads. Stop if the hash differs.
+2. Download the [installer](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe), double-click it and approve the administrator prompt.
 3. Run Setup, confirm the administrator prompt and keep the default installation folder. Pick the matching protection in the tray. Rule may need a one-time core change and Verge restart. Wait for readiness before opening sensitive apps.
 
-## Maintenance in v1.8.0
+Run Setup once to upgrade from v1.8.0 or earlier. For future upgrades choose **Check for Updates**. After consent the tray downloads, verifies and installs without switching off protection. When busy, choose **Install update** within 30 minutes. Verify protection again after upgrading.
+
+## Maintenance in v1.9.0
 
 Use **Alt+Tab** if the original core restoration prompt is hidden behind another window.
 
@@ -18,7 +20,7 @@ Close sensitive apps before removal. Active mode, resident, application or tempo
 
 Removal restores managed browser, UDP and IPv6 settings. Restart affected browsers and reboot after system changes. Personal settings, foreign tasks and Claude Desktop Protection are kept. Release file locks before retrying. Use the matching installer to repair a damaged installation.
 
-## Tray startup in v1.8.0
+## Tray startup in v1.9.0
 
 Setup validates the new files in a temporary directory under Program Files and builds the tray window off screen. The first Windows security check can add time to installation. This check does not enable protection or change the logon task. A failed check leaves the existing tray and service running. Verify the package and review system script policy before retrying.
 
@@ -28,12 +30,12 @@ Auto-start launches the tray. If you also choose **Try protection at sign-in**, 
 
 Traffic may leave the PC before the task starts or while the first block is being established. Wait for confirmation of the selected protection mode before starting sensitive transfers.
 
-## Before installation
+## Advanced installer verification
 
 Work locally and save your edits. Changing cores or switching modes can disconnect remote sessions. Back up your existing settings and keep a known installer. Close sensitive apps and their background processes. The official Windows installer is unsigned. Compare the SHA-256 for the exact filename with the published checksum before running it.
 
 ```powershell
-Get-FileHash .\Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe -Algorithm SHA256
+Get-FileHash .\Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe -Algorithm SHA256
 ```
 
 Choose a dedicated folder under Program Files and keep the Start menu shortcuts for recovery. The default folder retains its historical name for upgrade compatibility. On first launch protection is off. [Choose a mode](../README.md#quick-start) and confirm the tray reports the expected state before launching protected apps.
@@ -42,10 +44,10 @@ Choose a dedicated folder under Program Files and keep the Start menu shortcuts 
 
 - Select Rule in Clash Verge Rev, turn on TUN, then select Rule protection. Review any prompt to switch to the managed core. Keep active protection in place until you can stop sensitive transfers and safely perform the change locally. Core replacement requires Global, Rule and Always-on protection to be off.
 - Core replacement backs up the original, holds network traffic and restarts Clash Verge Rev. If startup fails, the app attempts to restore the original. A switch started through Rule protection can leave traffic blocked if the handoff cannot be verified.
-- With a supported managed core, switch between Rule and Global from the Protection tab. Global requires upstream pinning and packet blocking. Choose a fixed proxy for GLOBAL before switching in either direction. Clash Kill Switch uses the Verge 2.6.0 tray menu. Windows may briefly show hidden icons. The app, service and core stay running. The faster checks in v1.8.0 still require a brief network block and close existing proxy connections. If switching fails, keep the block in place, close any open menu and check the tray icon, TUN, the selected node and the managed core. Start Clash Verge Rev if needed. Use **Retry** or return to the previous mode. Wait for verification before resuming work.
+- With a supported managed core, switch between Rule and Global from the Protection tab. Global requires upstream pinning and packet blocking. Choose a fixed proxy for GLOBAL before switching in either direction. Clash Kill Switch uses the Verge 2.6.0 tray menu. Windows may briefly show hidden icons. The app, service and core stay running. The faster checks in v1.9.0 still require a brief network block and close existing proxy connections. If switching fails, keep the block in place, close any open menu and check the tray icon, TUN, the selected node and the managed core. Start Clash Verge Rev if needed. Use **Retry** or return to the previous mode. Wait for verification before resuming work.
 - **Auto-maintain core** is optional. An upgrade to a different supported build requires explicit permission. If no approved match is available, wait for support. Avoid replacing the service executable manually.
 
-## Always-on in v1.8.0
+## Always-on in v1.9.0
 
 With the bundled core and TUN, a change between Rule and Global in Verge or Kill Switch starts a blocked handoff. In Rule the trusted core may use DIRECT, so a site can see the direct address. Both modes block physical IPv6. Turning off the current mode leaves the PC offline if Always-on is enabled. Check the saved mode, TUN and fixed proxy, then retry from the Protection tab. A service restart alone does not confirm recovery.
 

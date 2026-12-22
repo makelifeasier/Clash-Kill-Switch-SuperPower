@@ -52,6 +52,22 @@ jobs:
           }
           $latest = & curl.exe -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 60 -o NUL -w '%{url_effective}' "$base/latest"
           if ($LASTEXITCODE -or $latest -cne "$base/tag/$tag") { throw 'Latest points to another release' }
+          if (@($accepted.assets.PSObject.Properties).Count -ne 5) { throw 'Expected five release assets.' }
+          # Decode UTF-8 explicitly on Windows PowerShell 5.1, including Chinese notes.
+          $releaseFile = Join-Path $env:RUNNER_TEMP 'stable-release.json'
+          Save-PublicFile 'https://api.github.com/repos/makelifeasier/Clash-Kill-Switch-SuperPower/releases/latest' $releaseFile
+          $release = Get-Content -LiteralPath $releaseFile -Raw -Encoding UTF8 | ConvertFrom-Json
+          if ($release.tag_name -cne $tag -or $release.draft -or $release.prerelease -or
+              $release.assets.Count -ne 5 -or $release.name -cne $accepted.releaseTitle) {
+              throw 'Unexpected stable release metadata.'
+          }
+          $notes = ([string]$release.body).Replace("\r\n","\n").Trim()
+          $hashInput = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($notes))
+          try {
+              if ((Get-FileHash -InputStream $hashInput).Hash -cne $accepted.releaseNotesSha256) {
+                  throw 'Public release notes differ from the reviewed copy.'
+              }
+          } finally { $hashInput.Dispose() }
           foreach ($item in $accepted.assets.PSObject.Properties) {
               $name = $item.Name
               if ($name -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*$') { throw 'Invalid asset name' }
@@ -69,6 +85,9 @@ jobs:
               $url = $pages + ($path -replace 'index\.html$', '')
               $file = Join-Path $site $path
               Save-PublicFile $url $file
+              if ((Get-FileHash $file).Hash -cne $accepted.siteFiles.$path) {
+                  throw "Website file differs from the approved deployment: $path"
+              }
               if ($path -like 'cover*.png' -and
                   (Get-FileHash $file).Hash -cne (Get-FileHash "release/site/$path").Hash) {
                   throw "Wrong website cover for $path"

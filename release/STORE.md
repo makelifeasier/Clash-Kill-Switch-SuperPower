@@ -1,6 +1,6 @@
 # Microsoft Store 发行评估与提交草案
 
-适用版本为 Clash Kill Switch v1.8.0，Windows 11 x64。本文件用于准备资料，产品尚未提交商店。
+适用版本为 Clash Kill Switch v1.9.0，Windows 11 x64。本文件用于准备资料，产品尚未提交商店。
 
 ## 渠道选择
 

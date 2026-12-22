@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Clash Kill Switch @TAG@ | Always-on for Clash Verge Rev on Windows 11</title>
-  <meta name="description" content="An open-source kill switch for Clash Verge Rev on Windows 11. Always-on Rule and Global, app exit checks, browser privacy and optional Claude Desktop Protection integration.">
+  <meta name="description" content="An open-source kill switch for Clash Verge Rev on Windows 11. One-click updates, Always-on Rule and Global, app exit checks, browser privacy and optional Claude Desktop Protection integration.">
   <link rel="canonical" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <link rel="alternate" hreflang="en" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <link rel="alternate" hreflang="zh-CN" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/">
   <link rel="alternate" hreflang="x-default" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Clash Kill Switch @TAG@ | Always-on for Clash Verge Rev on Windows 11">
-  <meta property="og:description" content="An open-source kill switch for Clash Verge Rev on Windows 11. Always-on Rule and Global, app exit checks, browser privacy and optional Claude Desktop Protection integration.">
+  <meta property="og:description" content="An open-source kill switch for Clash Verge Rev on Windows 11. One-click updates, Always-on Rule and Global, app exit checks, browser privacy and optional Claude Desktop Protection integration.">
   <meta property="og:url" content="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="zh_CN">
@@ -59,11 +59,12 @@
           <a class="cta" href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/@TAG@/Clash-Kill-Switch-@TAG@-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> Download for Windows</a>
           <div class="action-links">
             <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/@TAG@">Release notes</a>
+            <a href="#update">One-click updates</a>
             <a href="#setup">Setup</a>
             <a href="#claude">Claude integration</a>
           </div>
         </div>
-        <p class="case"><a href="#results">Reboot standby test</a> · 45,116 attempts, 0 outbound IP packets observed.</p>
+        <p class="case"><a href="#results">Reboot standby test</a> · 44,766 attempts, 0 outbound IP packets observed.</p>
         <p class="safety">Free · GPLv3 · Unsigned installer. Download from this project.</p>
       </div>
       <figure>
@@ -92,12 +93,13 @@
         <p class="eyebrow">WINDOWS FILTERING PLATFORM · MIHOMO</p>
         <h2>Features and changes in @TAG@</h2>
         <dl>
-          <div><dt>Always-on in Rule</dt><dd>In v1.5.4, Always-on required Global. In @TAG@ it can follow Rule and Global with a matching core. It is opt-in and can keep the PC offline after a tray exit or reboot. Rule still allows DIRECT.</dd></div>
+          <div id="update"><dt>One-click updates in @TAG@</dt><dd>On v1.8.0 or earlier, run Setup once. For future upgrades, choose <strong>Check for Updates</strong> in the tray or <strong>Check Updates</strong> in Diagnostics and confirm. The app verifies the signed manifest and installer, keeps settings and reopens the tray. Active protection defers installation. The download stays in memory for up to 30 minutes. If a file lock interrupts replacement, Setup attempts to restore the previous version.</dd></div>
+          <div><dt>Always-on in Rule</dt><dd>With a matching core, Always-on can follow Rule and Global. It is opt-in and can keep the PC offline after a tray exit or reboot. Rule still allows DIRECT.</dd></div>
           <div><dt>The tunnel drops</dt><dd><strong>Global protection</strong> pins the proxy to a fixed upstream and uses packet filters to restrict direct connections through physical adapters. A stock core can work with a fixed node.</dd></div>
           <div><dt>You change routing modes</dt><dd>With the managed core ready, choose <strong>Switch to Global</strong> or <strong>Switch to Rule</strong>. Clash Kill Switch blocks traffic and uses the Clash Verge Rev tray menu. It closes old proxy connections and checks the running processes, selected proxy, saved and active modes, TUN and firewall filters before restoring access.</dd></div>
           <div><dt>Unexpected TUN loss</dt><dd>If Verge still requests TUN during a verified session, the tray can try to restore a failed adapter or route under a block. It respects an intentional shutdown.</dd></div>
           <div><dt>An app needs a fixed exit</dt><dd><strong>Strict app protection</strong> checks the dedicated proxy process, first hop and expected public IP. Two consecutive matches grant temporary access. At the first mismatch or timeout, the service attempts to revoke access and stop the proxy.</dd></div>
-          <div><dt>Browser privacy and IPv6</dt><dd>New controls cover WebRTC, QUIC, browser DoH, DNS prefetch and IPv6. Choose each independently. Strict settings can affect calls.</dd></div>
+          <div><dt>Browser privacy and IPv6</dt><dd>Controls cover WebRTC, QUIC, browser DoH, DNS prefetch and IPv6. Choose each independently. Strict settings can affect calls.</dd></div>
           <div class="companion-link" id="claude"><dt>What happens to Claude during a switch?</dt><dd>With <a href="#companion">Claude Desktop Protection</a> installed and linked, the companion drops its relay if PC protection loses readiness. Once ready, it rechecks local rules, Cage and the exit before allowing reconnection. <a href="#companion">Set up the two switches ↓</a></dd></div>
         </dl>
         <p class="muted">Strict checks target a two-second interval. A successful result is valid for six seconds. Each probe observes its own route, and the exit can change between checks.</p>
@@ -108,8 +110,8 @@
         <div>
           <p class="eyebrow">WINDOWS 11 x64　 /　 @TAG@</p>
           <h2>No outbound IP packets observed during reboot standby</h2>
-          <p>Four probes made <strong>45,116 send attempts</strong>. The receiver saw the positive controls before and after standby. The suite also covered 224 protocol checks, 21 browser samples and four recovery scenarios.</p>
-          <p class="muted">Maintainer test with two VMs on one PC and live public IPv4 and IPv6 controls. No probe started a send during the 5.69 ms before the first block was confirmed. Wait for readiness before opening sensitive apps.</p>
+          <p>Four probes made <strong>44,766 send attempts</strong>. The receiver saw the positive controls before and after standby. The suite also covered 224 protocol checks, 21 browser samples and four recovery scenarios.</p>
+          <p class="muted">Maintainer test with two VMs on one PC and live public IPv4 and IPv6 controls. No probe started a send during the 7.32 ms before the first block was confirmed. Wait for readiness before opening sensitive apps.</p>
           <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/docs/acceptance/@TAG@.md">Test report and limits ↗</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/docs/acceptance/@TAG@.json">Results (JSON)</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/tests/public/README.md">Method ↗</a></div>
         </div>
       </section>
@@ -122,6 +124,7 @@
           <li><strong>Turn on protection in the tray.</strong> Protection starts off. On the Protection tab, choose Rule or Global to match Verge. Wait until it’s active before opening sensitive apps.</li>
         </ol>
         <p>The app matches supported cores automatically. It may ask to restart Verge the first time. Turn on Always-on separately for protection across reboots.</p>
+        <p>Already on v1.8.0 or earlier? Close sensitive apps and run Setup once. Follow its prompts and verify protection after upgrading. <a href="#update">How future updates work</a></p>
         <details>
           <summary>Advanced · Verify the installer (SHA-256)</summary>
           <p>The Windows installer is unsigned. To check your download, open PowerShell in the download folder and run this command.</p>

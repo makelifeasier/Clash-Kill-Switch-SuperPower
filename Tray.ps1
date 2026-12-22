@@ -101,7 +101,7 @@ $state = @{
 }
 
 $appName = 'Clash Kill Switch'
-$appVersion = '1.8.0'
+$appVersion = '1.9.0'
 . (Join-Path $PSScriptRoot 'TrayView.ps1')
 if ($CheckInstallation) {
     # No window, tray icon, timers, service requests or scheduled-task changes in setup.
@@ -1620,7 +1620,7 @@ function Show-ReleaseResult([string]$tag, [string]$errorText) {
     }
     $state.LastResult = T "可更新至 v$latest。" "Update available to v$latest."
     Show-ActionStage $state.LastResult
-    $prompt = T "从 v$appVersion 更新至 v$latest？将自动下载、校验并安装，保留设置并重启托盘。保护占用时只下载，不会自动关闭防护。" "Update v$appVersion to v$latest? Setup verifies the download, keeps settings and restarts the tray. Active protection pauses installation and stays on."
+    $prompt = T "从 v$appVersion 更新至 v${latest}？将自动下载、校验并安装，保留设置并重启托盘。保护占用时只下载，不会自动关闭防护。" "Update v$appVersion to v${latest}? Setup verifies the download, keeps settings and restarts the tray. Active protection pauses installation and stays on."
     if ([Windows.Forms.MessageBox]::Show($prompt, $appName, 'YesNo', 'Question') -eq 'Yes' -and !$state.Exiting) {
         Start-ReleaseQuery 'Download' $latest
     }

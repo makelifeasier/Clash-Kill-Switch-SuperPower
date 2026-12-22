@@ -16,9 +16,9 @@ using System.Windows.Forms;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("1.8.0.0")]
-[assembly: AssemblyFileVersion("1.8.0.0")]
-[assembly: AssemblyInformationalVersion("1.8.0")]
+[assembly: AssemblyVersion("1.9.0.0")]
+[assembly: AssemblyFileVersion("1.9.0.0")]
+[assembly: AssemblyInformationalVersion("1.9.0")]
 
 namespace MihomoKillSwitchSetup
 {
@@ -35,7 +35,7 @@ namespace MihomoKillSwitchSetup
         internal const string AppTitle = "Clash Kill Switch";
         internal const string LegacyTitle = "Mihomo Kill Switch";
         internal static string SetupTitle { get { return AppTitle + (IsZh ? " 安装向导" : " Setup"); } }
-        internal static string Subtitle { get { return IsZh ? "Windows WFP 内核级防直连保护 · v1.8.0" : "Windows WFP Kernel-Level Leak Protection · v1.8.0"; } }
+        internal static string Subtitle { get { return IsZh ? "Windows WFP 内核级防直连保护 · v1.9.0" : "Windows WFP Kernel-Level Leak Protection · v1.9.0"; } }
         internal static string Desc { get { return IsZh ? "为 Clash Verge Rev 提供整机断流、规则切换保护和指定应用的出口 IP 核验。" : "Protect your PC during Clash Verge Rev mode changes and verify the exit IP for selected apps."; } }
         internal static string PathLabel { get { return IsZh ? "安装位置（受保护目录）" : "Install Location (Protected Directory)"; } }
         internal static string Browse { get { return IsZh ? "浏览..." : "Browse..."; } }
@@ -453,7 +453,10 @@ namespace MihomoKillSwitchSetup
                 pathBox.Enabled = true;
                 chkDesktop.Enabled = true;
                 chkStartMenu.Enabled = true;
+                // A relaunched tray can cover the rollback message while Setup is waiting for OK.
+                if (applyUpdate) TopMost = true;
                 if (!(ex is OperationCanceledException)) MessageBox.Show(this, ex.Message, L10n.ErrTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (applyUpdate) { Environment.ExitCode = 1; BeginInvoke((Action)Close); }
             }
             finally
             {
@@ -547,6 +550,7 @@ namespace MihomoKillSwitchSetup
                 .GetSecurityDescriptorSddlForm(AccessControlSections.Access) : null;
             bool accessChanged = false;
             bool keepBackup = false;
+            bool trayClosed = false;
             bool serviceWasStopped = false;
             bool serviceWasOwned = false;
             bool registrationAttempted = false;
@@ -604,6 +608,7 @@ namespace MihomoKillSwitchSetup
                     {
                         Program.CheckProtectionOffBeforeInstall();
                         Program.StopRunningTrayForInstallDir(targetDir, requireTrayReply);
+                        trayClosed = requireTrayReply;
                         Program.CheckProtectionOffBeforeInstall();
                     }
                     // Upgrade: stopping the service leaves persistent application rules in place (fail closed).
@@ -685,7 +690,7 @@ namespace MihomoKillSwitchSetup
                     using (RegistryKey key = Registry.LocalMachine.CreateSubKey(Program.UninstallRegPath))
                     {
                         key.SetValue("DisplayName", L10n.AppTitle);
-                        key.SetValue("DisplayVersion", "1.8.0");
+                        key.SetValue("DisplayVersion", "1.9.0");
                         key.SetValue("Publisher", L10n.AppTitle);
                         key.SetValue("InstallLocation", targetDir);
                         key.SetValue("DisplayIcon", icoPath);
@@ -723,7 +728,7 @@ namespace MihomoKillSwitchSetup
                                 string path = Path.Combine(targetDir, nm);
                                 if (nm.Equals(UninstallerFileName, StringComparison.OrdinalIgnoreCase))
                                     ClearUninstallerReadOnly(path);
-                                if (backedUpFiles.Contains(nm)) File.Copy(Path.Combine(backupDir, nm), path, true);
+                                if (backedUpFiles.Contains(nm)) Program.RestoreInstallFile(Path.Combine(backupDir, nm), path);
                                 else File.Delete(path);
                             }
                             catch (Exception ex) { rollbackFailures.Add(nm + ": " + ex.Message); }
@@ -749,6 +754,21 @@ namespace MihomoKillSwitchSetup
                     {
                         try { Program.StartAppGuardService(); }
                         catch (Exception ex) { rollbackFailures.Add(ex.Message); }
+                    }
+                    if (trayClosed && rollbackFailures.Count == 0)
+                    {
+                        try
+                        {
+                            Program.VerifyStagedTray(targetDir);
+                            using (Process restored = LaunchTray(targetDir))
+                                if (restored == null) throw new IOException("Could not reopen the previous tray.");
+                        }
+                        catch (Exception ex) { rollbackFailures.Add(ex.Message); }
+                        if (rollbackFailures.Count == 0)
+                            throw new InvalidOperationException((L10n.IsZh
+                                ? "更新失败，已恢复原版本并重新启动托盘。请关闭占用文件的程序后再次检查更新。"
+                                : "Update failed. The previous version was restored and its tray restarted. Close any app using the files and check again.") +
+                                Environment.NewLine + installEx.Message, installEx);
                     }
                     if (rollbackFailures.Count > 0)
                     {
