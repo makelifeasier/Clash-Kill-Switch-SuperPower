@@ -107,3 +107,22 @@ footer{padding-block:30px 45px}
  .nav-git{display:none}nav [hreflang]{border:0;padding-left:0}
  .figure-links{gap:2px 4px}.figure-links a{padding-inline:2px}
 }
+
+/* Let visitors choose a tool before they install one. */
+.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(22px,3vw,44px);margin-top:28px}
+.choices article{border-top:2px solid var(--line);padding-top:18px}
+.choices article:first-child{border-color:var(--links)}
+.choices h3{font-size:1.16rem;line-height:1.35;margin-bottom:10px}
+.choices p{font-size:.95rem;color:var(--muted)}
+.choices a,dd a,li a,.evidence a,details a{color:var(--links)}
+.compare .meta{margin-top:26px}
+.compare h2{letter-spacing:-.025em}
+#results .metric{font-size:clamp(68px,7.3vw,97px)}
+#results .tally{min-width:0}
+#results .muted{margin-top:13px}
+#protection .companion-link{scroll-margin-top:24px}
+#setup summary{line-height:1.5}
+:lang(zh-CN) h2{letter-spacing:-.015em}
+.actions a{white-space:nowrap}
+@media(max-width:850px){.choices{grid-template-columns:1fr;gap:19px}.choices article{padding-top:14px}.choices h3{margin-bottom:6px}}
+@media(max-width:540px){#results .metric{font-size:53px}.actions{font-size:.88rem}.compare .meta{margin-top:18px}}
