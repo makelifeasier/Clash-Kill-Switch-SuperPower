@@ -30,6 +30,13 @@ foreach ($page in @("$DocumentationDirectory\README.md","$DocumentationDirectory
                     "$SiteDirectory\index.html","$SiteDirectory\zh\index.html")) {
     Require-Text $page $links
     $body = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $page).Path)
+    # Keep the complete checksum instructions available without putting a shell step in Quick start.
+    $advanced = [regex]::Matches($body,'(?s)<details>\s*<summary>(?:Advanced|高级说明)[^<]*</summary>.*?</details>')
+    if ($advanced.Count -ne 1 -or !$advanced[0].Value.Contains("Get-FileHash .\$setup -Algorithm SHA256") -or
+        !$advanced[0].Value.Contains($links[2]) -or
+        $body.Remove($advanced[0].Index,$advanced[0].Length) -match 'Get-FileHash|SHA256SUMS\.txt') {
+        throw "Place installer verification in one collapsed Advanced section in $page"
+    }
     $prefix = [regex]::Escape($repo) + '/releases/(?:tag|download)/([^/"''?#)\s]+)'
     foreach ($link in [regex]::Matches($body, $prefix)) {
         if ($link.Groups[1].Value -cne $tag) { throw "Stale release link in $page" }

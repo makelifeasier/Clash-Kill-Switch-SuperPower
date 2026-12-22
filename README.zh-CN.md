@@ -8,9 +8,9 @@
 
 **使用 Claude？** [与 Claude Desktop Protection 联动](#claude-专项保护联动)后，整机保护暂未就绪时，专项会断开中继，恢复并复核线路后才允许重连。两款工具也可各自独立使用。
 
-**[下载 v1.8.0 · Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe)**　[SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt) · [更新说明与源码](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0) · [安装与恢复](installer/使用与应急恢复.md)
+**[下载 v1.8.0 · Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe)** · [更新说明与源码](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0) · [安装与恢复](installer/使用与应急恢复.md)
 
-官方版本永久免费，按 [GPLv3](LICENSE) 开源。Windows 安装器未签名，运行前请校验。你需要自己的代理线路。**规则模式会执行 DIRECT**，命中直连规则的目标可能看到你的直连 IP。希望所有公网流量只走指定上游，请用全局保护并保持上游 IP 锁定和包层拦截。
+官方版本永久免费，按 [GPLv3](LICENSE) 开源。Windows 安装器暂未签名，请从本项目下载。你需要自己的代理线路。**规则模式会执行 DIRECT**，命中直连规则的目标可能看到你的直连 IP。希望所有公网流量只走指定上游，请用全局保护并保持上游 IP 锁定和包层拦截。
 
 ## 适合我吗？
 
@@ -38,15 +38,31 @@
 
 ## 开始使用
 
-1. **准备 Clash。** 在 Windows 11 x64 上打开 Clash Verge Rev，确认线路可用，开启 TUN。日常分流选 Rule，需要全局时给 GLOBAL 选一个固定节点。本版内置适配 **Verge 2.6.0 / Mihomo v1.19.35** 的服务核心。
-2. **校验并安装。** 下载 [安装器](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe) 和 [校验清单](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt)。在下载文件夹打开 PowerShell，运行下方命令，对照同名文件的 SHA-256。一致后双击安装器，确认管理员提示，安装到默认独立目录。
-3. **打开保护。** 首次安装默认关闭。退出敏感应用，打开托盘「保护」，按当前模式选「选择规则保护」或全局保护。首次适配可能需要确认并重启 Verge 一次。看到目标保护已开启再使用应用。需要跨重启保护时，再开启「常驻严格保护」。
+1. **打开 Clash Verge Rev。** 确认代理可用，开启 TUN。日常分流选「规则」，全局模式请选择固定节点。
+2. **安装 Clash Kill Switch。** [下载安装包](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe)，双击运行，确认管理员提示，保留默认安装位置。
+3. **从托盘开启保护。** 首次安装默认关闭。在「保护」页选择与 Verge 一致的规则或全局保护。等界面显示相应保护已开启，再打开敏感应用。
+
+程序会自动匹配受支持的核心。首次适配时，可能会提示你确认重启 Verge。需要跨重启保护时，单独开启「常驻严格保护」。
+
+<details>
+<summary>高级说明 · 校验安装包（SHA-256）</summary>
+
+安装器尚无 Windows 数字签名。如需核对文件，在下载目录打开 PowerShell，运行以下命令。
 
 ```powershell
 Get-FileHash .\Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe -Algorithm SHA256
 ```
 
-如果校验不符，请停止安装。若切换后仍断网，保持敏感应用关闭，检查节点、TUN、配套核心和托盘菜单后重试。卸载时若看不到恢复确认框，按 **Alt+Tab** 查找。解除常驻可能立即恢复直连。[故障恢复](installer/使用与应急恢复.md) · [签名说明](SIGNING.md)
+对照[校验清单](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt)中同名文件的 SHA-256。如果不一致，请勿运行安装包。
+
+</details>
+
+<details>
+<summary>兼容性与故障恢复</summary>
+
+内置配套核心适用于 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35**。若切换后仍断网，保持敏感应用关闭，检查节点、TUN、配套核心和托盘菜单后重试。卸载时若看不到恢复确认框，按 **Alt+Tab** 查找。解除常驻可能立即恢复直连。[故障恢复](installer/使用与应急恢复.md) · [签名说明](SIGNING.md)
+
+</details>
 
 <img src="docs/images/protection-zh.png" width="540" alt="保护首页，可选择规则、全局和常驻严格保护">
 

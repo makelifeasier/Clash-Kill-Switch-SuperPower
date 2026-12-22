@@ -8,9 +8,9 @@ Among the [12 tools we compared](#compare-12-tools), Clash Kill Switch offers an
 
 **Using Claude?** With [optional Claude Desktop Protection integration](#claude-desktop), the companion disconnects its relay if PC protection loses readiness. It rechecks the route before allowing reconnection. Either project also works on its own.
 
-**[Download v1.8.0 for Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe)** · [SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt) · [Release notes and source](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0) · [Setup and recovery](installer/Recovery.md)
+**[Download v1.8.0 for Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe)** · [Release notes and source](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0) · [Setup and recovery](installer/Recovery.md)
 
-Official builds are free under [GPLv3](LICENSE). The Windows installer is unsigned. Check the hash before running it. Bring your own proxy. **Rule honors DIRECT**, so matching sites may see your direct IP. For a fixed upstream, use Global with upstream IP pinning and packet filtering enabled.
+Official builds are free under [GPLv3](LICENSE). The Windows installer is unsigned. Download it from this project. Bring your own proxy. **Rule honors DIRECT**, so matching sites may see your direct IP. For a fixed upstream, use Global with upstream IP pinning and packet filtering enabled.
 
 ## Is this the right tool?
 
@@ -40,15 +40,31 @@ The first block was confirmed in 5.69 ms. No probe started a send during that sh
 
 ## Quick start
 
-1. **Prepare Verge.** On Windows 11 x64, check that your proxy works and turn on TUN. Use Rule for split routing. For Global, select a fixed proxy in GLOBAL. The bundled service core targets **Clash Verge Rev 2.6.0 / Mihomo v1.19.35**.
-2. **Check and install.** Download the [installer](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe) and [checksums](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt). Open PowerShell in Downloads and run the command below. Match the hash to the installer’s filename. If it matches, run Setup, confirm the administrator prompt and keep the default dedicated folder.
-3. **Turn protection on.** A fresh install starts with protection off. Close sensitive apps. Open the tray’s Protection tab and select Rule or Global to match Verge. The first core change may prompt for approval and restart Verge once. Wait for the chosen mode to be active. Enable Always-on separately if you need protection across reboots.
+1. **Open Clash Verge Rev.** Check that your proxy works and turn on TUN. Choose Rule for split routing or select a fixed proxy for Global.
+2. **Install Clash Kill Switch.** [Download Setup](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe), double-click it, approve the administrator prompt and keep the default folder.
+3. **Turn on protection in the tray.** Protection starts off. On the Protection tab, choose Rule or Global to match Verge. Wait until it’s active before opening sensitive apps.
+
+The app matches supported cores automatically. It may ask to restart Verge the first time. Turn on Always-on separately for protection across reboots.
+
+<details>
+<summary>Advanced · Verify the installer (SHA-256)</summary>
+
+The Windows installer is unsigned. To check your download, open PowerShell in the download folder and run this command.
 
 ```powershell
 Get-FileHash .\Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe -Algorithm SHA256
 ```
 
-Stop if the hash differs. If the PC stays offline, keep sensitive apps closed and check the proxy, TUN, companion core and Verge tray menu. During removal, use **Alt+Tab** if the restore prompt is behind another window. Releasing Always-on can immediately allow direct access. [Recovery](installer/Recovery.md) · [Signing policy](SIGNING.md)
+Compare the result with the same filename in the [checksum list](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt). If the values differ, do not run Setup.
+
+</details>
+
+<details>
+<summary>Compatibility and recovery</summary>
+
+The bundled core supports **Clash Verge Rev 2.6.0 / Mihomo v1.19.35**. If the PC stays offline, keep sensitive apps closed and check the proxy, TUN, companion core and Verge tray menu. During removal, use **Alt+Tab** if the restore prompt is behind another window. Releasing Always-on can immediately allow direct access. [Recovery](installer/Recovery.md) · [Signing policy](SIGNING.md)
+
+</details>
 
 <img src="docs/images/protection-en.png" width="540" alt="Protection tab with Rule, Global and Always-on controls">
 
