@@ -74,6 +74,8 @@ jobs:
                   throw "Wrong website cover for $path"
               }
           }
+          $verifyApp = [version]$pin.version -gt [version]'1.8.0'
+          if ($verifyApp) { Save-PublicFile ($pages + 'app-v1.json') (Join-Path $site 'app-v1.json') }
           $linksOnly = $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:LINKS_ONLY -eq 'true'
           & ./tools/Test-ReleaseSync.ps1 -Version $pin.version -ReleaseDirectory $dist -SiteDirectory $site `
-              -PublishedLinksOnly:$linksOnly -VerifyTag:(!$linksOnly)
+              -PublishedLinksOnly:$linksOnly -VerifyTag:(!$linksOnly) -VerifyAppUpdate:$verifyApp

@@ -5,6 +5,7 @@
 .github/workflows/windows.yml
 .gitignore
 AppProtection.ps1
+AppUpdates.ps1
 CHANGELOG.md
 Clash-Kill-Switch.ps1
 CoreUpdates.ps1
@@ -98,6 +99,7 @@ tests/PrivacyTests.cs
 tests/Test-ActivationHold.ps1
 tests/Test-AppGuard.ps1
 tests/Test-AppProtection.ps1
+tests/Test-AppUpdates.ps1
 tests/Test-ConsoleHold.ps1
 tests/Test-CoreCandidate.ps1
 tests/Test-CoreUpdates.ps1
@@ -147,6 +149,7 @@ tests/service/ResidentBrokerTests.cs
 tests/service/StrictExitTests.cs
 tools/Build-CoreCandidate.ps1
 tools/New-CoreArchive.ps1
+tools/Sign-AppUpdate.ps1
 tools/Sign-CoreCatalog.ps1
 tools/Test-Distribution.ps1
 tools/Test-ReleaseDocuments.ps1

@@ -24,7 +24,7 @@ $files=@(Get-ChildItem -LiteralPath "$build\payload" -File)
 $checks=@(Get-Content -LiteralPath "$build\verify-offline.json" -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object {$_})
 $plan=Get-Content -LiteralPath "$root\tests\Verify-Offline.ps1" -Raw -Encoding UTF8
 $names=@([regex]::Matches($plan,"(?m)^Step '([^']+)' \{") | ForEach-Object { $_.Groups[1].Value })
-if ($files.Count -ne 19 -or $setup.VersionInfo.ProductVersion -cne '1.8.0' -or
+if ($files.Count -ne 20 -or $files.Name -cnotcontains 'AppUpdates.ps1' -or $setup.VersionInfo.ProductVersion -cne '1.8.0' -or
     !$names.Count -or $checks.Count -ne $names.Count -or @($checks|Where-Object Result -cne 'PASS').Count) {
     throw 'Expected the complete 1.8.0 offline build.'
 }

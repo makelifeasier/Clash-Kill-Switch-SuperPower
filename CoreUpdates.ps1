@@ -3,10 +3,11 @@ function Get-CoreCatalogKey {
     return '1yU9GweT8TrNlMhpUx2w9Pjuar6YVQ1qbpiJRGFrulTrAAoaLA58PcZAwkCtlyhRXsBGT7IUEK6T4lGUJrggG/IxEOTwaig0XKj9BI82hvGvxSoNCCIEse9ZwLU49yZYttli2sp89QMlCAO8WsacAJoIrd5HTFCyTmISkhxtQwfVeMVXdGUMfMmPnA8zjPNYIRedElJoKVa2kw6ABToq28urM83lphF8GnzPJ/mXkkGy09T8bX+1+rPhTgkAzBEDwaElwD/HdYJ4uERhESrlXAdERsVrQ4ZvLYYDzQrssOtvMQC21Ab+8rVUmxNNcpcf99fFKwCNee7/vba/oTidzgWerTOdibHCDot1GtuuiaObLgjkPkr6BWbw6ydgDZPoL+0Zwjf3lkyaTGErq4D3ovARecc94pkpjH33+9A3iFs/z2M1xU6GMsBgJIYXU7QKi+fh0/AgCUzqGPKFpfsp4sX/jfqw0hZRbn286Vi28x6SZQZ2jK51WeZSLjCGMu1p'
 }
 
-function Read-CoreCatalog([string]$envelope, [long]$minimum = 1, [switch]$Historical) {
-    if (!$envelope -or $envelope.Length -gt 65536) { throw 'Invalid core catalog size.' }
+# Only authenticate bytes here. Each caller accepts its own signed schema and lifetime.
+function Read-VerifiedUpdateEnvelope([string]$envelope) {
+    if (!$envelope -or $envelope.Length -gt 65536) { throw 'Invalid update metadata size.' }
     $outer = $envelope | ConvertFrom-Json -ErrorAction Stop
-    if ($outer.payload -isnot [string] -or $outer.signature -isnot [string]) { throw 'Missing catalog signature.' }
+    if ($outer.payload -isnot [string] -or $outer.signature -isnot [string]) { throw 'Missing update signature.' }
     $payload = [Convert]::FromBase64String($outer.payload)
     $signature = [Convert]::FromBase64String($outer.signature)
     $rsa = [Security.Cryptography.RSACng]::new()
@@ -16,10 +17,16 @@ function Read-CoreCatalog([string]$envelope, [long]$minimum = 1, [switch]$Histor
         $pk.Exponent = [byte[]](1,0,1)
         $rsa.ImportParameters($pk)
         if ($rsa.KeySize -ne 3072 -or !$rsa.VerifyData($payload,$signature,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)) {
-            throw 'Invalid core catalog signature.'
+            throw 'Invalid update signature.'
         }
     } finally { $rsa.Dispose() }
     $doc = [Text.UTF8Encoding]::new($false,$true).GetString($payload) | ConvertFrom-Json -ErrorAction Stop
+    if ($doc -isnot [pscustomobject] -or $doc.schema -isnot [string]) { throw 'Invalid update document.' }
+    return $doc
+}
+
+function Read-CoreCatalog([string]$envelope, [long]$minimum = 1, [switch]$Historical) {
+    $doc = Read-VerifiedUpdateEnvelope $envelope
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     if ($doc.schema -cne 'clashkill-windows-x64-1' -or $doc.serial -isnot [int] -or $doc.serial -lt $minimum -or
         ($doc.issued -isnot [int] -and $doc.issued -isnot [long]) -or ($doc.expires -isnot [int] -and $doc.expires -isnot [long]) -or
@@ -42,16 +49,17 @@ function Read-CoreCatalog([string]$envelope, [long]$minimum = 1, [switch]$Histor
     return $doc
 }
 
-function Receive-CoreFile([uri]$uri, [IO.Stream]$output, [int]$limit) {
+function Receive-CoreFile([uri]$uri, [IO.Stream]$output, [int]$limit, [hashtable]$transfer) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $allowed = @('makelifeasier.github.io','github.com','release-assets.githubusercontent.com','objects.githubusercontent.com')
     for ($i=0; $i -lt 4; $i++) {
         if (!$uri.IsAbsoluteUri -or $uri.Scheme -cne 'https' -or $uri.Port -ne 443 -or $uri.UserInfo -or $uri.Host -notin $allowed) { throw 'Unapproved core download host.' }
+        if ($transfer -and $transfer.Cancel) { throw 'Transfer cancelled.' }
         $req = [Net.HttpWebRequest]::Create($uri)
         $req.AllowAutoRedirect = $false
         $req.Timeout = 15000
         $req.ReadWriteTimeout = 20000
-        $req.UserAgent = 'ClashKill-CoreUpdater/1'
+        $req.UserAgent = if ($transfer) { 'ClashKill-AppUpdater/1' } else { 'ClashKill-CoreUpdater/1' }
         $req.AutomaticDecompression = [Net.DecompressionMethods]::None
         $response = $req.GetResponse()
         try {
@@ -64,7 +72,9 @@ function Receive-CoreFile([uri]$uri, [IO.Stream]$output, [int]$limit) {
             $buf = [byte[]]::new(65536)
             while (($n = $stream.Read($buf,0,$buf.Length)) -gt 0) {
                 if (($output.Length+$n) -gt $limit -or $clock.Elapsed.TotalSeconds -gt 420) { throw 'Core update exceeded its limit.' }
+                if ($transfer -and $transfer.Cancel) { throw 'Transfer cancelled.' }
                 $output.Write($buf,0,$n)
+                if ($transfer) { $transfer.Percent = [int][Math]::Floor(100.0*$output.Length/$limit) }
             }
             $output.Flush()
             return

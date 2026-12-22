@@ -758,7 +758,8 @@ function Update-TrayState {
     $probeBtn.Enabled = !$busy
     $probeItem.Enabled = !$busy
     $auditBtn.Enabled = !$busy
-    $checkUpdateBtn.Enabled = !$busy -and !$updatePending.Pipeline
+    $checkUpdateBtn.Enabled = !$busy -and !$updatePending.Setup -and !$updatePending.Prompt -and
+        (!$updatePending.Pipeline -or ($updatePending.Transfer -and !$updatePending.Transfer.Cancel))
     $updateItem.Enabled = !$busy
     $restartItem.Enabled = !$busy -and !$hasProtection
     $restartItem.ToolTipText = if ($busy) {

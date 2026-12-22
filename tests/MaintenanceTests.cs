@@ -140,6 +140,12 @@ namespace MihomoKillSwitchSetup
             TaskCases();
             CoreCases();
             Files();
+            var old = Tuple.Create(@"C:\Program Files\Example", "1.7.0");
+            Program.RequireAppUpgrade(old, old.Item1, old.Item2);
+            Reject<InvalidOperationException>(() => Program.RequireAppUpgrade(old, old.Item1 + "2", old.Item2), "Different target");
+            Reject<InvalidOperationException>(() => Program.RequireAppUpgrade(old, old.Item1, "1.6.9"), "Installation changed");
+            Reject<InvalidOperationException>(() => Program.RequireAppUpgrade(Tuple.Create(old.Item1, "1.8.0"), old.Item1, "1.8.0"), "Repair as upgrade");
+            Reject<InvalidOperationException>(() => Program.RequireAppUpgrade(Tuple.Create<string,string>(null, null), null, null), "Upgrade without install");
             Need(Program.IsUpgrade("1.7.0"), "Older version");
             Need(!Program.IsUpgrade("1.8.0"), "Same version");
             Reject<InvalidOperationException>(() => Program.IsUpgrade("1.9.0"), "Downgrade");

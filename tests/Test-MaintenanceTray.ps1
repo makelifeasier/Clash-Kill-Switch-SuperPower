@@ -29,6 +29,17 @@ function Show-ReleaseResult([string]$tag, [string]$errorText) {
     if ($errorText) { $results.Add('failure') } else { $results.Add($tag) }
 }
 function Confirm-MaintenanceRestore { return $script:accept }
+function Test-ProtectedExecutablePath { return $true }
+function Show-PendingUpdateHint { $script:hinted = $true }
+function Show-UpdateError { $script:updateError = $true }
+function Wait-ForUpdate {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($updatePending.Pipeline -and $timer.ElapsedMilliseconds -lt 6000) {
+        [Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 10
+    }
+    if ($updatePending.Pipeline -or $script:updateError) { throw 'Update pipeline failed' }
+}
 function Queue-UiAction($kind) {
     if ($kind -cne 'RestoreOriginalCore') { throw 'Unexpected maintenance action' }
     $script:queued++
@@ -78,6 +89,48 @@ try {
         "PASS delayed update $outcome with $ticks message pumps"
         $releaseQuery = { Start-Sleep -Milliseconds 450; throw 'unavailable' }
     }
+    # Drive the real WinForms timer and both update buttons with a harmless async worker.
+    $releaseQuery = {
+        param($version,$root,$target,$package,$pathCheck,$transfer)
+        if ($package) {
+            if (!$pathCheck -or $package.Version -ne '3.1.2') { throw 'Wrong handoff' }
+            [Diagnostics.Process]::GetCurrentProcess()
+        } else {
+            $transfer.Percent = 47
+            Start-Sleep -Milliseconds 350
+            [pscustomobject]@{Version=$target;Received=[Diagnostics.Stopwatch]::StartNew()}
+        }
+    }
+    Start-ReleaseQuery 'Download' '3.1.2'
+    if (!$checkUpdateBtn.Enabled -or $updateItem.Text -ne 'Cancel download') { throw 'Download not cancellable' }
+    Test-Reply $false
+    & $checkUpdateAction
+    Wait-ForUpdate
+    if ($updatePending.Ready -or $updatePending.Setup -or !$updatePending.Transfer.Cancel) { throw 'Cancelled update applied' }
+    $state.ModeProtection=@{Requested=$true}
+    Start-ReleaseQuery 'Download' '3.1.2'
+    Wait-ForUpdate
+    if (!$script:hinted -or !$updatePending.Ready -or $updatePending.Setup -or !$state.ModeProtection.Requested -or
+        $checkUpdateBtn.Text -ne 'Install update' -or $updatePending.Percent -ne 47) { throw 'Update disturbed active protection' }
+    $state.ModeProtection=$null
+    $state.ModeUnavailable=$true
+    $script:hinted=$false
+    & $checkUpdateAction
+    if (!$script:hinted -or !$updatePending.Ready -or $updatePending.Setup) { throw 'Unknown protection was ignored' }
+    $state.ModeUnavailable=$false
+    & $checkUpdateAction
+    Wait-ForUpdate
+    if ($updatePending.Ready -or !$updatePending.Setup -or $checkUpdateBtn.Enabled) { throw 'Upgrade did not resume' }
+    $updatePending.Setup.Dispose()
+    $updatePending.Setup=$null
+    Reset-ReleaseQuery
+    Start-ReleaseQuery 'Download' '3.1.2'
+    Wait-ForUpdate
+    if ($updatePending.Ready -or !$updatePending.Setup -or $updateItem.Enabled) { throw 'Idle update did not start' }
+    $updatePending.Setup.Dispose()
+    $updatePending.Setup=$null
+    Reset-ReleaseQuery
+    'PASS cancellation, busy close refusal, progress, active mode deferral, explicit retry and idle handoff'
     foreach ($key in 'ActivationHold','Session','CoreRecoveryHold','Standby','SignInWait','CorePromptOpen','ModeTransitionHold') {
         $state[$key]=$true
         Test-Reply $false

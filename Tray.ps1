@@ -482,7 +482,7 @@ $updateAutoStartTask = {
         try {
             $trustedStartup = (Test-ProtectedExecutablePath $PSScriptRoot -RequireTrustedAncestors) -and (Test-ProtectedExecutablePath $scriptTarget -RequireTrustedAncestors)
             $requiredFiles = @('Clash-Kill-Switch.ps1', 'Tray.ps1', 'TrayView.ps1', 'KillSwitch.cs')
-            $optionalFiles = @('AppProtection.ps1', 'DesktopIntegration.ps1', 'MihomoPrivacy.exe', 'ManagedCore.ps1', 'CoreUpdates.ps1', 'MihomoAppGuard.exe', 'managed-core.sha256', 'settings.json', 'client.local.json')
+            $optionalFiles = @('AppProtection.ps1', 'DesktopIntegration.ps1', 'MihomoPrivacy.exe', 'ManagedCore.ps1', 'CoreUpdates.ps1', 'AppUpdates.ps1', 'MihomoAppGuard.exe', 'managed-core.sha256', 'settings.json', 'client.local.json')
             if ($scriptTarget -eq $trayEntry) { $requiredFiles += 'MihomoGuard.ico' }
             else { $optionalFiles += 'MihomoGuard.ico' }
             foreach ($name in $requiredFiles + $optionalFiles) {
@@ -1529,89 +1529,183 @@ $copyBtn.Add_Click({
         [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, $appName, 'OK', 'Warning')
     }
 })
-$repoReleasesUrl = 'https://github.com/makelifeasier/mihomo-kill-switch-windows/releases'
+$repoReleasesUrl = 'https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/latest'
 $releaseQuery = {
-    param($version)
+    param($version, $root, $target, $package, $pathCheck, $transfer)
     $ErrorActionPreference = 'Stop'
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $apiUrl = 'https://api.github.com/repos/makelifeasier/mihomo-kill-switch-windows/releases/latest'
-    $rel = Invoke-RestMethod -Uri $apiUrl -TimeoutSec 6 -Headers @{ 'User-Agent' = "Clash-Kill-Switch/$version" } -ErrorAction Stop
-    if ($rel.tag_name -isnot [string] -or $rel.tag_name.Length -gt 64) { throw 'Invalid release response.' }
-    $rel.tag_name
+    . (Join-Path $root 'CoreUpdates.ps1')
+    . (Join-Path $root 'AppUpdates.ps1')
+    if ($package) {
+        Set-Item -LiteralPath Function:\Test-ProtectedExecutablePath -Value ([scriptblock]::Create($pathCheck))
+        Start-VerifiedAppUpdate $package $version $root
+    } elseif ($target) {
+        Receive-AppUpdate $version $target $transfer
+    } else {
+        'v' + (Get-LatestAppRelease).Version
+    }
 }
-$updatePending = @{ Pipeline = $null; Async = $null }
+$updatePending = @{ Pipeline=$null; Async=$null; Phase='Check'; Ready=$null; Setup=$null; Prompt=$false; Transfer=$null; Percent=-1 }
 $updateTimer = [Windows.Forms.Timer]::new()
-$updateTimer.Interval = 80
+$updateTimer.Interval = 100
+function Set-UpdateControls {
+    $downloading = $updatePending.Pipeline -and $updatePending.Phase -eq 'Download'
+    $enabled = (!$updatePending.Pipeline -or ($downloading -and !$updatePending.Transfer.Cancel)) -and !$updatePending.Setup -and !$updatePending.Prompt
+    $checkUpdateBtn.Enabled = $enabled -and !$pendingAction.Pipeline
+    $updateItem.Enabled = $enabled
+    if ($downloading) {
+        $checkUpdateBtn.Text = $updateItem.Text = T '取消下载' 'Cancel download'
+    } elseif ($updatePending.Ready) {
+        $checkUpdateBtn.Text = $updateItem.Text = T '安装更新' 'Install update'
+    } else {
+        $checkUpdateBtn.Text = T '检查更新' 'Check Updates'
+        $updateItem.Text = T '检查更新' 'Check for Updates'
+    }
+}
 function Reset-ReleaseQuery {
     $updateTimer.Stop()
     $pipeline = $updatePending.Pipeline
     $updatePending.Pipeline = $null
     $updatePending.Async = $null
-    $checkUpdateBtn.Enabled = !$pendingAction.Pipeline
-    $updateItem.Enabled = $true
     if ($pipeline) { $pipeline.Dispose() }
+    Set-UpdateControls
 }
-function Show-ReleaseResult([string]$tag, [string]$errorText) {
-    try {
-        if ($errorText) { throw $errorText }
-        $latestTag = ($tag -replace '^v', '').Trim()
-        $curVer = [version]($appVersion -replace '-.*$', '')
-        $latVer = $null
-        if (-not [version]::TryParse($latestTag, [ref]$latVer)) {
-            $state.LastResult = T "无法比较版本标签（$latestTag）。" "Cannot compare release tag ($latestTag)."
-            $progressLabel.ForeColor = $warnAmber
-            Show-ActionStage $state.LastResult
-            [void][Windows.Forms.MessageBox]::Show($state.LastResult, $appName, 'OK', 'Warning')
-        } elseif ($latVer -gt $curVer -or ($latVer -eq $curVer -and $appVersion.Contains('-'))) {
-            $state.LastResult = T "发现新版本 v$latestTag。" "New version v$latestTag available."
-            $progressLabel.ForeColor = $accentBlue
-            Show-ActionStage $state.LastResult
-            if ([Windows.Forms.MessageBox]::Show((T "发现新版本 v$latestTag（当前 v$appVersion）。`n是否打开 GitHub 发布页下载？" "New version v$latestTag is available (current v$appVersion).`nOpen GitHub Releases to download?"), $appName, 'YesNo', 'Information') -eq 'Yes') {
-            Start-Process $repoReleasesUrl
-            }
-        } else {
-            $state.LastResult = T "当前已是最新版本 v$appVersion。" "You are on the latest version v$appVersion."
-            $progressLabel.ForeColor = $okGreen
-            Show-ActionStage $state.LastResult
-            [void][Windows.Forms.MessageBox]::Show((T "当前已是最新版本 v$appVersion。" "You are on the latest version v$appVersion."), $appName, 'OK', 'Information')
-        }
-    } catch {
-        $state.LastResult = T '无法访问发布信息（仓库可能为私有或离线）。' 'Cannot reach release info (repo may be private or offline).'
-        $progressLabel.ForeColor = $warnAmber
-        Show-ActionStage $state.LastResult
-        if ([Windows.Forms.MessageBox]::Show((T "无法获取最新版本信息（$($_.Exception.Message)）。`n是否打开 GitHub 发布页查看？" "Could not fetch release info ($($_.Exception.Message)).`nOpen GitHub Releases page?"), $appName, 'YesNo', 'Warning') -eq 'Yes') {
-            Start-Process $repoReleasesUrl
-        }
+function Show-UpdateError {
+    $progressLabel.ForeColor = $warnAmber
+    $state.LastResult = switch ($updatePending.Phase) {
+        'Check' { T '无法获取正式版信息，请检查网络后重试。' 'Cannot check for updates. Check your connection and try again.' }
+        'Download' { T '未能下载或验证更新。可能尚未发布签名清单，请稍后重试。' 'Download or verification failed. The signed update may not be available yet.' }
+        'Install' { T '无法安全启动升级。请重新检查更新，或用官方安装包修复。' 'Setup could not start safely. Check again or repair with the official installer.' }
+    }
+    Show-ActionStage $state.LastResult
+    $prompt = T '查看 GitHub 发布说明？' 'View the release notes on GitHub?'
+    if ([Windows.Forms.MessageBox]::Show($state.LastResult+[Environment]::NewLine+$prompt, $appName, 'YesNo', 'Warning', 'Button2') -eq 'Yes') {
+        Start-Process $repoReleasesUrl
     }
 }
-$updateTimer.Add_Tick({
-    if (!$updatePending.Pipeline -or !$updatePending.Async.IsCompleted) { return }
-    $tag = $null
-    $problem = $null
-    try {
-        $pipeline = $updatePending.Pipeline
-        $items = $pipeline.EndInvoke($updatePending.Async)
-        if ($pipeline.Streams.Error.Count -or $items.Count -ne 1) { throw 'Invalid release response.' }
-        $tag = [string]$items[0]
-    } catch { $problem = $_.Exception.Message }
-    finally { Reset-ReleaseQuery }
-    if (!$state.Exiting) { Show-ReleaseResult $tag $problem }
-})
-$checkUpdateAction = {
-    if ($updatePending.Pipeline -or $state.Exiting) { return }
-    $checkUpdateBtn.Enabled = $false
-    $updateItem.Enabled = $false
+function Start-ReleaseQuery([string]$phase, [string]$target, $package) {
+    $updatePending.Phase = $phase
+    $updatePending.Percent = -1
+    $updatePending.Transfer = if ($phase -eq 'Download') { [hashtable]::Synchronized(@{Cancel=$false; Percent=0}) }
     $progressLabel.ForeColor = $textPrimary
-    Show-ActionStage (T '正在检查更新…' 'Checking for updates...')
+    $message = switch ($phase) {
+        'Check' { T '正在检查更新…' 'Checking for updates…' }
+        'Download' { T "正在下载并验证 v$target…" "Downloading and verifying v$target…" }
+        'Install' { T '正在复核安装包并启动升级…' 'Checking the installer and starting the upgrade…' }
+    }
+    Show-ActionStage $message
     try {
-        $updatePending.Pipeline = [PowerShell]::Create()
-        [void]$updatePending.Pipeline.AddScript($releaseQuery.ToString()).AddArgument($appVersion)
-        $updatePending.Async = $updatePending.Pipeline.BeginInvoke()
+        $pathCheck = if ($package) { (Get-Command Test-ProtectedExecutablePath -CommandType Function).Definition }
+        $pipeline = [PowerShell]::Create()
+        $updatePending.Pipeline = $pipeline
+        Set-UpdateControls
+        [void]$pipeline.AddScript($releaseQuery.ToString()).AddArgument($appVersion).AddArgument($PSScriptRoot).AddArgument($target).AddArgument($package).AddArgument($pathCheck).AddArgument($updatePending.Transfer)
+        $updatePending.Async = $pipeline.BeginInvoke()
+        $updateTimer.Interval = 100
         $updateTimer.Start()
     } catch {
         Reset-ReleaseQuery
-        Show-ReleaseResult $null $_.Exception.Message
+        Show-UpdateError
     }
+}
+function Show-ReleaseResult([string]$tag, [string]$errorText) {
+    if ($errorText) { Show-UpdateError; return }
+    $latest = $tag.Substring(1)
+    if ([version]$latest -le [version]$appVersion) {
+        $state.LastResult = T "当前已是最新版本 v$appVersion。" "You are on the latest version v$appVersion."
+        $progressLabel.ForeColor = $okGreen
+        Show-ActionStage $state.LastResult
+        [void][Windows.Forms.MessageBox]::Show($state.LastResult, $appName, 'OK', 'Information')
+        return
+    }
+    $state.LastResult = T "可更新至 v$latest。" "Update available to v$latest."
+    Show-ActionStage $state.LastResult
+    $prompt = T "从 v$appVersion 更新至 v$latest？将自动下载、校验并安装，保留设置并重启托盘。保护占用时只下载，不会自动关闭防护。" "Update v$appVersion to v$latest? Setup verifies the download, keeps settings and restarts the tray. Active protection pauses installation and stays on."
+    if ([Windows.Forms.MessageBox]::Show($prompt, $appName, 'YesNo', 'Question') -eq 'Yes' -and !$state.Exiting) {
+        Start-ReleaseQuery 'Download' $latest
+    }
+}
+function Show-PendingUpdateHint {
+    $help = T '升级前先退出敏感应用。待任务结束、模式保护停止或常驻转入待命后，再点「安装更新」。不会自动解除防护。' 'Close sensitive apps before upgrading. When tasks are idle and mode protection is off or Always-on is in standby, choose Install update. Protection will not be turned off automatically.'
+    [void][Windows.Forms.MessageBox]::Show($state.LastResult+[Environment]::NewLine+$help, $appName, 'OK', 'Information')
+}
+function Install-PendingUpdate {
+    if ($state.Exiting) { return }
+    if ($state.ModeUnavailable -or $state.MaintenanceToken -or (Test-MaintenanceBusy)) {
+        Set-UpdateControls
+        $updateTimer.Interval = 1000
+        $updateTimer.Start()
+        $state.LastResult = T '更新已验证，当前保护或任务阻止安装。30 分钟内可重试。' 'Update verified. Protection or a task is busy. Retry within 30 minutes.'
+        Show-ActionStage $state.LastResult
+        Show-PendingUpdateHint
+        return
+    }
+    $package = $updatePending.Ready
+    $updatePending.Ready = $null
+    Start-ReleaseQuery 'Install' $package.Version $package
+}
+$updateTimer.Add_Tick({
+    if ($updatePending.Setup) {
+        if (!$updatePending.Setup.HasExited) { return }
+        $updatePending.Setup.Dispose()
+        $updatePending.Setup = $null
+        Reset-ReleaseQuery
+        return
+    }
+    if (!$updatePending.Pipeline) {
+        if ($updatePending.Ready -and $updatePending.Ready.Received.Elapsed.TotalMinutes -ge 30) {
+            $updatePending.Ready = $null
+            Reset-ReleaseQuery
+            Show-ActionStage (T '更新已过期，请重新检查。' 'Update expired. Check again.')
+        }
+        return
+    }
+    if (!$updatePending.Async.IsCompleted) {
+        $transfer = $updatePending.Transfer
+        if ($transfer -and !$transfer.Cancel -and !$pendingAction.Pipeline -and $transfer.Percent -gt $updatePending.Percent) {
+            $updatePending.Percent = $transfer.Percent
+            Show-ActionStage (T "正在下载更新 $($updatePending.Percent)%" "Downloading update $($updatePending.Percent)%")
+        }
+        return
+    }
+    $problem = $null
+    $result = $null
+    try {
+        $pipeline = $updatePending.Pipeline
+        $items = $pipeline.EndInvoke($updatePending.Async)
+        if ($pipeline.Streams.Error.Count -or $items.Count -ne 1) { throw 'Invalid update result.' }
+        $result = $items[0]
+    } catch { $problem = $_.Exception.Message }
+    finally { Reset-ReleaseQuery }
+    if ($state.Exiting) { return }
+    if ($updatePending.Transfer.Cancel) {
+        Show-ActionStage (T '已取消更新。' 'Update cancelled.')
+        return
+    }
+    $updatePending.Prompt = $true
+    try {
+        if ($updatePending.Phase -eq 'Check') { Show-ReleaseResult $result $problem }
+        elseif ($problem) { Show-UpdateError }
+        elseif ($updatePending.Phase -eq 'Download') {
+            $updatePending.Ready = $result
+            Install-PendingUpdate
+        } else {
+            $updatePending.Setup = $result
+            $updateTimer.Interval = 500
+            $updateTimer.Start()
+        }
+    } finally { $updatePending.Prompt = $false; Set-UpdateControls }
+})
+$checkUpdateAction = {
+    if ($updatePending.Pipeline -and $updatePending.Phase -eq 'Download') {
+        $updatePending.Transfer.Cancel = $true
+        Set-UpdateControls
+        Show-ActionStage (T '正在取消下载…' 'Cancelling download…')
+        return
+    }
+    if ($updatePending.Pipeline -or $updatePending.Setup -or $updatePending.Prompt -or $state.Exiting) { return }
+    if ($updatePending.Ready) { Install-PendingUpdate }
+    else { Start-ReleaseQuery 'Check' }
 }
 $checkUpdateBtn.Add_Click($checkUpdateAction)
 $updateItem.Add_Click($checkUpdateAction)
@@ -1928,6 +2022,12 @@ function Confirm-MaintenanceRestore {
     $question = T '卸载前需要恢复 Clash Verge 原核心。请暂停敏感传输，切换期间会短暂断网并重启 Clash Verge。恢复并继续卸载吗？' 'Restore the original Clash Verge core before uninstalling? Pause sensitive activity. The network will be blocked briefly and Clash Verge will restart.'
     return [Windows.Forms.MessageBox]::Show($form,$question,$appName,'YesNo','Warning','Button2') -eq 'Yes'
 }
+function Test-MaintenanceBusy {
+    return ($pendingAction.Pipeline -or $autoTaskPending.Pipeline -or $appState.Busy -or $state.Session -or $state.Standby -or
+            $state.ActivationHold -or $state.ModeTransitionHold -or $state.CoreRecoveryHold -or $state.CorePromptOpen -or
+            $state.SignInWait -or $state.ModeProtection.Requested -or
+            (Get-AppProtectionExitWarning))
+}
 function Read-MaintenanceRequest {
     if ($state.Exiting -or $state.MaintenanceToken -or ![IO.File]::Exists($maintenanceRequest)) { return }
     try {
@@ -1945,10 +2045,11 @@ function Read-MaintenanceRequest {
         $live.Dispose()
         $state.LastMaintenanceToken = $token
         $state.MaintenanceToken = $token
-        if ($pendingAction.Pipeline -or $autoTaskPending.Pipeline -or $appState.Busy -or $state.Session -or $state.Standby -or
-            $state.ActivationHold -or $state.ModeTransitionHold -or $state.CoreRecoveryHold -or $state.CorePromptOpen -or
-            $state.SignInWait -or $state.ModeProtection.Requested -or
-            (Get-AppProtectionExitWarning)) { Complete-MaintenanceRequest $false; return }
+        if ((Test-MaintenanceBusy) -or ($updatePending.Pipeline -and $updatePending.Phase -eq 'Download') -or
+            ($state.ModeUnavailable -and ($updatePending.Setup -or $updatePending.Phase -eq 'Install'))) {
+            Complete-MaintenanceRequest $false
+            return
+        }
         if (!$restore) {
             $state.Exiting = $true
             Complete-MaintenanceRequest $true
@@ -2097,7 +2198,10 @@ try {
     if ($modeRead.Runspace) { $modeRead.Runspace.Dispose() }
     $autoTaskTimer.Stop()
     $autoTaskTimer.Dispose()
+    if ($updatePending.Transfer) { $updatePending.Transfer.Cancel = $true }
     Reset-ReleaseQuery
+    if ($updatePending.Setup) { $updatePending.Setup.Dispose() }
+    $updatePending.Ready = $null
     $updateTimer.Dispose()
     if ($autoTaskPending.Pipeline) { $autoTaskPending.Pipeline.Dispose() }
     $ringDismissTimer.Stop()

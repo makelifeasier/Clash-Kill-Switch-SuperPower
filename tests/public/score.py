@@ -204,7 +204,7 @@ def score(entries, capture, installer):
     need([r.get("phase") for r in match(entries, op="switch")] == list(TRANSITIONS), "switch order")
     need(len(match(entries, op="transport")) == len(CHECKS), "transport sample count")
     installed = single(op="installed", scenario="Final")
-    need(installed.get("hash", "").lower() == installer.lower() and installed.get("matched") == 19 and
+    need(installed.get("hash", "").lower() == installer.lower() and installed.get("matched") == 20 and
          installed.get("version") == "1.8.0", "installed image identity")
     need(bool(match(entries, op="done", scenario="Final", node=True, audit=0, mode="off")), "mode restoration")
     need(entries[-1].get("op") == "boot-done" and entries[-1].get("node") is True and

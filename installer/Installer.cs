@@ -341,7 +341,18 @@ namespace MihomoKillSwitchSetup
             }
         }
 
+        private bool applyUpdate;
         private bool installing;
+
+        internal void PrepareAppUpdate()
+        {
+            applyUpdate = true;
+            chkStartMenu.Checked = File.Exists(Path.Combine(Environment.GetFolderPath(
+                Environment.SpecialFolder.CommonPrograms), L10n.AppTitle, L10n.AppTitle + ".lnk"));
+            chkLaunch.Checked = true;
+            chkLaunch.Enabled = false;
+            Shown += (sender, args) => OnInstallClick(sender, args);
+        }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
@@ -393,7 +404,8 @@ namespace MihomoKillSwitchSetup
                     : "Upgrade retires the old dispatcher and preserves Firefox and its data. Do not use that browser before migration. Continue?",
                     L10n.SetupTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                     throw new OperationCanceledException(L10n.IsZh ? "已取消" : "Cancelled");
-                await Task.Run(() => PerformInstall(targetDir, makeDesktop, makeStartMenu, legacy));
+                await Task.Run(() => PerformInstall(targetDir, makeDesktop, makeStartMenu, legacy,
+                    applyUpdate ? registeredVersion : null));
                 installedDir = targetDir;
                 finished = true;
                 spin.Stop();
@@ -405,7 +417,23 @@ namespace MihomoKillSwitchSetup
                 installBtn.Enabled = true;
                 cancelBtn.Visible = false;
                 SetScaledBounds(installBtn, 420, 384, 100, 34);
-                MessageBox.Show(this, L10n.InstallOk + "\n" + L10n.InstallSubOk, L10n.SetupTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (applyUpdate)
+                {
+                    // Installation has committed. A failed tray launch must never retry the install.
+                    try
+                    {
+                        using (Process tray = LaunchTray(installedDir))
+                            if (tray == null) throw new IOException("Tray did not start.");
+                    }
+                    catch (Exception)
+                    {
+                        MessageBox.Show(this, L10n.IsZh ? "更新已完成，请手动打开托盘并确认保护状态。"
+                            : "Update installed. Open the tray and verify protection.", L10n.AppTitle,
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                    BeginInvoke((Action)Close);
+                }
+                else MessageBox.Show(this, L10n.InstallOk + "\n" + L10n.InstallSubOk, L10n.SetupTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
@@ -485,12 +513,18 @@ namespace MihomoKillSwitchSetup
             File.SetAttributes(path, attributes == 0 ? FileAttributes.Normal : attributes);
         }
 
-        internal static void PerformInstall(string rawTargetDir, bool desktopShortcut, bool startMenuShortcut, bool legacyConsent = false)
+        internal static void PerformInstall(string rawTargetDir, bool desktopShortcut, bool startMenuShortcut, bool legacyConsent = false,
+            string expectedVersion = null)
         {
-            using (ClashPrivacy.PrivacyStore.Lock()) InstallLocked(rawTargetDir, desktopShortcut, startMenuShortcut, legacyConsent);
+            using (ClashPrivacy.PrivacyStore.Lock())
+            {
+                if (expectedVersion != null)
+                    Program.RequireAppUpgrade(Program.ReadInstallation(), rawTargetDir, expectedVersion);
+                InstallLocked(rawTargetDir, desktopShortcut, startMenuShortcut, legacyConsent, expectedVersion != null);
+            }
         }
 
-        private static void InstallLocked(string rawTargetDir, bool desktopShortcut, bool startMenuShortcut, bool legacyConsent)
+        private static void InstallLocked(string rawTargetDir, bool desktopShortcut, bool startMenuShortcut, bool legacyConsent, bool requireTrayReply)
         {
             string targetDir = ValidateProtectedTarget(rawTargetDir);
             Program.CheckInstallTarget(targetDir);
@@ -569,7 +603,7 @@ namespace MihomoKillSwitchSetup
                     using (Program.LockCoreForRemoval())
                     {
                         Program.CheckProtectionOffBeforeInstall();
-                        Program.StopRunningTrayForInstallDir(targetDir);
+                        Program.StopRunningTrayForInstallDir(targetDir, requireTrayReply);
                         Program.CheckProtectionOffBeforeInstall();
                     }
                     // Upgrade: stopping the service leaves persistent application rules in place (fail closed).
@@ -886,6 +920,18 @@ namespace MihomoKillSwitchSetup
                     PerformUninstall(args[1]);
                     return;
                 }
+                if (args.Length == 1 && args[0] == "--apply-update")
+                {
+                    if (!IsMaintenanceWorker()) throw new InvalidOperationException("Invalid update worker.");
+                    var prior = ReadInstallation();
+                    RequireAppUpgrade(prior, prior.Item1, prior.Item2);
+                    using (var form = new SetupForm(prior))
+                    {
+                        form.PrepareAppUpdate();
+                        Application.Run(form);
+                    }
+                    return;
+                }
                 bool maintenance = args.Length == 1 && args[0] == "--maintenance";
                 bool remove = args.Length == 1 && args[0] == "--uninstall";
                 if (args.Length > 0 && !maintenance && !remove) { Environment.ExitCode = 2; return; }
@@ -947,8 +993,8 @@ namespace MihomoKillSwitchSetup
             if (readProtectionActive())
             {
                 throw new InvalidOperationException(L10n.IsZh
-                    ? "升级已暂停。请先关闭敏感应用，再在托盘中停止全局、规则或会话保护。若已启用常驻严格保护，请保留它并转入待命。升级后请恢复全局保护并确认就绪。"
-                    : "Setup paused. Close sensitive apps, then stop Global, Rule or session protection. Keep resident strict protection enabled in standby. Restore and verify Global protection after the upgrade.");
+                    ? "升级已暂停。请先关闭敏感应用，再在托盘中停止全局、规则或会话保护。若已启用常驻严格保护，请保留它并转入待命。升级后请恢复原保护模式并确认就绪。"
+                    : "Setup paused. Close sensitive apps, then stop Global, Rule or session protection. Keep resident strict protection enabled in standby. Restore and verify your previous mode after the upgrade.");
             }
         }
 
@@ -1427,9 +1473,9 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern bool MoveFileEx(string lpExistingFileName, string lpNewFileName, int dwFlags);
 
-        internal static void StopRunningTrayForInstallDir(string installDir)
+        internal static void StopRunningTrayForInstallDir(string installDir, bool requireTrayReply = false)
         {
-            ContactTray(installDir, false, false);
+            ContactTray(installDir, false, false, requireTrayReply);
         }
 
         private static void StopLegacyTray(string installDir)

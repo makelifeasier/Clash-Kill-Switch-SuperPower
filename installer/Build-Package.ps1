@@ -25,7 +25,7 @@ function Add-RuntimeFiles([string]$directory, [string[]]$names) {
     }
 }
 
-Add-RuntimeFiles $root @('TrayEntry.ps1','Clash-Kill-Switch.ps1','Tray.ps1','TrayView.ps1','AppProtection.ps1','DesktopIntegration.ps1','ManagedCore.ps1','CoreUpdates.ps1','KillSwitch.cs','MihomoGuard.ico','README.md','PRIVACY.md','LICENSE')
+Add-RuntimeFiles $root @('TrayEntry.ps1','Clash-Kill-Switch.ps1','Tray.ps1','TrayView.ps1','AppProtection.ps1','DesktopIntegration.ps1','ManagedCore.ps1','CoreUpdates.ps1','AppUpdates.ps1','KillSwitch.cs','MihomoGuard.ico','README.md','PRIVACY.md','LICENSE')
 $privacy = Join-Path $root 'privacy'
 $csc = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $code = @('PrivacyStore.cs','PrivacyFilters.cs','PrivacyProbe.cs','PrivacyForm.cs') | ForEach-Object { Join-Path $privacy $_ }

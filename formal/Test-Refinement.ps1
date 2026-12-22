@@ -54,7 +54,7 @@ foreach ($name in $names) {
 $payload = Join-Path $inputOffline 'payload'
 $hashes = [ordered]@{}
 $common=@('TrayEntry.ps1','Clash-Kill-Switch.ps1','Tray.ps1','TrayView.ps1','AppProtection.ps1','DesktopIntegration.ps1',
-    'ManagedCore.ps1','CoreUpdates.ps1','KillSwitch.cs','MihomoGuard.ico','README.md','PRIVACY.md','LICENSE')
+    'ManagedCore.ps1','CoreUpdates.ps1','AppUpdates.ps1','KillSwitch.cs','MihomoGuard.ico','README.md','PRIVACY.md','LICENSE')
 $built=@('MihomoAppGuard.exe','MihomoPrivacy.exe')
 $extra=@('verge-mihomo.exe','managed-core.sha256','MIHOMO-LICENSE.txt','MIHOMO-NOTICE.md')
 $expected=$common+$built

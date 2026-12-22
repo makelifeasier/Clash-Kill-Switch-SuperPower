@@ -88,6 +88,7 @@ Step 'Resident tray decisions' { Invoke-Child (Join-Path $PSScriptRoot 'Test-Res
 Step 'Managed core compatibility' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ManagedCore.ps1') @() }
 Step 'Rule core setup and maintenance' { Invoke-Child (Join-Path $PSScriptRoot 'Test-RuleCore.ps1') @() }
 Step 'Signed core updates' { Invoke-Child (Join-Path $PSScriptRoot 'Test-CoreUpdates.ps1') @() }
+Step 'Signed application updates' { Invoke-Child (Join-Path $PSScriptRoot 'Test-AppUpdates.ps1') @() }
 Step 'Core update candidate discovery' { Invoke-Child (Join-Path $PSScriptRoot 'Test-CoreCandidate.ps1') @() }
 Step 'Resident installer safety' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ResidentInstaller.ps1') @() }
 Step 'Maintenance tray and async update' { Invoke-Child (Join-Path $PSScriptRoot 'Test-MaintenanceTray.ps1') @() }

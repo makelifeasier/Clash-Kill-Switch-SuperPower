@@ -10,6 +10,12 @@ For a [Microsoft Store EXE submission](https://learn.microsoft.com/en-us/windows
 
 The Windows x64 updater verifies the RSA-3072/SHA-256 signature on the exact catalog payload against the public key pinned in CoreUpdates.ps1. The key is separate from the Git signing key. This authorizes only the listed version and file digests. It does not sign the Windows installer. Scheduled builds have read-only repository access and cannot sign or publish updates. See [the release procedure](core/UPDATES.md).
 
+## Tray application updates (next installer)
+
+The tray offers an update only on request. The project uses its pinned RSA release key for two distinct signed document types. A core catalog cannot authorize an installer. The separate application document binds one stable Windows x64 version, size, SHA-256 and validity period. The installer must also match the latest GitHub release asset and its embedded version. An absent or invalid signature stops automatic installation. This application manifest is independent of Windows Authenticode.
+
+The published v1.8.0 tray still opens the release page. Install the first version containing the new updater manually. See [the publication steps](release/README.md).
+
 ## Privacy
 
 The guard uses local Windows network rules and checks the proxy controller. Configured public exit checks disclose the observed IP to the selected endpoint. Proxy providers and DNS resolvers can observe traffic under their respective policies.

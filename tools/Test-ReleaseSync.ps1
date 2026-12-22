@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)][string]$Version,
     [string]$DocumentationDirectory,
     [switch]$VerifyTag,
+    [switch]$VerifyAppUpdate,
     [switch]$PublishedLinksOnly
 )
 if ($VerifyTag -and $PublishedLinksOnly) { throw 'A tagged release requires full package checks.' }
@@ -67,6 +68,18 @@ foreach ($lang in 'en','zh') {
 }
 $exe = Get-Item -LiteralPath "$ReleaseDirectory\$setup"
 if ($exe.VersionInfo.ProductVersion -cne $Version) { throw 'Wrong installer metadata.' }
+if ($VerifyAppUpdate) {
+    . "$root\AppUpdates.ps1"
+    $signed = [IO.File]::ReadAllText((Resolve-Path -LiteralPath "$SiteDirectory\app-v1.json").Path)
+    $doc = Read-AppUpdate $signed $Version
+    $latest = Get-LatestAppRelease
+    if ($latest.Version -cne $Version -or $doc.sha256 -ine $latest.Hash -or $doc.size -ne $latest.Size) {
+        throw 'Signed app metadata does not match the current GitHub release.'
+    }
+    $stream = [IO.File]::OpenRead($exe.FullName)
+    try { Confirm-AppImage $stream $doc } finally { $stream.Dispose() }
+    "PASS signed installer update for v$Version"
+}
 $catalogFile = "$ReleaseDirectory\core-v1.json"
 if ((Get-FileHash -LiteralPath $catalogFile).Hash -cne (Get-FileHash -LiteralPath "$SiteDirectory\core-v1.json").Hash) { throw 'Catalog mismatch.' }
 $catalog = Read-CoreCatalog (Get-Content -LiteralPath $catalogFile -Raw -Encoding ASCII)

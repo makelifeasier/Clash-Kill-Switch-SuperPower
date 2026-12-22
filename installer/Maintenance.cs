@@ -37,6 +37,15 @@ namespace MihomoKillSwitchSetup
             return new Version(old.Major, old.Minor, old.Build, Math.Max(old.Revision, 0)) < current;
         }
 
+        internal static void RequireAppUpgrade(Tuple<string, string> installed, string directory, string version)
+        {
+            if (String.IsNullOrWhiteSpace(directory) || String.IsNullOrWhiteSpace(version) ||
+                !String.Equals(installed.Item1, directory, StringComparison.OrdinalIgnoreCase) ||
+                installed.Item2 != version || !IsUpgrade(version))
+                throw new InvalidOperationException(L10n.IsZh ? "安装信息已变化，请重新检查更新。"
+                    : "Installation changed. Check for updates again.");
+        }
+
         internal static void CheckInstallTarget(string dir)
         {
             var registration = ReadInstallation();
@@ -290,10 +299,16 @@ namespace MihomoKillSwitchSetup
 
         // Only the installed tray runs the existing guarded restore. Keep a unique request
         // alive until reply, cancellation or timeout. Neither reply replaces a fresh WFP/hash check.
-        static void ContactTray(string dir, bool restore, bool quiet)
+        static void ContactTray(string dir, bool restore, bool quiet, bool requireTrayReply = false)
         {
             var registration = ReadInstallation();
-            if (!String.Equals(dir, registration.Item1, StringComparison.OrdinalIgnoreCase) || IsUpgrade(registration.Item2))
+            // An in-app update always has a tray that can reject a busy close. Never force it down.
+            if (requireTrayReply)
+            {
+                if (!String.Equals(dir, registration.Item1, StringComparison.OrdinalIgnoreCase) ||
+                    !IsUpgrade(registration.Item2)) throw new InvalidOperationException(L10n.UninstallNoReceipt);
+            }
+            else if (!String.Equals(dir, registration.Item1, StringComparison.OrdinalIgnoreCase) || IsUpgrade(registration.Item2))
             {
                 if (restore) throw CoreUnconfirmed();
                 StopLegacyTray(dir);
@@ -303,6 +318,9 @@ namespace MihomoKillSwitchSetup
             System.Threading.Mutex tray;
             bool running = System.Threading.Mutex.TryOpenExisting(@"Global\ClashManualKillSwitchTray", out tray);
             if (running) tray.Dispose();
+            if (!running && requireTrayReply)
+                throw new InvalidOperationException(L10n.IsZh ? "托盘已退出，请重新检查更新。"
+                    : "The tray closed. Check for updates again.");
             if (!running && !restore) return;
             string id = Guid.NewGuid().ToString("N");
             string token = @"Local\ClashKill.Maintenance." + id;
