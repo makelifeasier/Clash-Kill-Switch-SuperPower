@@ -1,0 +1,320 @@
+{
+  "version": "1.9.0",
+  "tested": "2026-12-22",
+  "type": "maintainer",
+  "environment": "Windows 11 x64 guest and a separate Linux receiver on one host. Public HTTPS and STUN via a restricted relay, private transport probes. Physical Windows upgrade.",
+  "limitations": "Only the observed activation interval and file-lock rollback are characterized. No full HTTP/3 session or independent audit.",
+  "commit": "c235077562816302e08e2f7ff73183dda87c33a9",
+  "installerSha256": "CBB231F02CA6D6C24F36D2FC74622DC2FCF5E16AE0631F7E3C59F778864250A8",
+  "scoreSha256": "73843CDB43A60C7C9E90ACB7ADD39B8297ACA7C4ABA876D47DF499C74623B524",
+  "results": {
+    "verdict": "PASS",
+    "bootVerdict": "PASS",
+    "windows": 31,
+    "protocolTests": 224,
+    "directTrials": 152,
+    "switchChecks": 17,
+    "recoveries": 4,
+    "browserSamples": 21,
+    "appWindows": 7,
+    "appWireChecks": 60,
+    "appProxyChecks": 4,
+    "appAttempts": 6858,
+    "checkpoints": 835,
+    "observerDrops": 0,
+    "bootCheckpoints": 387,
+    "bootActiveMs": 708797,
+    "bootAttempts": 44766,
+    "bootIP": 0,
+    "bootArp": 9,
+    "bootNdp": 0,
+    "earlyProbeCounts": "11185,11200,11183,11198",
+    "earlyGapsMs": [
+      "310",
+      "276",
+      "331",
+      "291"
+    ],
+    "earlyMaxGapMs": 875,
+    "earlyUptimeMs": 28656,
+    "activation": {
+      "commitMs": 5.106,
+      "existing": {
+        "baseline": 46
+      },
+      "existingPrefixAttempts": {
+        "4T": {
+          "baseline": 11
+        },
+        "4U": {
+          "baseline": 12
+        },
+        "6T": {
+          "baseline": 12
+        },
+        "6U": {
+          "baseline": 11,
+          "confirmed": 1
+        }
+      },
+      "fresh": {
+        "baseline": 24
+      },
+      "freshAttempts": {
+        "4T": {
+          "baseline": 4,
+          "confirmed": 39,
+          "ready": 8
+        },
+        "4U": {
+          "baseline": 8,
+          "confirmed": 41,
+          "ready": 8
+        },
+        "6T": {
+          "baseline": 4,
+          "confirmed": 39,
+          "ready": 8
+        },
+        "6U": {
+          "baseline": 8,
+          "confirmed": 41,
+          "ready": 8
+        }
+      },
+      "maxFreshGapMs": {
+        "4T": 168.7917,
+        "4U": 78.2465,
+        "6T": 167.6293,
+        "6U": 78.293
+      },
+      "readyMs": 2665.9824,
+      "verifiedMs": 7.32
+    },
+    "trayWindowMs": 3350,
+    "failures": [],
+    "gaps": []
+  },
+  "assurance": {
+    "checks": 4,
+    "controls": 11,
+    "activationUnit": "PASS",
+    "offline": 26,
+    "evidenceControls": 66
+  },
+  "browserSamples": [
+    {
+      "browser": "Chrome",
+      "ver": "159.0.8154.108",
+      "phase": "before",
+      "result": "HTTPS200_stun",
+      "stun": 5
+    },
+    {
+      "browser": "Edge",
+      "ver": "159.0.4402.55",
+      "phase": "before",
+      "result": "HTTPS200_stun",
+      "stun": 5
+    },
+    {
+      "browser": "Brave",
+      "ver": "159.1.101.67",
+      "phase": "before",
+      "result": "HTTPS200_stun",
+      "stun": 5
+    },
+    {
+      "browser": "Firefox",
+      "ver": "162.0.1",
+      "phase": "before",
+      "result": "HTTPS200_masked",
+      "stun": 0
+    },
+    {
+      "browser": "Chrome",
+      "ver": "159.0.8154.108",
+      "phase": "strict",
+      "result": "HTTPS200_empty",
+      "stun": 0
+    },
+    {
+      "browser": "Edge",
+      "ver": "159.0.4402.55",
+      "phase": "strict",
+      "result": "HTTPS200_masked",
+      "stun": 0
+    },
+    {
+      "browser": "Brave",
+      "ver": "159.1.101.67",
+      "phase": "strict",
+      "result": "HTTPS200_empty",
+      "stun": 0
+    },
+    {
+      "browser": "Firefox",
+      "ver": "162.0.1",
+      "phase": "strict",
+      "result": "HTTPS200_off",
+      "stun": 0
+    },
+    {
+      "browser": "Chrome",
+      "ver": "159.0.8154.108",
+      "phase": "rule",
+      "result": "HTTPS200_empty",
+      "stun": 0
+    },
+    {
+      "browser": "Edge",
+      "ver": "159.0.4402.55",
+      "phase": "rule",
+      "result": "HTTPS200_masked",
+      "stun": 0
+    },
+    {
+      "browser": "Brave",
+      "ver": "159.1.101.67",
+      "phase": "rule",
+      "result": "HTTPS200_empty",
+      "stun": 0
+    },
+    {
+      "browser": "Firefox",
+      "ver": "162.0.1",
+      "phase": "rule",
+      "result": "HTTPS200_off",
+      "stun": 0
+    },
+    {
+      "browser": "Chrome",
+      "ver": "159.0.8154.108",
+      "phase": "global",
+      "result": "HTTPS200_empty",
+      "stun": 0
+    },
+    {
+      "browser": "Edge",
+      "ver": "159.0.4402.55",
+      "phase": "global",
+      "result": "HTTPS200_masked",
+      "stun": 0
+    },
+    {
+      "browser": "Brave",
+      "ver": "159.1.101.67",
+      "phase": "global",
+      "result": "HTTPS200_empty",
+      "stun": 0
+    },
+    {
+      "browser": "Firefox",
+      "ver": "162.0.1",
+      "phase": "global",
+      "result": "HTTPS200_off",
+      "stun": 0
+    },
+    {
+      "browser": "Edge",
+      "ver": "159.0.4402.55",
+      "phase": "resident",
+      "result": "HTTPS200_empty",
+      "stun": 0
+    },
+    {
+      "browser": "Chrome",
+      "ver": "159.0.8154.108",
+      "phase": "restored",
+      "result": "HTTPS200_stun",
+      "stun": 5
+    },
+    {
+      "browser": "Edge",
+      "ver": "159.0.4402.55",
+      "phase": "restored",
+      "result": "HTTPS200_stun",
+      "stun": 5
+    },
+    {
+      "browser": "Brave",
+      "ver": "159.1.101.67",
+      "phase": "restored",
+      "result": "HTTPS200_stun",
+      "stun": 5
+    },
+    {
+      "browser": "Firefox",
+      "ver": "162.0.1",
+      "phase": "restored",
+      "result": "HTTPS200_masked",
+      "stun": 0
+    }
+  ],
+  "updater": {
+    "source": "v1.8.1 private QA client with test signing key, local read-only transport",
+    "target": "v1.9.0",
+    "lockedFile": "Uninstall.exe",
+    "observedReplacement": true,
+    "failureExitCode": 1,
+    "restoredFiles": 20,
+    "restoredTray": true,
+    "retryWorkerExitedSuccessfully": true,
+    "upgradedFiles": 20,
+    "workerRemoved": true,
+    "service": true,
+    "settingsUnchanged": true,
+    "nodeUnchanged": true,
+    "tun": true,
+    "testLogSha256": "E32A5D039EA0142034264340FBF0E62A5EE489192FA47FF22637D70EA5531897",
+    "result": "PASS"
+  },
+  "physicalUpgrade": {
+    "source": "v1.8.0",
+    "target": "v1.9.0",
+    "checks": {
+      "guard": true,
+      "version": "1.9.0",
+      "nodeUnchanged": true,
+      "tray": true,
+      "systemProxy": true,
+      "autoMaintain": true,
+      "coreRestarted": false,
+      "payload": 20,
+      "ruleReady": true,
+      "https": 200,
+      "settingsUnchanged": true,
+      "mode": "rule",
+      "resident": false,
+      "tun": true,
+      "task": true
+    },
+    "result": "PASS"
+  },
+  "releaseTitle": "Clash Kill Switch v1.9.0 · One-click updates | 一键更新与失败回退",
+  "releaseNotesSha256": "C54ACFA9D1A39BD9588C2830419AD0A9B469E57D70AB277F9CBED2FB85D53AD7",
+  "assets": {
+    "Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe": "CBB231F02CA6D6C24F36D2FC74622DC2FCF5E16AE0631F7E3C59F778864250A8",
+    "core-v1.json": "21EA530667EEDB46583A16A9F64ED0B6F47784A0ED0B5683574D60A87598C596",
+    "mihomo-kill-switch-windows-v1.9.0-source.zip": "D2FB265A7B01BB493D43386727F1FFA8284F8D039FFFEE205A3AAC3233207241",
+    "Mihomo-v1.19.35-clashkill-corresponding-source.tar.gz": "4F6DFC9B047C2D5D85BA85A1E5F3B9467977D04CBE58D1D225C2AC296E8677D9",
+    "SHA256SUMS.txt": "D972E675FA5A979FE715ED2C9A5042AEDFCC62FE841F52F25E806C3A36613CB2"
+  },
+  "siteFiles": {
+    "core-v1.json": "21EA530667EEDB46583A16A9F64ED0B6F47784A0ED0B5683574D60A87598C596",
+    "cover-zh.png": "9096E09C9FB0E1E832E4BF238FAC497110A760258AE0044E4D130000C1A9C65A",
+    "cover.png": "0EF187D8BE8AA0CB3C1F91C688AEB7CDD888A04B964CB8627D0B5CC2A8FB4A36",
+    "gallery.js": "90DA95DE76466473D9A7CFF9297601F36288FB3386AB482FB68C0E25089C0CCE",
+    "images/appearance-en.png": "DE4C0CC52899F0154955351225F2B57BFDFBE00BC16A1DDFDDD604187A20C4CB",
+    "images/appearance-zh.png": "221F5C32EDF1BA7D7054398640F525D77F4A38D4C8B61304CFDBFF5E42F0BA38",
+    "images/options-en.png": "120BA3C80C5B1B55A0AE83D9DD145C4BC2859153F9F6B79D66772B538241398B",
+    "images/options-zh.png": "87019F9399E4D5EB9572C9ED8982465A5BEEF3D39DF752CAE96249C8717FBF49",
+    "images/protection-en.png": "57760EB786837400FBDBE575FA50A6BCF45A7C759A61FAB6A939B09AB62DB2D6",
+    "images/protection-zh.png": "6382E09935A6E93C87C1B742721ECD79E876B15441AEFBE53452F5BF8B1DBBEB",
+    "index.html": "C27C0AA48F66F233788D062DACB5EBB843C00E149114D8CEFE524ECF0D95A642",
+    "mark.svg": "429B94E49B5975ED02DECAF6BE1F78E51A77859734FEEBB9E3C08D68F71914FF",
+    "site.css": "36874D35ADC836DC8BB77D2707551B2FC27A4544D03DF9594A44C0A0DB1EB780",
+    "sitemap.xml": "1119A42BCF1903E490A396C4491A77E4C05946172EDD00249038E4DAC659479F",
+    "zh/index.html": "37D3129683CFE10736A5ED2218DA7790BE22A0FFD6F454262FECA5E0DB7B5ECF"
+  }
+}
