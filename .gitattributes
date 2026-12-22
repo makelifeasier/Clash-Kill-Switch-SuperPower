@@ -1,0 +1,4 @@
+# Release docs must be identical in the checkout, tag, ZIP and embedded payload.
+/README.md text eol=lf
+/README.zh-CN.md text eol=lf
+/PRIVACY.md text eol=lf

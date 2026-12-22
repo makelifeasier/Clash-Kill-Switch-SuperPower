@@ -2,7 +2,11 @@
 
 **English** · [简体中文](README.zh-CN.md) · [Website](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/) · [Quick start](#quick-start) · [Test report](docs/acceptance/v1.8.0.md) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com) · [Guestbook](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)
 
-**Keep Clash Verge Rev’s split routing and block unintended direct traffic if TUN fails.** Clash Kill Switch uses Windows Filtering Platform (WFP) to restrict outbound traffic. In v1.8.0, Always-on works in both Rule and Global. During a protected switch, traffic stops until the mode, proxy selection, tunnel and filters agree.
+**Protect the PC, verify individual app exits and control browser privacy from one Windows tray.** Keep split routing or use Global in Clash Verge Rev. Always-on works in both. During a switch, traffic stops until the original proxy, TUN and Windows Filtering Platform (WFP) rules are verified. Routine switches keep Verge and its core running.
+
+Among the [12 tools we compared](#compare-12-tools), Clash Kill Switch offers an unusually broad set of controls for Windows 11 and Clash Verge Rev. It combines offline standby across reboots, TUN recovery, first-hop and exit checks for selected apps, and privacy settings for four browsers.
+
+**Using Claude?** With [optional Claude Desktop Protection integration](#claude-desktop), the companion disconnects its relay if PC protection loses readiness. It rechecks the route before allowing reconnection. Either project also works on its own.
 
 **[Download v1.8.0 for Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe)** · [SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt) · [Release notes and source](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0) · [Setup and recovery](installer/Recovery.md)
 
@@ -61,7 +65,13 @@ Stop if the hash differs. If the PC stays offline, keep sensitive apps closed an
 
 ### Claude Desktop
 
-Only need Claude protection? Install the separate tool. Its current [setup guide](https://github.com/makelifeasier/claude-desktop-protection/blob/main/docs/setup.md) covers ClaudeCage, a dedicated Mihomo instance and Node.js. An optional shortcut under **Options** opens the companion panel or offers its download page. The companion owns Claude’s route, exit checks, launcher and dedicated Firefox. When both tools run, whole-PC rules still apply. The shortcut grants no direct access.
+**What happens during a switch?** If you switch from Rule to Global and the companion detects that PC protection is temporarily unavailable, it shuts down its relay and drops existing relay connections. Once protection is ready, it rechecks local rules, the original Cage process and the route. Connections can resume after verification. Manually stopping the relay cancels the wait. The integration never opens Claude or Firefox automatically.
+
+1. **Install separately.** [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection/releases/latest) handles Claude Desktop, helper processes and an optional dedicated Firefox. You can install it alone. Its [setup guide](https://github.com/makelifeasier/claude-desktop-protection/blob/v1.0.8/docs/setup.md) covers Claude Desktop MSIX, ClaudeCage, a dedicated Mihomo instance, Node.js and the expected exit.
+2. **Show the launcher in Kill Switch.** Select **Options → Show Claude protection (separate app)**. On the Protection tab, click **Claude Protection** to open the panel or get the download link. This only shows a shortcut.
+3. **Enable the readiness check in the companion.** Wait for Rule or Global protection to be ready. In the companion’s route wizard, open **持续校验** and check **启用与 Clash Kill Switch 的联动**. Save, enable protection and wait for exit verification before starting the app. Both switches default to off.
+
+Whole-PC rules stay in force. Avoid managing the same app or port twice. If Global blocks Cage’s direct first hop, follow the [tunnel setup instructions](https://github.com/makelifeasier/claude-desktop-protection/blob/v1.0.8/docs/setup.md). The default Hysteria2 first hop needs a UDP-capable upstream. Linking never changes your proxy or grants a direct exception. [Readiness and recovery details](https://github.com/makelifeasier/claude-desktop-protection/blob/v1.0.8/docs/runtime.md#联动接口)
 
 ## Operating details
 
@@ -121,7 +131,7 @@ If keeping Clash Verge Rev matters, the combination to look for here is a core t
 
 ## Build and verify
 
-The [v1.8.0 tag](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/tree/v1.8.0) and [source archive](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/mihomo-kill-switch-windows-v1.8.0-source.zip) retain the original build inputs. For current links use the [release page](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0) or main branch. Some bundled documents still reference the prior version.
+The [v1.8.0 tag](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/tree/v1.8.0) and [source archive](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/mihomo-kill-switch-windows-v1.8.0-source.zip) match the tested installer inputs. See the [release notes and documentation corrections](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0).
 
 Use a clean checkout, Windows PowerShell 5.1 and the .NET Framework 4.x compiler. Build the [managed core](core/MIHOMO-NOTICE.md) first, or supply a verified directory containing `verge-mihomo.exe` and `managed-core.sha256`.
 

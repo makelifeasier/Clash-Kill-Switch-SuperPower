@@ -1,26 +1,46 @@
 name: Verify public downloads and website
 on:
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      links_only:
+        description: 'Only recheck public links and digests for an archived release (no package approval)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   verify:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
+          fetch-depth: 0
           persist-credentials: false
       - name: Download the public files and compare them with the accepted release
         shell: powershell
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          LINKS_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.links_only }}
         run: |
           $ErrorActionPreference = 'Stop'
           $pin = Get-Content -Raw -Encoding UTF8 release/version.json | ConvertFrom-Json
           $tag = "v$($pin.version)"
           if ($tag -cnotmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          if ($env:GITHUB_EVENT_NAME -eq 'release' -and $env:RELEASE_TAG -cne $tag) {
+              throw 'Published tag does not match main.'
+          }
           $accepted = Get-Content -Raw -Encoding UTF8 "docs/acceptance/$tag.json" | ConvertFrom-Json
           if ($accepted.version -cne $pin.version -or $accepted.results.verdict -cne 'PASS' -or
               $accepted.installerSha256 -cne $pin.installerSha256) { throw 'Acceptance mismatch' }
+          $commit = & git rev-parse --verify "refs/tags/$tag^{commit}"
+          if ($LASTEXITCODE -or !$accepted.commit -or $accepted.commit -cne $commit) {
+              throw 'Tag does not point to the accepted source commit.'
+          }
           $dist = Join-Path $env:RUNNER_TEMP 'public-dist'
           $site = Join-Path $env:RUNNER_TEMP 'public-site'
           $base = 'https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases'
@@ -54,4 +74,6 @@ jobs:
                   throw "Wrong website cover for $path"
               }
           }
-          & ./tools/Test-ReleaseSync.ps1 -Version $pin.version -ReleaseDirectory $dist -SiteDirectory $site
+          $linksOnly = $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:LINKS_ONLY -eq 'true'
+          & ./tools/Test-ReleaseSync.ps1 -Version $pin.version -ReleaseDirectory $dist -SiteDirectory $site `
+              -PublishedLinksOnly:$linksOnly -VerifyTag:(!$linksOnly)

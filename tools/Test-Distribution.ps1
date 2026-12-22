@@ -78,10 +78,10 @@ function Get-PackageInventory {
         }
     } finally { $zip.Dispose() }
 }
-function Test-StagedFiles {
+function Test-StagedFiles([switch]$VerifyTag) {
     & $PythonPath -I -B "$PSScriptRoot\distribution.py" --verify --output $stage
     if ($LASTEXITCODE -ne 0) { throw 'Staged file verification failed.' }
-    & "$PSScriptRoot\Test-ReleaseSync.ps1" -ReleaseDirectory "$stage\dist" -SiteDirectory "$stage\site" -DocumentationDirectory "$stage\docs" -Version $pin.version
+    & "$PSScriptRoot\Test-ReleaseSync.ps1" -ReleaseDirectory "$stage\dist" -SiteDirectory "$stage\site" -DocumentationDirectory "$stage\docs" -Version $pin.version -VerifyTag:$VerifyTag
 }
 [void][IO.Directory]::CreateDirectory($reports)
 try {
@@ -125,7 +125,7 @@ try {
             $proof.activationUnit -cne 'PASS' -or $proof.checks -ne 4 -or $proof.controls -ne 11 -or $proof.evidenceControls -ne 66 -or
             $proof.bootVerdict -cne 'PASS' -or $null -eq $proof.bootIP -or $proof.bootIP -ne 0 -or
             $proof.bootAttempts -lt 200) { throw 'Incomplete public evidence.' }
-        Test-StagedFiles
+        Test-StagedFiles -VerifyTag:($Channel -eq 'GitHub')
         $review.public = 'PASS'
         # Local trust alone cannot establish Store certificate eligibility or certification.
         $review.releaseEligible = ($Channel -eq 'GitHub')

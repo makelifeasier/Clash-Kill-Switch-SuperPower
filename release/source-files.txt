@@ -1,5 +1,7 @@
+.gitattributes
 .github/workflows/assurance.yml
 .github/workflows/core-candidate.yml
+.github/workflows/release-sync.yml
 .github/workflows/windows.yml
 .gitignore
 AppProtection.ps1
@@ -26,6 +28,9 @@ core/Mihomo-v1.19.33-interlock.patch
 core/Mihomo-v1.19.35-interlock.patch
 core/New-CorrespondingSource.ps1
 core/UPDATES.md
+docs/acceptance/v1.8.0.json
+docs/acceptance/v1.8.0.md
+docs/acceptance/v1.8.0.zh-CN.md
 docs/images/appearance-en.png
 docs/images/appearance-zh.png
 docs/images/options-en.png
@@ -144,6 +149,8 @@ tools/Build-CoreCandidate.ps1
 tools/New-CoreArchive.ps1
 tools/Sign-CoreCatalog.ps1
 tools/Test-Distribution.ps1
+tools/Test-ReleaseDocuments.ps1
 tools/Test-ReleaseSync.ps1
 tools/distribution.py
 tools/test_distribution.py
+tools/test_release_documents.py

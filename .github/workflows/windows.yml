@@ -37,6 +37,8 @@ jobs:
           & ./core/Build-InterlockCore.ps1 -MihomoSource "$pwd/upstream" -GoExe (Get-Command go.exe).Source -OutputDirectory $core
           & powershell.exe -NoProfile -File ./tests/Verify-Offline.ps1 -OutputDirectory $out -ManagedCoreDirectory $core
           if ($LASTEXITCODE) { throw 'Verification failed' }
+          & python -I -B ./tools/test_release_documents.py --installer "$out/setup-check.exe"
+          if ($LASTEXITCODE) { throw 'Release document regression failed' }
           & ./formal/Invoke-CI.ps1 -OfflineDirectory $out -OutputDirectory ./assurance
           $exe = Get-Item "$out/setup-check.exe"
           $version = $exe.VersionInfo.ProductVersion

@@ -14,7 +14,7 @@ Windows 安装器未签名。运行前核对同名文件的 SHA-256。
 - **TUN 故障自动恢复。** 在满足条件的已核验会话中，Verge 仍要求 TUN 开启但网卡或路由意外失效时，程序可先阻断、再尝试恢复并复核。主动关闭 TUN 不触发自动重开。
 - **新增浏览器与 IPv6 控制。** Chrome、Edge、Brave、Firefox 可按需限制 WebRTC，另有 QUIC、浏览器 DoH、DNS 预取和 IPv6 设置。严格策略可能影响通话。[范围与撤销](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/PRIVACY.md)
 - **维护入口更完整。** 托盘支持修复或卸载，同版可修复，占用文件可释放后重试。升级前关闭敏感应用，按提示解除现有保护及恢复原核心。若确认框被挡住，请按 Alt+Tab。
-- **Claude 仍独立。** Kill Switch 只提供可选入口。[Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection/releases/latest) 单独安装和配置，负责 Claude、辅助进程和专用 Firefox，不会自动获得整机直连例外。
+- **可与独立的 [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection/releases/latest) 联动。** Kill Switch 的「防护选项 → 显示 Claude 专项入口」只控制面板入口。要让专项跟随整机状态，在专项「配置线路 → 持续校验」勾选「启用与 Clash Kill Switch 的联动」。切换时若整机未就绪，专项会断开中继，恢复并重新核验后才允许重连。两款软件可单独使用，联动不增加直连例外。[设置与限制](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.zh-CN.md#claude-专项保护联动)
 
 ## 安装与实测
 
@@ -34,7 +34,7 @@ Keep split routing in Clash Verge Rev with protection across reboots. Rule still
 - **TUN recovery.** During a verified session the tray can block traffic and attempt recovery if Verge still requests TUN. It respects intentional shutdowns. Recovery may restart Verge.
 - **Browser and IPv6 controls.** Choose per-browser WebRTC protection and optional QUIC, browser DoH, DNS prefetch and IPv6 restrictions. Calls may be affected. [Reversing changes](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/PRIVACY.md#english)
 - **Maintenance.** Repair the same version or retry removal after closing programs holding files. Restore the original core when prompted. Use Alt+Tab if the prompt is hidden.
-- **Claude is optional.** The tray shortcut opens [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection/releases/latest), a separate installation for Claude, helpers and a dedicated Firefox. Whole-PC restrictions still apply.
+- **Optional [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection/releases/latest) integration.** The tray shortcut opens the separate panel. Turn on readiness checks in the companion to disconnect its relay while PC protection is unavailable. It must verify the route again before allowing reconnection. Whole-PC rules still apply. [Setup and limits](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.md#claude-desktop)
 
 **Install or upgrade.** Close sensitive apps, enable TUN in Verge and choose Rule or a fixed GLOBAL proxy. Verify the installer, run Setup and choose protection in the tray. A fresh install starts off. The first core change may restart Verge once. The bundled pairing is Verge 2.6.0 / Mihomo v1.19.35. Wait for readiness before opening sensitive apps. [Setup and recovery](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/installer/Recovery.md)
 
@@ -42,4 +42,8 @@ Keep split routing in Clash Verge Rev with protection across reboots. Rule still
 
 [Machine-readable results](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/docs/acceptance/v1.8.0.json) · [Signing policy](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/SIGNING.md) · [Project source](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/mihomo-kill-switch-windows-v1.8.0-source.zip) · [Mihomo source](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Mihomo-v1.19.35-clashkill-corresponding-source.tar.gz) · [Signed core catalog](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/core-v1.json)
 
-安装包内文档、标签与源码包保留构建时的文字，部分旧下载提示仍指向上一版。请以本页和官网为准。The installed documents, tag and source archive preserve the original build inputs, including earlier download references. Use this release and the website for current links.
+### v1.8.0 随包文档更正 / Documentation correction
+
+此页的 **v1.8.0** 是正式版。安装目录、Git 标签和源码包中的旧版 README 仍有 v1.5.4 下载链接，隐私指南仍有预览字样。请使用上方安装器及[中文指南](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.zh-CN.md)和[隐私设置说明](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/PRIVACY.md)。本次仅更新介绍和文档，已发布文件、标签和校验值保持不变。
+
+**v1.8.0 is stable.** The bundled and tagged documents still mention a preview and point to the v1.5.4 download. Use the links above, the [current README](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.md) and the [privacy guide](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/PRIVACY.md#english). Published files, checksums and the signed tag are unchanged.

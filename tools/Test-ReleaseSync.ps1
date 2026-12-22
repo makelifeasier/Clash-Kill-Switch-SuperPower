@@ -5,8 +5,11 @@ param(
     [Parameter(Mandatory)][string]$ReleaseDirectory,
     [Parameter(Mandatory)][string]$SiteDirectory,
     [Parameter(Mandatory)][string]$Version,
-    [string]$DocumentationDirectory
+    [string]$DocumentationDirectory,
+    [switch]$VerifyTag,
+    [switch]$PublishedLinksOnly
 )
+if ($VerifyTag -and $PublishedLinksOnly) { throw 'A tagged release requires full package checks.' }
 $ErrorActionPreference = 'Stop'
 if ($Version -cnotmatch '^\d+\.\d+\.\d+$') { throw 'Supply a stable numeric version.' }
 $root = Split-Path -Parent $PSScriptRoot
@@ -86,5 +89,11 @@ foreach ($file in $files) {
     if (@($checks | Where-Object { $_ -imatch ('^'+$hash+'  ') -and $_.Substring(66) -ceq $file }).Count -ne 1) {
         throw "Checksum mismatch for $file"
     }
+}
+if ($PublishedLinksOnly) {
+    Write-Warning 'Public links audit only. No installer document, archive or tag approval.'
+} else {
+    & "$PSScriptRoot\Test-ReleaseDocuments.ps1" -Version $Version -DocumentationDirectory $DocumentationDirectory `
+        -Installer $exe.FullName -SourceArchive "$ReleaseDirectory\$source" -VerifyTag:$VerifyTag
 }
 "PASS $tag release links, metadata, signed catalog and $($files.Count) checksums"

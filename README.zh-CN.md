@@ -2,7 +2,11 @@
 
 [English](README.md) · **简体中文** · [官网](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/) · [三步安装](#开始使用) · [验收报告](docs/acceptance/v1.8.0.zh-CN.md) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com) · [留言板](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)
 
-**想保留 Clash Verge Rev 的规则分流，又担心 TUN 掉线后应用悄悄直连？** Clash Kill Switch 用 Windows 筛选平台（WFP）限制出站流量。v1.8.0 可以让规则和全局共用常驻保护。切换时先断流，确认模式、节点、TUN 和过滤规则一致后再联网。
+**Clash Verge Rev 的整机断线保护、应用出口核验和浏览器隐私控制，一套工具就能管理。** 规则分流与全局代理都能开启常驻保护。切换时先断流，确认原节点、TUN 和 Windows 筛选平台（WFP）规则就绪后再联网。配套核心就绪后，日常切换无需重启。
+
+在我们[对照的 12 款同类工具](#同类项目对比)中，Clash Kill Switch 是面向 Windows 11 和 Clash Verge Rev **功能覆盖较全的开源方案之一**。它把重启待命、TUN 故障恢复、指定应用的首跳与出口核验、四款浏览器的隐私设置放在同一个托盘里。
+
+**使用 Claude？** [与 Claude Desktop Protection 联动](#claude-专项保护联动)后，整机保护暂未就绪时，专项会断开中继，恢复并复核线路后才允许重连。两款工具也可各自独立使用。
 
 **[下载 v1.8.0 · Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe)**　[SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt) · [更新说明与源码](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0) · [安装与恢复](installer/使用与应急恢复.md)
 
@@ -21,7 +25,7 @@
 
 ## 从 v1.5.4 升级能得到什么？
 
-- **规则模式也能常驻。** 上一正式版的常驻保护与规则保护互斥。现在匹配配套核心后，可在规则和全局之间来回切换，保持原节点。重启或失去接管时，常驻保护可以继续断网待命。日常免重启切换在旧版已支持。
+- **规则模式也能常驻。** v1.5.4 的常驻保护与规则保护互斥。现在匹配配套核心后，可在规则和全局之间来回切换，保持原节点。重启或失去接管时，常驻保护可以继续断网待命。日常免重启切换在旧版已支持。
 - **TUN 意外失效后可自动尝试恢复。** 保护已就绪且 Verge 仍要求开启 TUN 时，先阻断再恢复并复核。你主动关闭 TUN 时不会自动打开。恢复过程中可能重启 Verge。
 - **浏览器和 IPv6 单独设置。** 可按浏览器配置 WebRTC，并分别控制 QUIC、浏览器 DoH 和 DNS 预取。可选 IPv6 策略与整机保护分开管理。[支持范围与撤销方法](PRIVACY.md)
 - **可以修复安装和重试卸载。** 托盘新增「修复或卸载」。文件被占用时关闭相应程序后重试，使用配套核心时按提示恢复原核心。[完整更新记录](CHANGELOG.md)
@@ -49,7 +53,6 @@ Get-FileHash .\Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe -Algorithm SHA256
 *界面预览使用模拟状态。* [防护选项](docs/images/options-zh.png) · [界面设置](docs/images/appearance-zh.png)
 
 <a id="选择保护模式"></a>
-<a id="claude-专项保护联动"></a>
 
 ## 功能与独立的 Claude 专项保护
 
@@ -60,9 +63,19 @@ Get-FileHash .\Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe -Algorithm SHA256
 | Chrome、Edge、Brave、Firefox | 在「防护选项」设置浏览器隐私策略。限制 WebRTC 可能影响通话和会议 |
 | Claude 桌面版、辅助进程和专用 Firefox | 单独安装 [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection/releases/latest)。两款软件可独立使用，分别安装、配置和升级 |
 
-**只想保护 Claude？** 可以只装专项。当前专项使用 ClaudeCage、专用 Mihomo 和 Node.js，具体要求见[专项安装指南](https://github.com/makelifeasier/claude-desktop-protection/blob/main/docs/setup.md)。Kill Switch 的「防护选项」可显示一个默认隐藏的面板入口。未安装时会引导下载。Claude 的线路、出口校验、启动和专用 Firefox 都由专项负责。两者同时使用时，专项仍须遵守整机规则，联动不会增加直连例外。
-
 应用保护按路径或包身份匹配。先退出目标及其后台进程，再配置代理、允许的 TCP 首跳和监听端口。包外辅助程序需单独选择。旧版用户请先[迁移已有规则](installer/使用与应急恢复.md)。涉及整机 DNS 的选项会影响其他应用。
+
+<a id="claude-专项保护联动"></a>
+
+### Claude Desktop Protection 怎么联动？
+
+**切换场景**　Claude 正在走专项线路，你从规则保护切到全局保护。若专项检测到整机保护暂未就绪，它会关停中继并断开原连接。整机恢复就绪后，专项重新检查本地规则、原 Cage 进程和出口。通过后才允许重新连接。手动停止中继会取消等待，联动不会自动打开 Claude 或 Firefox。
+
+1. **分开安装。** [下载 Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection/releases/latest)。只需 Claude 保护可以单独装它。专项管理 Claude 桌面版、辅助进程和可选的专用 Firefox。按[安装指南](https://github.com/makelifeasier/claude-desktop-protection/blob/v1.0.8/docs/setup.md)准备 Claude Desktop MSIX、ClaudeCage、专用 Mihomo 和 Node.js，配置线路及预期出口。
+2. **从 Kill Switch 打开专项。** 在「防护选项」勾选「显示 Claude 专项入口（需单独安装）」，回到「保护」点「Claude 专项保护」。未安装时可前往下载。此开关只控制入口。
+3. **让专项跟随整机状态。** 确认 Kill Switch 的规则或全局保护已经就绪。在专项的「配置线路 → 持续校验」勾选「启用与 Clash Kill Switch 的联动」，保存后启用专项，等出口核验通过再启动应用。两个开关默认都关闭。
+
+整机规则始终有效。请勿让「应用保护」重复接管相同程序或端口。若全局保护阻止 Cage 直接出站，可按[线路配置](https://github.com/makelifeasier/claude-desktop-protection/blob/v1.0.8/docs/setup.md)选择现有上游隧道网卡。默认 Hysteria2 首跳需要支持 UDP 的上游。联动不会自动换节点或增加直连例外。[联动条件与恢复行为](https://github.com/makelifeasier/claude-desktop-protection/blob/v1.0.8/docs/runtime.md#联动接口)
 
 ## 规则保护与自动维护配套核心
 
@@ -172,7 +185,7 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 ## 从源码验证
 
-[v1.8.0 标签](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/tree/v1.8.0)和[源码包](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/mihomo-kill-switch-windows-v1.8.0-source.zip)保留安装器构建时的输入。包内部分说明仍有旧下载提示，请以[本版发布页](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0)和主分支为准。
+[v1.8.0 标签](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/tree/v1.8.0)和[源码包](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/mihomo-kill-switch-windows-v1.8.0-source.zip)对应实测安装器。使用本版前请阅读[发布说明及随包文档更正](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0)。
 
 在干净检出目录使用 Windows PowerShell 5.1、.NET Framework 4.x 编译器。配套核心可按 [core](core/MIHOMO-NOTICE.md) 的上游版本和构建脚本生成。使用已验证的核心时，指定同时包含 `verge-mihomo.exe` 和 `managed-core.sha256` 的目录。
 

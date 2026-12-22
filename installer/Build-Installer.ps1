@@ -7,6 +7,8 @@ $ErrorActionPreference = 'Stop'
 $instDir = $PSScriptRoot
 $cksDir = Split-Path -Parent $instDir
 $outputsDir = Split-Path -Parent $cksDir
+$documentCheck = Join-Path $cksDir 'tools\Test-ReleaseDocuments.ps1'
+& $documentCheck
 $zipPath = if ($PayloadZip) { (Resolve-Path -LiteralPath $PayloadZip).Path } else { Join-Path $outputsDir 'Clash-Kill-Switch-1.8.0-Windows.zip' }
 $outExe = if ($OutputExe) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputExe) } else { Join-Path $outputsDir 'Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe' }
 $outSha = "$outExe.sha256"
@@ -57,6 +59,13 @@ try {
         throw ("csc.exe failed:`n" + ($out | Out-String))
     }
 
+    # Check what csc actually embedded, including externally supplied payload ZIPs.
+    if ($PSVersionTable.PSEdition -eq 'Desktop') {
+        & $documentCheck -Installer $outExe
+    } else {
+        & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NonInteractive -NoProfile -File $documentCheck -Installer $outExe
+        if ($LASTEXITCODE -ne 0) { throw 'Embedded document check failed.' }
+    }
     $hash = (Get-FileHash -LiteralPath $outExe -Algorithm SHA256).Hash.ToLowerInvariant()
     Set-Content -LiteralPath $outSha -Value "$hash  $([IO.Path]::GetFileName($outExe))" -Encoding ASCII
     $bytes = (Get-Item -LiteralPath $outExe).Length
