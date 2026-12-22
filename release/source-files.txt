@@ -2,6 +2,7 @@
 .github/workflows/assurance.yml
 .github/workflows/core-candidate.yml
 .github/workflows/release-sync.yml
+.github/workflows/update-expiry.yml
 .github/workflows/windows.yml
 .gitignore
 AppProtection.ps1
@@ -29,6 +30,8 @@ core/Mihomo-v1.19.33-interlock.patch
 core/Mihomo-v1.19.35-interlock.patch
 core/New-CorrespondingSource.ps1
 core/UPDATES.md
+core/packsource/main.go
+core/packsource/main_test.go
 docs/acceptance/v1.8.0.json
 docs/acceptance/v1.8.0.md
 docs/acceptance/v1.8.0.zh-CN.md
@@ -58,6 +61,7 @@ formal/Test-Refinement.ps1
 installer/Build-Installer.ps1
 installer/Build-Package.ps1
 installer/Installer.cs
+installer/Invoke-ReleaseCompiler.ps1
 installer/Maintenance.cs
 installer/Recovery.md
 installer/app.manifest
@@ -103,6 +107,7 @@ tests/Test-ActivationHold.ps1
 tests/Test-AppGuard.ps1
 tests/Test-AppProtection.ps1
 tests/Test-AppUpdates.ps1
+tests/Test-BuildProvenance.ps1
 tests/Test-ConsoleHold.ps1
 tests/Test-CoreCandidate.ps1
 tests/Test-CoreUpdates.ps1
@@ -115,11 +120,13 @@ tests/Test-MaintenanceTray.ps1
 tests/Test-ManagedCore.ps1
 tests/Test-ModeReadback.ps1
 tests/Test-Privacy.ps1
+tests/Test-ReproduciblePackage.ps1
 tests/Test-ResidentInstaller.ps1
 tests/Test-ResidentTray.ps1
 tests/Test-RuleCore.ps1
 tests/Test-TrayLayout.ps1
 tests/Test-TrayStartup.ps1
+tests/Test-UpdateExpiry.ps1
 tests/Verify-Offline.ps1
 tests/guest/EchoPeer.cs
 tests/guest/GuestProbe.cs
@@ -133,11 +140,15 @@ tests/public/EARLY.PS1
 tests/public/PAGE.HTM
 tests/public/README.md
 tests/public/RUN.PS1
+tests/public/TRANSITIONS.md
 tests/public/app_score.py
 tests/public/public.cs
 tests/public/score.py
 tests/public/test_activation.py
 tests/public/test_score.py
+tests/public/test_transitions.py
+tests/public/transition_baseline.py
+tests/public/transition_score.py
 tests/public/transport/fixture.go
 tests/public/transport/gateway_linux.go
 tests/public/transport/go.mod
@@ -154,9 +165,12 @@ tools/Build-CoreCandidate.ps1
 tools/New-CoreArchive.ps1
 tools/Sign-AppUpdate.ps1
 tools/Sign-CoreCatalog.ps1
+tools/Test-BuildProvenance.ps1
 tools/Test-Distribution.ps1
 tools/Test-ReleaseDocuments.ps1
 tools/Test-ReleaseSync.ps1
+tools/Test-UpdateExpiry.ps1
+tools/Write-BuildRecord.ps1
 tools/distribution.py
 tools/test_distribution.py
 tools/test_release_documents.py

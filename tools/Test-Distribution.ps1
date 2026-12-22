@@ -123,6 +123,12 @@ try {
     }
     if ($Channel -ne 'Preview') {
         if (!$GuestLog -or !$WitnessLog -or !$TlaJar) { throw 'Public evidence and TLA+ tools are required.' }
+        if ($Channel -eq 'GitHub') {
+            & git -C $root verify-tag "v$($pin.version)"
+            if ($LASTEXITCODE -ne 0) { throw 'Untrusted release tag.' }
+            $review.provenance = & "$PSScriptRoot\Test-BuildProvenance.ps1" -ReleaseDirectory "$stage\dist"
+            if ($review.provenance.result -cne 'PASS') { throw 'Missing build provenance.' }
+        }
         $review.public = 'INCONCLUSIVE'
         & "$root\formal\Invoke-Assurance.ps1" -OfflineDirectory $offline -OutputDirectory "$reports\assurance" -RequirePublic -GuestLog $GuestLog -WitnessLog $WitnessLog -TlaJar $TlaJar -JavaPath $JavaPath -PythonPath $PythonPath
         $proof = Get-Content -LiteralPath "$reports\assurance\summary.json" -Raw -Encoding UTF8 | ConvertFrom-Json

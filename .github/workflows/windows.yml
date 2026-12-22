@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags: ['v*']
 permissions:
   contents: read
 jobs:
@@ -15,14 +16,19 @@ jobs:
       attestations: write
       artifact-metadata: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}\clashkill-dotnet
+        with:
+          dotnet-version: '10.0.301'
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.26.12'
           cache: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: MetaCubeX/mihomo
           ref: af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0
@@ -34,21 +40,27 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $out = Join-Path $env:RUNNER_TEMP 'verified'
           $core = Join-Path $env:RUNNER_TEMP 'core'
+          & python -I -B ./tests/public/test_transitions.py
+          if ($LASTEXITCODE) { throw 'Transition scorer tests failed.' }
+          & python -I -B ./tests/public/transition_baseline.py --loopback --output "$env:RUNNER_TEMP/controls.json"
+          if ($LASTEXITCODE) { throw 'Loopback calibration failed.' }
+          & go test -count=1 ./core/packsource/main.go ./core/packsource/main_test.go
+          if ($LASTEXITCODE) { throw 'Source archiving tests failed.' }
           & ./core/Build-InterlockCore.ps1 -MihomoSource "$pwd/upstream" -GoExe (Get-Command go.exe).Source -OutputDirectory $core
           & powershell.exe -NoProfile -File ./tests/Verify-Offline.ps1 -OutputDirectory $out -ManagedCoreDirectory $core
           if ($LASTEXITCODE) { throw 'Verification failed' }
+          & ./tests/Test-ReproduciblePackage.ps1 -OutputDirectory "$env:RUNNER_TEMP/rebuilt" -ManagedCoreDirectory $core -ReferenceDirectory $out
           & python -I -B ./tools/test_release_documents.py --installer "$out/setup-check.exe"
           if ($LASTEXITCODE) { throw 'Release document regression failed' }
           & ./formal/Invoke-CI.ps1 -OfflineDirectory $out -OutputDirectory ./assurance
           $exe = Get-Item "$out/setup-check.exe"
           $version = $exe.VersionInfo.ProductVersion
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid installer version' }
-          $exe = Rename-Item -LiteralPath $exe.FullName -NewName "Clash-Kill-Switch-v$version-win-x64-Setup.exe" -PassThru
           New-Item -ItemType Directory dist
-          Copy-Item $exe.FullName dist
+          $exe = Copy-Item -LiteralPath $exe.FullName -Destination "dist/Clash-Kill-Switch-v$version-win-x64-Setup.exe" -PassThru
           $hash = (Get-FileHash $exe.FullName).Hash
           "$hash  $($exe.Name)" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: protection-verification
           path: assurance/
@@ -59,22 +71,30 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $core = Join-Path $env:RUNNER_TEMP 'core'
           & ./core/New-CorrespondingSource.ps1 -BuildDirectory $core -GoExe (Get-Command go.exe).Source -OutputDirectory ./source-dist
-      - uses: actions/attest-build-provenance@v3
+          & ./tools/Write-BuildRecord.ps1 -BuildDirectory $core -OfflineDirectory "$env:RUNNER_TEMP/verified" -SourceDirectory ./source-dist -OutputFile "$env:RUNNER_TEMP/build-record.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-record
+          path: |
+            ${{ runner.temp }}/build-record.json
+            ${{ runner.temp }}/rebuilt/hashes.json
+            ${{ runner.temp }}/controls.json
+          if-no-files-found: error
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
           subject-path: |
             dist/*.exe
             source-dist/*.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-x64
           path: dist/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: core-sources
           path: source-dist/
           compression-level: 0
           if-no-files-found: error
-  # CI rebuilds are verification artifacts. Only the exact locally tested package
+  # Only a tagged push with matching pins, verified provenance and full acceptance
   # can enter the release process described in release/README.md.
-

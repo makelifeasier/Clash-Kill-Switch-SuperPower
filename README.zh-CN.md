@@ -203,7 +203,7 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 [v1.9.0 标签](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/tree/v1.9.0)和[源码包](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/mihomo-kill-switch-windows-v1.9.0-source.zip)对应实测安装器。使用本版前请阅读[正式版发布说明](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.9.0)。
 
-在干净检出目录使用 Windows PowerShell 5.1、.NET Framework 4.x 编译器。配套核心可按 [core](core/MIHOMO-NOTICE.md) 的上游版本和构建脚本生成。使用已验证的核心时，指定同时包含 `verge-mihomo.exe` 和 `managed-core.sha256` 的目录。
+构建时请在 Windows x64 干净检出目录使用 Windows PowerShell 5.1、.NET Framework 4.x 和安装在 Program Files 下的 x64 .NET SDK 10.0.301（运行时 10.0.9）。普通用户无需安装 SDK。配套核心可按 [core](core/MIHOMO-NOTICE.md) 的上游版本和构建脚本生成。使用已验证的核心时，指定同时包含 `verge-mihomo.exe` 和 `managed-core.sha256` 的目录。
 
 ```powershell
 .\tests\Verify-Offline.ps1 -OutputDirectory "$PWD\build\offline" -ManagedCoreDirectory C:\build\managed-core

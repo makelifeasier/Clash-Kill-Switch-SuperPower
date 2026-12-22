@@ -1,0 +1,31 @@
+name: Check signed update expiration
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check renewal and rejection cases offline
+        shell: powershell
+        run: ./tests/Test-UpdateExpiry.ps1
+      - name: Verify the public signed catalogs and their remaining validity
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./tools/Test-UpdateExpiry.ps1 -Online | ForEach-Object {
+              $line = "$($_.Name) ($($_.Revision)) expires $($_.ExpiresUtc)"
+              if ($_.WarningDays) {
+                  $line += " - renew now ($($_.WarningDays)-day warning)"
+                  Write-Output "::warning title=Renew signed update metadata::$line"
+              }
+              Write-Output $line
+              Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "- $line" -Encoding UTF8
+          }

@@ -149,7 +149,7 @@ If keeping Clash Verge Rev matters, the combination to look for here is a core t
 
 The [v1.9.0 tag](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/tree/v1.9.0) and [source archive](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/mihomo-kill-switch-windows-v1.9.0-source.zip) match the tested installer inputs. See the [release notes](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.9.0).
 
-Use a clean checkout, Windows PowerShell 5.1 and the .NET Framework 4.x compiler. Build the [managed core](core/MIHOMO-NOTICE.md) first, or supply a verified directory containing `verge-mihomo.exe` and `managed-core.sha256`.
+Build from a clean Windows x64 checkout with Windows PowerShell 5.1, .NET Framework 4.x and the x64 .NET SDK 10.0.301 (runtime 10.0.9) in Program Files. Only builders need the SDK. Build the [managed core](core/MIHOMO-NOTICE.md) first, or supply a verified directory containing `verge-mihomo.exe` and `managed-core.sha256`.
 
 ```powershell
 .\tests\Verify-Offline.ps1 -OutputDirectory "$PWD\build\offline" -ManagedCoreDirectory C:\build\managed-core

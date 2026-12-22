@@ -22,6 +22,17 @@ if ($review.channel -cne 'GitHub' -or $review.package -cne 'PASS' -or $review.pu
     $review.completed -isnot [bool] -or !$review.completed -or $review.releaseEligible -isnot [bool] -or !$review.releaseEligible -or
     $review.version -cne $version -or $setup.VersionInfo.ProductVersion -cne $version -or
     $review.installerSha256 -cne $hash -or $pin.installerSha256 -cne $hash) { throw 'The installer has not passed release verification.' }
+$origin = $review.provenance
+$ref = "refs/tags/v$version"
+$sourceCommit = & git -C $root rev-parse --verify "$ref^{commit}"
+if ($LASTEXITCODE -ne 0 -or $sourceCommit -cnotmatch '^[a-f0-9]{40}$' -or
+    $origin.result -cne 'PASS' -or $origin.sourceRef -cne $ref -or $origin.commit -cne $sourceCommit -or
+    $origin.workflowRun -cnotmatch '^https://github\.com/makelifeasier/Clash-Kill-Switch-SuperPower/actions/runs/[1-9]\d*/attempts/[1-9]\d*$' -or
+    $origin.installerSha256 -cne $hash -or $origin.coreSourceSha256 -cne $pin.coreSourceSha256) {
+    throw 'Missing or inconsistent build provenance receipt.'
+}
+. "$PSScriptRoot\Test-BuildProvenance.ps1" -ReleaseDirectory $ReleaseDirectory
+Assert-LocalSubjects (Get-BuildSubjects $pin) $ReleaseDirectory
 $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 $doc = [ordered]@{schema='clashkill-app-windows-x64-1'; version=$version; size=$setup.Length; sha256=$hash;
     issued=$now; expires=$now+86400*$LifetimeDays}

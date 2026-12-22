@@ -8,6 +8,18 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $OutputDirectory = (Resolve-Path -LiteralPath $OutputDirectory).Path
+# Different .NET runtimes can emit different Deflate streams for the same input.
+# Use the same Windows PowerShell compression library in all Windows build jobs.
+if ($PSVersionTable.PSEdition -ne 'Desktop') {
+    $desktop = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'
+    $desktopArgs = @('-NoProfile', '-NonInteractive', '-File', $PSCommandPath, '-OutputDirectory', $OutputDirectory)
+    if ($ManagedCoreDirectory) {
+        $desktopArgs += @('-ManagedCoreDirectory', (Resolve-Path -LiteralPath $ManagedCoreDirectory).Path)
+    }
+    & $desktop @desktopArgs
+    if ($LASTEXITCODE) { throw 'Windows PowerShell package build failed.' }
+    return
+}
 $stage = Join-Path $OutputDirectory 'payload'
 $inputs = [ordered]@{}
 function Add-RuntimeFiles([string]$directory, [string[]]$names) {
@@ -27,12 +39,17 @@ function Add-RuntimeFiles([string]$directory, [string[]]$names) {
 
 Add-RuntimeFiles $root @('TrayEntry.ps1','Clash-Kill-Switch.ps1','Tray.ps1','TrayView.ps1','AppProtection.ps1','DesktopIntegration.ps1','ManagedCore.ps1','CoreUpdates.ps1','AppUpdates.ps1','KillSwitch.cs','MihomoGuard.ico','README.md','PRIVACY.md','LICENSE')
 $privacy = Join-Path $root 'privacy'
-$csc = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $code = @('PrivacyStore.cs','PrivacyFilters.cs','PrivacyProbe.cs','PrivacyForm.cs') | ForEach-Object { Join-Path $privacy $_ }
-& $csc /nologo /codepage:65001 /target:winexe /optimize+ /platform:x64 /r:System.Drawing.dll /r:System.Windows.Forms.dll `
-    "/out:$OutputDirectory\MihomoPrivacy.exe" "/win32icon:$root\MihomoGuard.ico" "/win32manifest:$PSScriptRoot\app.manifest" `
-    "/resource:$privacy\WebRTC.html,WebRTC.html" "$root\KillSwitch.cs" @code
-if ($LASTEXITCODE) { throw 'Browser privacy panel compilation failed.' }
+$cscArgs = @(
+    '/target:winexe', '/platform:x64',
+    "/out:$OutputDirectory\MihomoPrivacy.exe", "/win32icon:$root\MihomoGuard.ico", "/win32manifest:$PSScriptRoot\app.manifest",
+    '/resource:WebRTC.html,WebRTC.html', "$root\KillSwitch.cs"
+) + $code
+# Avoid interpreting commas in a source path as /resource delimiters.
+Push-Location -LiteralPath $privacy
+try {
+    & "$PSScriptRoot\Invoke-ReleaseCompiler.ps1" -FrameworkReferences 'System.Drawing','System.Windows.Forms' -CompilerArguments $cscArgs
+} finally { Pop-Location }
 Add-RuntimeFiles $OutputDirectory @('MihomoAppGuard.exe','MihomoPrivacy.exe')
 if ($ManagedCoreDirectory) {
     Add-RuntimeFiles $ManagedCoreDirectory @('verge-mihomo.exe','managed-core.sha256')
@@ -62,7 +79,14 @@ Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
 try {
     foreach ($name in $inputs.Keys) {
-        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $stage $name), $name)
+        # CreateEntryFromFile copies the checkout/build time into the ZIP.
+        $entry = $archive.CreateEntry($name, [IO.Compression.CompressionLevel]::Optimal)
+        $entry.LastWriteTime = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+        $inputFile = [IO.File]::OpenRead((Join-Path $stage $name))
+        try {
+            $outputFile = $entry.Open()
+            try { $inputFile.CopyTo($outputFile) } finally { $outputFile.Dispose() }
+        } finally { $inputFile.Dispose() }
     }
 } finally { $archive.Dispose() }
 & (Join-Path $PSScriptRoot 'Build-Installer.ps1') -PayloadZip $zip -OutputExe (Join-Path $OutputDirectory 'setup-check.exe')

@@ -7,6 +7,13 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory
 )
 $ErrorActionPreference = 'Stop'
+# PowerShell editions serialize the bundled dependency JSON differently.
+if ($PSVersionTable.PSEdition -ne 'Desktop') {
+    $desktop = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'
+    & $desktop -NoProfile -NonInteractive -File $PSCommandPath -BuildDirectory $BuildDirectory -GoExe $GoExe -OutputDirectory $OutputDirectory
+    if ($LASTEXITCODE) { throw 'Windows PowerShell source packaging failed.' }
+    return
+}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root = (Resolve-Path -LiteralPath $BuildDirectory).Path
 $out = (New-Item -ItemType Directory -Path $OutputDirectory -Force).FullName
@@ -105,8 +112,29 @@ Using $($info.GoVersion) on Windows x64, run in PowerShell from the unpacked dir
 
 SHA-256 of the unsigned Windows core is $($build.CoreSha256).
 "@
-[IO.File]::WriteAllText((Join-Path $work 'README.md'), $instructions, $utf8)
+[IO.File]::WriteAllText((Join-Path $work 'README.md'), $instructions.Replace([string][char]13, ''), $utf8)
 $archive = Join-Path $out "Mihomo-$($build.Version)-corresponding-source.tar.gz"
-& tar.exe -czf $archive --exclude=source/verge-mihomo.exe -C $work README.md $patch.Name dependency-source-manifest.json module-proxy third-party-notices -C $stage source
-if ($LASTEXITCODE) { throw 'Source archive failed.' }
+# The same pinned Go toolchain also writes tar and gzip. Windows tar otherwise
+# preserves check-out times and directory enumeration order.
+$oldEnv = @{}
+try {
+    foreach ($key in 'GOCACHE','GOTOOLCHAIN','GOENV','GOWORK','GOFLAGS','CGO_ENABLED','GO111MODULE') {
+        $oldEnv[$key] = [Environment]::GetEnvironmentVariable($key)
+    }
+    $env:GOCACHE = Join-Path $root 'go-cache'
+    $env:GOTOOLCHAIN = 'local'
+    $env:GOENV = 'off'
+    $env:GOWORK = 'off'
+    $env:GOFLAGS = ''
+    $env:CGO_ENABLED = '0'
+    $env:GO111MODULE = 'off'
+    $toolVersion = & $GoExe version
+    if ($LASTEXITCODE -or $toolVersion -cne "go version $($info.GoVersion) windows/amd64") {
+        throw 'Archive and core require the same verified Windows Go toolchain.'
+    }
+    & $GoExe run -trimpath (Join-Path $PSScriptRoot 'packsource\main.go') $work (Join-Path $stage 'source') $archive
+    if ($LASTEXITCODE) { throw 'Source archive failed.' }
+} finally {
+    foreach ($key in $oldEnv.Keys) { [Environment]::SetEnvironmentVariable($key,$oldEnv[$key]) }
+}
 Get-FileHash -LiteralPath $archive -Algorithm SHA256
