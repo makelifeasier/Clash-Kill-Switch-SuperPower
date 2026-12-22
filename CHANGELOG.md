@@ -1,10 +1,30 @@
 # Clash Kill Switch
 
-[Releases](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases) · [English setup](installer/Recovery.md) · [简体中文](README.zh-CN.md)
+[Releases](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases) · [English setup](installer/Recovery.md) · [简体中文](README.zh-CN.md)
 
-## v1.8.0 · Local candidate, unpublished
+## v1.8.0
 
-The installer now detects upgrades and repairs. Open maintenance from the tray or Windows Installed Apps. Removal verifies task and shortcut ownership, requests a confirmed original-core restore when necessary and keeps a retry path on file or registration failures. Update checks run in the background. See [maintenance and recovery](installer/Recovery.md).
+**[下载正式版](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0) · [Download for Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe)** · [SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt) · [中文验收报告](docs/acceptance/v1.8.0.zh-CN.md) · [Test report](docs/acceptance/v1.8.0.md)
+
+### 从 v1.5.4 升级
+
+- 规则保护现在可以开启常驻严格保护。适配核心后，常驻策略可随规则和全局切换。重启或失去控制时可以断网待命。规则仍允许命中 DIRECT 的流量直连。
+- 已核验的规则或全局会话可在意外失去 TUN 时尝试恢复和复核。主动关闭 TUN 时不会自动重开。切换可能断开已有连接，恢复可能重启 Verge。
+- 「防护选项」新增 [浏览器隐私和 IPv6 策略](PRIVACY.md)，可分别选择 WebRTC、QUIC、浏览器 DoH、DNS 预取等限制。增加保护历史和托盘启动检查。
+- 安装器识别升级和同版修复。托盘新增「修复或卸载」。支持文件占用后重试、恢复原核心和卸载时清理本程序管理的设置。更新检查在后台进行。
+- 新增自动验收与形式模型。31 个阶段、21 个浏览器样本通过。重启待命期间尝试发送 45,116 次，接收端未观察到外发 IP 包。首次开启到确认阻断之间仍有未采样区间。
+
+**升级提示**　安装器尚未签名。先退出敏感应用并核对校验值，按[安装指南](installer/使用与应急恢复.md)升级，等待目标保护就绪。若卸载提示被挡，请按 Alt+Tab。[Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection/releases/latest) 仍独立安装和维护。
+
+### Changes since v1.5.4
+
+- Always-on now supports Rule and follows protected Rule and Global changes with the matching core. Rule continues to honor DIRECT. Reboot or loss of control can leave the PC offline.
+- Verified sessions can attempt TUN recovery when Verge still requests a tunnel. An intentional shutdown is respected. Recovery may restart Verge. Mode switches close existing proxy connections.
+- Choose [browser privacy and IPv6 options](PRIVACY.md#english), including controls for WebRTC, QUIC, browser DoH and DNS prefetch. Review recent protection history and tray startup checks.
+- Setup recognizes upgrades and same-version repairs. The tray opens repair or removal. Retry after file locks, restore the original core and undo managed settings during removal. Update checks run in the background.
+- New automated tests and formal models. 31 stages and 21 browser samples passed. The reboot standby test recorded 45,116 attempts with zero outbound IP packets. The first few milliseconds of activation remain unsampled.
+
+**Before upgrading**, close sensitive apps, verify the unsigned installer and follow the [setup guide](installer/Recovery.md). Wait for confirmed protection. Use Alt+Tab if the restore prompt is hidden. Claude Desktop Protection remains separate.
 
 ## v1.5.4
 
@@ -62,4 +82,4 @@ Keep the PC within reach. Verify readiness before reopening sensitive apps. Node
 
 **升级提示**　请在电脑前操作，切换会短暂断网。现有防护生效时不会强制换核。等待托盘确认就绪再启动敏感应用。Windows 安装器尚未签名，请先核对 SHA-256。
 
-[安装与应急恢复](installer/使用与应急恢复.md) · [更新机制与签名](core/UPDATES.md) · [历史版本](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
+[安装与应急恢复](installer/使用与应急恢复.md) · [更新机制与签名](core/UPDATES.md) · [历史版本](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases)

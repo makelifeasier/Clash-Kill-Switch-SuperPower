@@ -1,65 +1,73 @@
-# Clash Kill Switch
+# Clash Kill Switch for Windows 11
 
-**English** · [简体中文](README.zh-CN.md)　|　[Website](https://makelifeasier.github.io/mihomo-kill-switch-windows/) · [Setup & recovery](#quick-start) · [Compare 12 tools](#compare-12-tools)
+**English** · [简体中文](README.zh-CN.md) · [Website](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/) · [Quick start](#quick-start) · [Test report](docs/acceptance/v1.8.0.md) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com) · [Guestbook](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)
 
-**Local candidate v1.8.0** adds [repair and safe removal](installer/Recovery.md) and checks for updates in the background.
+**Keep Clash Verge Rev’s split routing and block unintended direct traffic if TUN fails.** Clash Kill Switch uses Windows Filtering Platform (WFP) to restrict outbound traffic. In v1.8.0, Always-on works in both Rule and Global. During a protected switch, traffic stops until the mode, proxy selection, tunnel and filters agree.
 
-[Browser WebRTC, QUIC, DNS, update checks and IPv6 controls](PRIVACY.md) are in the v1.8.0 development preview. The stable download below predates these controls.
+**[Download v1.8.0 for Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe)** · [SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt) · [Release notes and source](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0) · [Setup and recovery](installer/Recovery.md)
 
-**Your proxy is still connected. Your exit IP just changed. Should your app stay online?**
+Official builds are free under [GPLv3](LICENSE). The Windows installer is unsigned. Check the hash before running it. Bring your own proxy. **Rule honors DIRECT**, so matching sites may see your direct IP. For a fixed upstream, use Global with upstream IP pinning and packet filtering enabled.
 
-Clash Kill Switch gives Windows 11 users two ways to protect traffic in Clash Verge Rev. **Block traffic before a routing change** with a managed Mihomo core. **Make a verified exit IP a condition for app access** with a separate, service-managed proxy. You can use either feature on its own.
+## Is this the right tool?
 
-[**Download for Windows x64 · v1.5.4**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/SHA256SUMS.txt) · [Release notes & source](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4) · [GPLv3](LICENSE)
+| Your priority | Consider | Trade-off |
+| --- | --- | --- |
+| Keep using Clash Verge Rev and switch between split routing and Global | **Clash Kill Switch** can follow both modes and stay offline between verified sessions | Rule needs the companion core. Switching closes old proxy connections and may interrupt remote access |
+| Check the country or IP of your Clash exit when engaging protection | [clash-egress-guard](https://github.com/tweetyluckless/clash-egress-guard) checks the exit and tests a service stop | Our whole-PC modes do not verify the exit of each connection. Strict checks for selected apps require a dedicated proxy |
+| Write Windows firewall rules or inspect connections by app | [simplewall](https://github.com/henrypp/simplewall) offers a WFP rule editor. [Portmaster](https://safing.io/) provides connection monitoring and app rules | Our diagnostics focus on protection state changes and keep a limited history |
+| Use a VPN service with its own kill switch | [Mullvad VPN](https://mullvad.net/en/help/using-mullvad-vpn-app) offers a built-in kill switch and optional Lockdown mode | Clash Kill Switch supplies no VPN servers or subscriptions |
 
-The installer is unsigned. Verify its SHA-256 before running it. Protection is off on first launch.
+These are documented capabilities. There was no head-to-head benchmark. [Compare 12 implementations](#compare-12-tools)
 
-[**Faster Rule and Global switching without a restart.** See the Windows 11 timings and what they measure.](#windows-11-test-results)
+## What changed since v1.5.4?
 
-<img src="docs/images/protection-en.png" width="540" alt="English Clash Kill Switch panel showing Rule protection, TUN status and the Switch to Global button">
-
-*Clash Kill Switch v1.5.4 with a simulated Rule session. The blue button shows which mode you can switch to.* [Options](docs/images/options-en.png) · [Appearance](docs/images/appearance-en.png) · [中文界面](docs/images/protection-zh.png)
+- **Always-on now works with Rule.** The previous stable version required Global for Always-on. With the matching core, protection can follow Rule and Global while keeping your proxy selection. A reboot or loss of control can leave the PC in offline standby. Restart-free mode switching already existed.
+- **Recovery after a TUN failure.** If protection was ready and Verge still requests TUN, the tray can block traffic, try to restore TUN and verify the result. It respects an intentional shutdown. Recovery may restart Verge.
+- **Separate browser and IPv6 controls.** Set WebRTC policy per browser and control QUIC, browser DoH and DNS prefetch independently. Review [IPv6 options and rollback](PRIVACY.md#english) before changing Windows settings.
+- **Repair and retry removal.** Use **Repair or uninstall** in the tray. If files are busy, close the program holding them and retry. Restore the original core when prompted. [Changelog](CHANGELOG.md)
 
 ## What happens when something breaks?
 
-| Event | What Clash Kill Switch does | What you need |
-| --- | --- | --- |
-| A tunnel drops | **Global** restricts direct traffic over physical adapters and pins the proxy to its selected upstream. | TUN, a fixed proxy, upstream IP pinning and packet blocking. A stock core can work here. |
-| You switch between Rule and Global | The [managed core](core/Mihomo-v1.19.35-interlock.patch) asks for a network block before protected changes. Traffic resumes after the saved mode, running core, TUN and Windows Filtering Platform (WFP) filters agree. | Set GLOBAL to a fixed proxy. Clash Kill Switch uses the Verge 2.6.0 tray menu. The app, service and core stay running. Existing proxy connections close, so remote sessions may disconnect. |
-| The proxy stays up but its exit changes | **Strict app protection** grants temporary access after two consecutive successful checks. On the first mismatch or timeout the service attempts to revoke access and stop the old proxy. | Selected apps, service hosting, a dedicated proxy, a TCP first hop and an expected IP. [See the implementation](service/AppGuard.Strict.cs). |
-| Windows restarts before your proxy is ready | **Always-on** can keep the PC offline across sign-ins, tray exits and reboots. | Local access for recovery. Optional. The v1.8.0 preview supports both Rule and Global. The stable download supports Global only. |
-
 ### Windows 11 test results
 
-On one Windows 11 PC with Clash Verge Rev 2.6.0, both v1.5.4 candidates switched modes faster on average than the installed v1.5.3 baseline. Each cell averages two switches, timed from queuing the confirmed action until the temporary block lifted. The timer excludes the confirmation dialog, screen drawing, independent follow-up checks and public HTTPS requests.
+[The v1.8.0 report](docs/acceptance/v1.8.0.md) covers 31 stages, 224 protocol checks and 21 browser samples. Across a reboot in offline standby, the independent receiver observed **zero outbound IP packets during 45,116 send attempts**. Communication worked again after standby. Two isolated VMs on one physical PC used live public IPv4 and IPv6 controls.
 
-| Switch | v1.5.3 | First candidate | Final candidate | Reduction vs. v1.5.3 |
-| --- | ---: | ---: | ---: | ---: |
-| Rule → Global | 4.809 s | 3.890 s | 4.068 s | 15.4% |
-| Global → Rule | 4.272 s | 3.377 s | 3.277 s | 23.3% |
-
-The first candidate avoided repeated hashing of the same open core file. The final candidate also lets the firewall inspection run alongside status checks. The second change gave mixed results across directions. With only two samples each, the figures cannot predict performance on another PC.
-
-All 12 switches preserved the proxy selection and kept the client, service and core running. All 28 IPv4 HTTPS requests succeeded on the first try. Existing proxy connections still close during the brief network block. These tests ran on physical hardware only and did not cover public IPv6, QUIC or continuous packet capture. [Test results and limitations](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4) · [Separate guest test plan](tests/guest/README.md)
+The first block was confirmed in 5.69 ms. No probe started a send during that short interval, so it remains unmeasured. **Wait for protection to become ready before starting a sensitive app.**
 
 ## Quick start
 
-Use Windows 11 x64 and Windows PowerShell 5.1. The bundled service core targets **Clash Verge Rev 2.6.0 with Mihomo v1.19.35**. The approved 2.5.10 / v1.19.33 combination is available on demand.
+1. **Prepare Verge.** On Windows 11 x64, check that your proxy works and turn on TUN. Use Rule for split routing. For Global, select a fixed proxy in GLOBAL. The bundled service core targets **Clash Verge Rev 2.6.0 / Mihomo v1.19.35**.
+2. **Check and install.** Download the [installer](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe) and [checksums](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt). Open PowerShell in Downloads and run the command below. Match the hash to the installer’s filename. If it matches, run Setup, confirm the administrator prompt and keep the default dedicated folder.
+3. **Turn protection on.** A fresh install starts with protection off. Close sensitive apps. Open the tray’s Protection tab and select Rule or Global to match Verge. The first core change may prompt for approval and restart Verge once. Wait for the chosen mode to be active. Enable Always-on separately if you need protection across reboots.
 
-1. Download the [installer](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe) and [checksums](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/SHA256SUMS.txt). Compare the output below with the matching filename. Stop if the values differ. [Signing policy](SIGNING.md)
+```powershell
+Get-FileHash .\Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe -Algorithm SHA256
+```
 
-   ```powershell
-   Get-FileHash .\Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe -Algorithm SHA256
-   ```
+Stop if the hash differs. If the PC stays offline, keep sensitive apps closed and check the proxy, TUN, companion core and Verge tray menu. During removal, use **Alt+Tab** if the restore prompt is behind another window. Releasing Always-on can immediately allow direct access. [Recovery](installer/Recovery.md) · [Signing policy](SIGNING.md)
 
-2. Install in a dedicated folder under Program Files. Save your work and close sensitive apps. Work at the PC, since core changes can disconnect a remote session.
-3. For split routing, select **Rule** in Clash Verge Rev and enable TUN. Choose **Select Rule Protection** in the tray. Review the prompt before changing the core. Replacing the core backs up the original and restarts Clash Verge Rev.
-4. Wait for **Rule protection active**. Set GLOBAL to a fixed proxy, keep upstream pinning and packet blocking enabled, then choose **Switch to Global**. Use **Switch to Rule** to return. Both actions use the Verge tray menu and briefly block traffic. Windows may briefly show hidden tray icons.
-5. If the switch fails, leave the block in place. Close open menus, check the Verge tray icon, TUN, the managed core and your fixed proxy, then retry or return to the previous mode.
+<img src="docs/images/protection-en.png" width="540" alt="Protection tab with Rule, Global and Always-on controls">
+
+*Preview with simulated status.* [Options](docs/images/options-en.png) · [Appearance](docs/images/appearance-en.png)
+
+## Features and Claude Desktop Protection
+
+| What to protect | What to use |
+| --- | --- |
+| Whole PC | Rule retains split routing. Global can pin the upstream. With optional Always-on, ending a session enters offline standby |
+| A particular EXE or MSIX app | Set up a dedicated proxy and first hop in App Protection. Strict mode needs two matching exit checks to grant temporary access. The exit can change between checks |
+| Chrome, Edge, Brave or Firefox | Choose browser policies under Options. WebRTC restrictions can affect calls and meetings |
+| Claude Desktop, its helpers and a dedicated Firefox | Install [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection/releases/latest) separately. Each tool works on its own and has its own settings and updates |
+
+### Claude Desktop
+
+Only need Claude protection? Install the separate tool. Its current [setup guide](https://github.com/makelifeasier/claude-desktop-protection/blob/main/docs/setup.md) covers ClaudeCage, a dedicated Mihomo instance and Node.js. An optional shortcut under **Options** opens the companion panel or offers its download page. The companion owns Claude’s route, exit checks, launcher and dedicated Firefox. When both tools run, whole-PC rules still apply. The shortcut grants no direct access.
+
+## Operating details
 
 **Language.** Setup and the tray default to English on non-Chinese Windows installations. To switch manually, open **Appearance** (界面设置), select **English** under **Display language** (界面语言), then **Save appearance** (保存界面设置). The change takes effect on the next launch. There is no need to interrupt a protection session.
 
-**TUN recovery in the v1.8.0 preview.** If Verge still requests TUN but the adapter or route remains unavailable, the tray can try to restore it under a traffic block. This requires an active, verified Rule or Global session with a compatible managed core. Global also requires a pinned upstream and packet filtering. Verge may restart during recovery. The tray checks the original mode, proxy selection and filters before lifting the block. It leaves a deliberately disabled TUN alone and limits automatic attempts to one per incident with a five-minute cooldown.
+**TUN recovery in v1.8.0.** If Verge still requests TUN but the adapter or route remains unavailable, the tray can try to restore it under a traffic block. This requires an active, verified Rule or Global session with a compatible managed core. Global also requires a pinned upstream and packet filtering. Verge may restart during recovery. The tray checks the original mode, proxy selection and filters before lifting the block. It leaves a deliberately disabled TUN alone and limits automatic attempts to one per incident with a five-minute cooldown.
 
 ### Keep the right core after a client update
 
@@ -81,27 +89,21 @@ Global and Rule protection do not require public IP probes. Without a confirmed 
 
 ### Always-on and recovery
 
-Use **Always-on** locally with upstream IP pinning and packet blocking enabled and direct LAN access disabled. The v1.8.0 preview can enable Always-on with an existing verified Rule or Global session. Disabling the mode enters offline standby. Verify the selected mode again after a reboot. DNS or address assignment can be limited while offline.
+Use **Always-on** locally with upstream IP pinning and packet blocking enabled and direct LAN access disabled. Version 1.8.0 can enable Always-on with an existing verified Rule or Global session. Disabling the mode enters offline standby. Verify the selected mode again after a reboot. DNS or address assignment can be limited while offline.
 
-**Automatic switching in the local preview.** With the matching bundled core and TUN, changing between Rule and Global in Clash Verge Rev 2.6.0 also changes protection. The core requests a block first. The tray checks the saved mode, live mode, selected proxy and Windows filters before releasing traffic. Keep a fixed proxy selected in GLOBAL. The initial core upgrade restarts Verge once. Changing modes closes old connections without restarting Verge.
+**Automatic switching.** With the matching bundled core and TUN, changing between Rule and Global in Clash Verge Rev 2.6.0 also changes protection. The core requests a block first. The tray checks the saved mode, live mode, selected proxy and Windows filters before releasing traffic. Keep a fixed proxy selected in GLOBAL. The initial core upgrade restarts Verge once. Changing modes closes old connections without restarting Verge.
 
 Global pins the upstream. Rule lets the verified Mihomo core route traffic. DIRECT destinations can see the direct address. Both always-on modes block physical IPv6. The Rule lease ends with the service and the Global lease ends with the tray session. A new network adapter may need a fresh handoff. Check **Diagnostics → Protection History** for the most recent 24 service state changes. Entries stay in memory and exclude addresses, sites and proxy names.
 
 Close sensitive apps before restoring ordinary connectivity. Use the tray to disable the relevant protection. If the tray is unavailable, the **Release Resident Strict Protection** Start menu shortcut, when installed, removes the always-on block. This can immediately allow direct traffic. Other filters may still apply. [Detailed recovery instructions](installer/Recovery.md)
 
-### Claude Desktop
-
-[Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection/releases/latest) is a separate download. Enable its optional shortcut under **Options**. Migrate any legacy domain filters, browser associations and app policies before using it. Clash Kill Switch does not install Firefox. [Migration notes](installer/Recovery.md#upgrading-from-older-versions)
-
-<a name="同类项目对比"></a>
-
 ## Compare 12 tools
 
-A tunnel check can tell you when TUN disappears. An exit-IP check can catch a different failure while TUN is still up. The table compares the documented behavior of **v1.4.3** with twelve projects as reviewed on December 16, 2026. Each project links to the reviewed source snapshot. Omitted features are unknown. The projects have different defaults and platforms, and these are not head-to-head performance results.
+Our row covers v1.8.0. The other rows link to the source snapshots reviewed on December 16, 2026. Platforms and defaults differ. Consult each project for features outside this table.
 
 | Project | Scope | Approach |
 | --- | --- | --- |
-| **Clash Kill Switch** | Clash Verge Rev, whole PC and selected apps | Requests a block before protected configuration changes. Grants temporary app access after exit checks. Can block traffic during boot. |
+| **Clash Kill Switch** | Clash Verge Rev, whole PC and selected apps | Requests a block before protected configuration changes. Grants temporary app access after exit checks. Supports Always-on in Rule and Global. |
 | [clash-egress-guard](https://github.com/tweetyluckless/clash-egress-guard/blob/cb4cdca848523623bfc5a85c5452cea87353ea2e/README.md) | Clash Verge Rev, whole PC | Pins the exit and rejects UDP in protected mode. Checks the exit when protection resumes and tests a service stop. |
 | [daemon-killer](https://github.com/zhousiru/daemon-killer/blob/6257425febfbe8de2dfa21661b4d819e3d1208e7/README.md) | Clash TUN and physical adapters | Rules survive daemon exit. Windows exempts the core by path and allows DIRECT routing. |
 | [ProxyGauge](https://github.com/ValenLan/ProxyGauge/blob/84e08fe3155a8c98b944eeda3a7eabedec049dac/README.md) | Per Windows user, including ARM64 | Cross-checks multiple IP sources, supports a second exit for diagnostics and retains persistent rules after the UI closes. |
@@ -119,10 +121,16 @@ If keeping Clash Verge Rev matters, the combination to look for here is a core t
 
 ## Build and verify
 
+The [v1.8.0 tag](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/tree/v1.8.0) and [source archive](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/mihomo-kill-switch-windows-v1.8.0-source.zip) retain the original build inputs. For current links use the [release page](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0) or main branch. Some bundled documents still reference the prior version.
+
 Use a clean checkout, Windows PowerShell 5.1 and the .NET Framework 4.x compiler. Build the [managed core](core/MIHOMO-NOTICE.md) first, or supply a verified directory containing `verge-mihomo.exe` and `managed-core.sha256`.
 
 ```powershell
 .\tests\Verify-Offline.ps1 -OutputDirectory "$PWD\build\offline" -ManagedCoreDirectory C:\build\managed-core
 ```
 
-The offline checks build `payload-check.zip` and `setup-check.exe` and write `verify-offline.json`. They do not install the service or modify WFP. Official builds are free. Third parties may redistribute under [GPLv3](LICENSE). [Report an issue](https://github.com/makelifeasier/mihomo-kill-switch-windows/issues) without posting private configuration or subscription URLs.
+The offline checks build `payload-check.zip` and `setup-check.exe` and write `verify-offline.json`. They do not install the service or modify WFP. Official builds are free. Third parties may redistribute under [GPLv3](LICENSE). [Report an issue](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/issues) without posting private configuration or subscription URLs.
+
+## Questions and feedback
+
+[Leave a message](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1) in English or Chinese, [ask a setup question](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/categories/q-a) or [report a bug](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/issues). Posts are public. Please keep subscription links, tokens, IP addresses and raw logs out of posts and screenshots.

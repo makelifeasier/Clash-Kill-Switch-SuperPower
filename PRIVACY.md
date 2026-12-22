@@ -1,6 +1,6 @@
 # 隐私保护 · Privacy controls
 
-适用于 v1.8.0 本地预览版。首次运行沿用原有网络防护，四个浏览器均为「关闭」。打开「防护选项」即可进入「浏览器隐私保护」或「IPv6 防护策略」。每项单独应用，关闭窗口不会撤销。修改前请结束通话和敏感传输。
+适用于 v1.8.0。首次运行沿用原有网络防护，四个浏览器均为「关闭」。打开「防护选项」即可进入「浏览器隐私保护」或「IPv6 防护策略」。每项单独应用，关闭窗口不会撤销。修改前请结束通话和敏感传输。
 
 ## 浏览器
 
@@ -53,7 +53,7 @@ Firefox 完整安装包升级时可能删除安装目录内的 `distribution\pol
 
 ## English
 
-In the v1.8.0 local preview, open **Options → Browser privacy** or **IPv6 protection**. Defaults keep the existing mode rules and leave browsers alone. Each Apply button commits its own changes. Settings persist independently of the tray.
+In v1.8.0, open **Options → Browser privacy** or **IPv6 protection**. Defaults keep the existing mode rules and leave browsers alone. Each Apply button commits its own changes. Settings persist independently of the tray.
 
 - Standard Chrome, Edge and Brave policies restrict non-proxied WebRTC UDP for all users. Strict also blocks new UDP traffic for the displayed executable path, including QUIC, local networks and loopback. TCP remains possible. Standard Firefox suppresses local candidates and requires a proxy. Strict disables peer connections. Calls and file transfers can fail. Only standard Program Files installations are targeted. Dedicated Claude Firefox is excluded.
 - Compare a baseline with a fresh test after fully restarting the browser. Paste **Copy local test URL** into the selected browser within two minutes. Check the policy page listed above. The page tests loopback STUN and ICE locally. Absence of packets or literal candidates is inconclusive for public traffic.

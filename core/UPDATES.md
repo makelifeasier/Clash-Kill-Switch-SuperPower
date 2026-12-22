@@ -2,7 +2,7 @@
 
 ## 客户端
 
-v1.5.4 可离线适配内置组合。使用配套核心时，规则保护与全局保护之间的切换通过 Clash Verge Rev 的托盘菜单完成，无需重启。更换或恢复核心仍会重启 Clash Verge Rev。其他组合在按需授权或启用跨版维护后从[项目官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/core-v1.json)获取签名清单。下载请求只包含固定的清单地址或指定版本的 GitHub 资产地址，无需发送节点、订阅或配置。GitHub 可以看到正常下载请求的来源地址。
+v1.8.0 可离线适配内置组合。使用配套核心时，规则保护与全局保护之间的切换通过 Clash Verge Rev 的托盘菜单完成，无需重启。更换或恢复核心仍会重启 Clash Verge Rev。其他组合在按需授权或启用跨版维护后从[项目官网](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/core-v1.json)获取签名清单。下载请求只包含固定的清单地址或指定版本的 GitHub 资产地址，无需发送节点、订阅或配置。GitHub 可以看到正常下载请求的来源地址。
 
 旧设置仅允许恢复同一核准组合。跨版本自动维护要求以前成功启用过配套核心、当前是更高版本的官方原核心、用户已确认并且没有保护任务。手动恢复、检测到客户端降级、服务核心身份不符或尚未完成恢复时，不自动覆盖。托盘发现有新组合后按需检查，失败后延迟重试。清单过期不撤销正在运行的核心。
 
@@ -16,6 +16,9 @@ v1.5.4 可离线适配内置组合。使用配套核心时，规则保护与全�
 4. 仅在受信任的 Windows 签名账户使用 Windows PowerShell 5.1 运行 tools/Sign-CoreCatalog.ps1 -Entries entries.json -OutputFile next.json -PreviousCatalog core-v1.json -Serial 2。示例序号适用于第一次续签，此后必须逐次增加。默认有效期 120 天，最长 180 天。请在到期前续签，即使支持列表不变。签名密钥由本机 Windows 密钥存储保护，不放进仓库或 CI。密钥丢失须用新版安装器更新固定公钥。
 5. 先发布资产并逐一回读，再把相同的清单字节发布到 gh-pages 根目录的 core-v1.json。核对网站、主分支、版本标签、Release、下载链接、SHA256SUMS.txt、签名清单和对应源码。撤回错误条目时发布更高序号清单，避免回放旧文件。撤回不会终止已运行进程。
 
-[内置核心对应源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/Mihomo-v1.19.35-clashkill-corresponding-source.tar.gz) · [旧核心对应源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.3.0/Mihomo-v1.19.33-clashkill-corresponding-source.tar.gz)
+[内置核心对应源码](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Mihomo-v1.19.35-clashkill-corresponding-source.tar.gz) · [旧核心对应源码](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.3.0/Mihomo-v1.19.33-clashkill-corresponding-source.tar.gz)
 
-发布前及下载回读后，用 Windows PowerShell 5.1 运行 tools/Test-ReleaseSync.ps1 -Version 1.5.4 -ReleaseDirectory <安装包与完整资产目录> -SiteDirectory <网站目录>。网站目录需包含 index.html、zh/index.html、images 下六张预览图及 core-v1.json。此命令核对中英文文档、下载与校验链接、预览图、安装器版本、清单签名和全部发行校验值。
+发布前及下载回读后，用 Windows PowerShell 5.1 运行 tools/Test-ReleaseSync.ps1 -Version 1.8.0 -ReleaseDirectory <安装包与完整资产目录> -SiteDirectory <网站目录>。网站目录需包含 index.html、zh/index.html、images 下六张预览图及 core-v1.json。此命令核对中英文文档、下载与校验链接、预览图、安装器版本、清单签名和全部发行校验值。
+
+
+v1.8.0 内置的更新器仍读取更名前的 GitHub Pages 路径。该兼容入口与[现官网签名目录](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/core-v1.json)必须提供同一份有效的已签名文件。更新站点时请同时核对两处摘要。

@@ -1,66 +1,78 @@
-# Clash Kill Switch
+# Clash Kill Switch · Windows 11 上的 Clash 断线保护
 
-[English](README.md) · **简体中文**　|　[中文官网](https://makelifeasier.github.io/mihomo-kill-switch-windows/zh/) · [安装与恢复](installer/使用与应急恢复.md) · [12 款同类工具对比](#同类项目对比)
+[English](README.md) · **简体中文** · [官网](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/) · [三步安装](#开始使用) · [验收报告](docs/acceptance/v1.8.0.zh-CN.md) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com) · [留言板](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)
 
-**本地候选版 v1.8.0** 新增[修复与安全卸载](installer/使用与应急恢复.md)，检查更新改为后台执行。
+**想保留 Clash Verge Rev 的规则分流，又担心 TUN 掉线后应用悄悄直连？** Clash Kill Switch 用 Windows 筛选平台（WFP）限制出站流量。v1.8.0 可以让规则和全局共用常驻保护。切换时先断流，确认模式、节点、TUN 和过滤规则一致后再联网。
 
-[v1.8.0 开发预览 · 浏览器 WebRTC、QUIC、DNS、更新复查和 IPv6 选项](PRIVACY.md) 仅在新构建中提供。下方下载仍为稳定版。
+**[下载 v1.8.0 · Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe)**　[SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt) · [更新说明与源码](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0) · [安装与恢复](installer/使用与应急恢复.md)
 
-**代理还在线，出口 IP 却变了。你会让应用继续联网吗？**
+官方版本永久免费，按 [GPLv3](LICENSE) 开源。Windows 安装器未签名，运行前请校验。你需要自己的代理线路。**规则模式会执行 DIRECT**，命中直连规则的目标可能看到你的直连 IP。希望所有公网流量只走指定上游，请用全局保护并保持上游 IP 锁定和包层拦截。
 
-Clash Kill Switch 把保护做到了两个关键时刻。切换 Clash Verge Rev 路由模式时，**先阻断流量，再让 Mihomo 改配置**。指定应用必须走固定出口时，**连续两次核验通过，才临时放行**。整机保护和应用保护可分别启用。
+## 适合我吗？
 
-[**下载 Windows 11 x64 安装包 · v1.5.4**](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/Clash-Kill-Switch-v1.5.4-win-x64-Setup.exe)　[SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/v1.5.4/SHA256SUMS.txt) · [更新说明与源码](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4) · [GPLv3](LICENSE)
+| 你最在意的事 | 建议 | 需要接受的取舍 |
+| --- | --- | --- |
+| 已经使用 Clash Verge Rev，想在分流与全局之间切换 | **Clash Kill Switch**。常驻保护随模式切换，失去接管时断网待命 | 规则保护需要配套核心。切换会断开旧代理连接，远程会话可能中断 |
+| 主要想在启用保护时核对 Clash 出口国家或 IP | [clash-egress-guard](https://github.com/tweetyluckless/clash-egress-guard) 的保护流程会核验出口，并做停服务测试 | 本项目整机模式不自动核验每条连接的公网出口。需要固定应用出口时另配专用代理 |
+| 自己维护 Windows 防火墙规则，或想按应用查看每条连接 | [simplewall](https://github.com/henrypp/simplewall) 提供 WFP 规则编辑，[Portmaster](https://safing.io/) 提供连接监视和按应用控制 | 本项目侧重 Clash 的模式切换和故障阻断，诊断页只保留有限的状态历史 |
+| 想使用带断线保护的现成 VPN 服务 | [Mullvad VPN](https://mullvad.net/en/help/using-mullvad-vpn-app) 自带断线保护和可选 Lockdown | 本项目不提供 VPN 节点，也不替你配置订阅 |
 
-[**规则与全局保护免重启切换提速。** 查看 Windows 11 实机对照数据和计时范围。](#保护真正生效了吗)
+以上按项目文档比较使用场景，未做同环境性能排名。[另看 12 款工具的实现对比](#同类项目对比)
 
-<img src="docs/images/protection-zh.png" width="540" alt="Clash Kill Switch 中文界面，规则保护、TUN 与切换到全局保护按钮">
+## 从 v1.5.4 升级能得到什么？
 
-*Clash Kill Switch v1.5.4 界面预览，使用模拟状态。蓝色按钮标明可切换到的保护模式。* [防护选项](docs/images/options-zh.png) · [界面设置](docs/images/appearance-zh.png) · [English UI](docs/images/protection-en.png)
-
-安装器和托盘默认跟随系统语言。托盘可在「界面设置 → 界面语言」选择简体中文或 English，保存后下次打开程序生效，无需中断当前保护。
+- **规则模式也能常驻。** 上一正式版的常驻保护与规则保护互斥。现在匹配配套核心后，可在规则和全局之间来回切换，保持原节点。重启或失去接管时，常驻保护可以继续断网待命。日常免重启切换在旧版已支持。
+- **TUN 意外失效后可自动尝试恢复。** 保护已就绪且 Verge 仍要求开启 TUN 时，先阻断再恢复并复核。你主动关闭 TUN 时不会自动打开。恢复过程中可能重启 Verge。
+- **浏览器和 IPv6 单独设置。** 可按浏览器配置 WebRTC，并分别控制 QUIC、浏览器 DoH 和 DNS 预取。可选 IPv6 策略与整机保护分开管理。[支持范围与撤销方法](PRIVACY.md)
+- **可以修复安装和重试卸载。** 托盘新增「修复或卸载」。文件被占用时关闭相应程序后重试，使用配套核心时按提示恢复原核心。[完整更新记录](CHANGELOG.md)
 
 ## 保护真正生效了吗？
 
-在同一台 Windows 11 实机上，使用 Clash Verge Rev 2.6.0 对比已安装的 v1.5.3 和两版 v1.5.4 候选代码。各方向每版测两次，表中为平均用时。从确认后托盘操作入队开始计时，到解除临时阻断为止。用户确认、界面绘制、放行后的独立复核和公网 HTTPS 请求均不计入。
+[本版验收](docs/acceptance/v1.8.0.zh-CN.md)覆盖 31 个阶段、224 项协议检查和 21 个浏览器样本。重启待命期间，四路探针尝试发送 **45,116 次**，独立接收端观察到 **0 个外发 IP 包**，解除待命后的通信对照成功。测试使用同一物理电脑上的两台隔离虚拟机，含真实公网 IPv4 和 IPv6 对照。
 
-| 切换方向 | v1.5.3 | 首轮候选 | 最终候选 | 最终候选较 v1.5.3 缩短 |
-| --- | ---: | ---: | ---: | ---: |
-| 规则 → 全局 | 4.809 秒 | 3.890 秒 | 4.068 秒 | 15.4% |
-| 全局 → 规则 | 4.272 秒 | 3.377 秒 | 3.277 秒 | 23.3% |
+首次开启约 5.69 毫秒确认阻断，这一小段时间恰好没有探针发起发送。已发出的数据无法收回，**请等保护就绪后再打开敏感应用**。
 
-首轮候选减少对同一核心文件的重复哈希计算，最终候选还允许防火墙巡检与状态检查并行。后一项改动在两个方向的结果有快有慢，样本不足以证明它能稳定提速。
+## 开始使用
 
-12 次切换均保留原节点，客户端、服务和核心均未重启，28 次 IPv4 HTTPS 请求均首次成功。切换时仍会短暂断网并关闭已有代理连接。本轮只在实体电脑上测试，未覆盖公网 IPv6、QUIC 或持续抓包。[完整测试记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.5.4)
+1. **准备 Clash。** 在 Windows 11 x64 上打开 Clash Verge Rev，确认线路可用，开启 TUN。日常分流选 Rule，需要全局时给 GLOBAL 选一个固定节点。本版内置适配 **Verge 2.6.0 / Mihomo v1.19.35** 的服务核心。
+2. **校验并安装。** 下载 [安装器](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe) 和 [校验清单](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt)。在下载文件夹打开 PowerShell，运行下方命令，对照同名文件的 SHA-256。一致后双击安装器，确认管理员提示，安装到默认独立目录。
+3. **打开保护。** 首次安装默认关闭。退出敏感应用，打开托盘「保护」，按当前模式选「选择规则保护」或全局保护。首次适配可能需要确认并重启 Verge 一次。看到目标保护已开启再使用应用。需要跨重启保护时，再开启「常驻严格保护」。
 
-- **先拦截，再切换。** 当路由配置变更触发联锁时，配套 Mihomo 内核会先请求服务阻断流量，确认后才应用变更。变更后核对运行模式、TUN 和防火墙状态，再按策略放行。[内核联锁补丁](core/Mihomo-v1.19.35-interlock.patch)
-- **连续两次核验通过，才临时放行。** 开启服务托管的严格出口保护后，程序核对专用代理进程、首跳和预期出口 IP。首次核验超时或出口不符时，服务会尝试撤销许可并停止旧代理，切断已有连接。[严格策略实现](service/AppGuard.Strict.cs)
-- **重启后也能断网待命。** 可选的常驻严格保护使用 Windows 筛选平台（WFP）的启动期和持久规则，在托盘退出后继续限制整机外网。[常驻规则实现](KillSwitch.cs)
+```powershell
+Get-FileHash .\Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe -Algorithm SHA256
+```
 
-正式版 **v1.5.4** 面向 Windows 11 x64 和 Windows PowerShell 5.1。首次启动默认关闭保护。安装器尚无 Authenticode 签名，请先核对校验值。官方发布版永久免费，允许依照 GPLv3 收费再分发，第三方收费不代表官方。[签名政策](SIGNING.md) · [GPLv3](LICENSE) · [发行记录](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases)
+如果校验不符，请停止安装。若切换后仍断网，保持敏感应用关闭，检查节点、TUN、配套核心和托盘菜单后重试。卸载时若看不到恢复确认框，按 **Alt+Tab** 查找。解除常驻可能立即恢复直连。[故障恢复](installer/使用与应急恢复.md) · [签名说明](SIGNING.md)
 
-## 选择保护模式
+<img src="docs/images/protection-zh.png" width="540" alt="保护首页，可选择规则、全局和常驻严格保护">
 
-| 你要防什么 | 选择哪种保护 | 使用条件 |
-| --- | --- | --- |
-| TUN 消失后流量回落到直连 | **全局保护**，锁定上游并启用包层拦截 | 固定节点可使用普通核心 |
-| 日常分流时失去规则约束 | **规则保护**，在受控变更时联锁 | 兼容的原版核心可在开启时自动适配 |
-| 指定应用走错出口 | **应用保护**，可开启严格出口核验 | 严格模式需要服务托管和专用代理 |
-| 重启后 Clash 尚未启动 | **常驻严格保护**，整机断网待命 | 默认关闭，v1.8.0 预览版可与规则或全局保护搭配使用 |
+*界面预览使用模拟状态。* [防护选项](docs/images/options-zh.png) · [界面设置](docs/images/appearance-zh.png)
 
-严格出口保护以每 2 秒核验一次为目标，成功记录有效 6 秒。每次核验只代表该次观测请求，不能保证每条连接都使用相同出口，也不能保证瞬时断流。请等到托盘显示“已就绪”再启动受保护应用。现有隔离测试未覆盖公网 IPv6 或公网 QUIC。
+<a id="选择保护模式"></a>
+<a id="claude-专项保护联动"></a>
 
-只需要 Claude 和专用 Firefox 的保护时，也可单独安装 [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection)。
+## 功能与独立的 Claude 专项保护
+
+| 需要保护的对象 | 用哪个功能 |
+| --- | --- |
+| 整机网络 | 规则保护保留分流。全局保护可锁定上游。常驻严格保护默认关闭，开启后关闭当前模式会进入断网待命 |
+| 某个 EXE 或 MSIX 应用 | 在「应用保护」单独配置代理和允许的首跳。可选严格出口核验连续两次匹配后才临时放行，两次检查之间仍有时间差 |
+| Chrome、Edge、Brave、Firefox | 在「防护选项」设置浏览器隐私策略。限制 WebRTC 可能影响通话和会议 |
+| Claude 桌面版、辅助进程和专用 Firefox | 单独安装 [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection/releases/latest)。两款软件可独立使用，分别安装、配置和升级 |
+
+**只想保护 Claude？** 可以只装专项。当前专项使用 ClaudeCage、专用 Mihomo 和 Node.js，具体要求见[专项安装指南](https://github.com/makelifeasier/claude-desktop-protection/blob/main/docs/setup.md)。Kill Switch 的「防护选项」可显示一个默认隐藏的面板入口。未安装时会引导下载。Claude 的线路、出口校验、启动和专用 Firefox 都由专项负责。两者同时使用时，专项仍须遵守整机规则，联动不会增加直连例外。
+
+应用保护按路径或包身份匹配。先退出目标及其后台进程，再配置代理、允许的 TCP 首跳和监听端口。包外辅助程序需单独选择。旧版用户请先[迁移已有规则](installer/使用与应急恢复.md)。涉及整机 DNS 的选项会影响其他应用。
 
 ## 规则保护与自动维护配套核心
 
-v1.5.4 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定服务配套核心。首次适配这一组合无需下载。仍在使用 2.5.10 / v1.19.33 的用户可按需获取已核准的旧版配套包。[更新说明](CHANGELOG.md) · [核验与发布流程](core/UPDATES.md)
+v1.8.0 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定服务配套核心。首次适配这一组合无需下载。仍在使用 2.5.10 / v1.19.33 的用户可按需获取已核准的旧版配套包。[更新说明](CHANGELOG.md) · [核验与发布流程](core/UPDATES.md)
 
 使用配套核心、开启 TUN 并启用一种保护后，点「切换到全局保护」或「切换到规则保护」。确认后会暂时断网，通过 Clash Verge Rev 2.6.0 的托盘菜单切换，并关闭旧代理连接。客户端、服务和核心保持运行，远程会话可能需要重新连接。请为 GLOBAL 选择固定节点。首次使用时 Windows 可能短暂展开隐藏图标。程序核对原进程、节点、保存模式、运行模式、TUN 和防火墙规则后才恢复联网。无法识别菜单时会保持阻断，请收起已打开的菜单、确认 Verge 托盘图标可用后重试。
 
-切到全局需要开启上游 IP 锁定和包层拦截，并选择可用的代理节点。v1.8.0 预览版支持带常驻的规则与全局双向切换。切换中断时，先检查配套核心、TUN 和节点，按界面提示重试或切回原保护。未确认接管前保持阻断，请勿直接解除阻断。
+切到全局需要开启上游 IP 锁定和包层拦截，并选择可用的代理节点。v1.8.0 支持带常驻的规则与全局双向切换。切换中断时，先检查配套核心、TUN 和节点，按界面提示重试或切回原保护。未确认接管前保持阻断，请勿直接解除阻断。
 
-**v1.8.0 预览版的 TUN 自动恢复**　如果 Clash Verge 仍要求开启 TUN，但网卡或路由持续不可用，托盘会在阻断流量后尝试恢复。需要配套核心和已核验的规则保护或全局保护，全局模式还需锁定上游并启用包层拦截。恢复时可能重启 Clash Verge，核对原模式、节点和防护规则后才解除阻断。手动关闭 TUN 后不会擅自打开。每次故障只自动尝试一次，两次自动尝试至少间隔 5 分钟。
+**v1.8.0 的 TUN 自动恢复**　如果 Clash Verge 仍要求开启 TUN，但网卡或路由持续不可用，托盘会在阻断流量后尝试恢复。需要配套核心和已核验的规则保护或全局保护，全局模式还需锁定上游并启用包层拦截。恢复时可能重启 Clash Verge，核对原模式、节点和防护规则后才解除阻断。手动关闭 TUN 后不会擅自打开。每次故障只自动尝试一次，两次自动尝试至少间隔 5 分钟。
 
 1. 在 Clash Verge 中选择 Rule 并开启 TUN，再点首页「选择规则保护」。核心已就绪时直接复用。首次切换前会询问本次授权，也可从「防护选项」手动启用或恢复原核心。
 2. 经常使用规则保护、能接受短时断网的用户可以在「防护选项」启用「自动维护配套核心」。默认关闭。旧版的授权只适用于同版恢复，升级后请点「自动维护（仅同版）」重新确认跨版本更新。关闭开关会保留当前核心。
@@ -68,12 +80,11 @@ v1.5.4 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定
 
 需要换核时请在电脑前操作。程序先核验文件，再短暂阻断联网、备份原核心并重启 Clash Verge，远程连接可能中断。启动后复查核心身份、同步联锁、运行模式和 TUN。已有防护或未清理的规则会阻止自动切换。请等待现有任务结束，不必为更新解除防护。
 
-
 切换本身失败会尝试回退。若从规则保护入口发起，回退后临时阻断仍会保留，可以重试，或先退出敏感应用再从托盘解除。若核心切换成功但服务未确认接管，也会保留阻断。仅更换核心时，程序会保留节点、订阅、TUN 和现有模式。主动切换保护模式时，程序会同步修改 Clash Verge 的模式。请在 Clash Verge 选择 Rule 并打开 TUN，以程序显示规则保护就绪为准。
 
 ## 常驻严格保护（默认关闭）
 
-**v1.8.0 本地预览**　安装与本版匹配的配套核心后，规则与全局共用一个常驻开关。在保护已经就绪时，通过 Clash Verge 2.6.0 的模式菜单或 Kill Switch 发起切换，先阻断外网，再核验实际模式、保存的模式、TUN、节点选择与 Windows 防护。切换会关闭原代理连接。日常切换无需重启，首次换装配套核心需要重启一次 Clash Verge。旧核心没有此联动能力。
+**v1.8.0**　安装与本版匹配的配套核心后，规则与全局共用一个常驻开关。在保护已经就绪时，通过 Clash Verge 2.6.0 的模式菜单或 Kill Switch 发起切换，先阻断外网，再核验实际模式、保存的模式、TUN、节点选择与 Windows 防护。切换会关闭原代理连接。日常切换无需重启，首次换装配套核心需要重启一次 Clash Verge。旧核心没有此联动能力。
 
 | 当前状态 | 联网范围 |
 | --- | --- |
@@ -92,15 +103,6 @@ v1.5.4 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定
 5. 要取消常驻，再次点击下方的常驻按钮并确认关闭。托盘异常时可在开始菜单使用「解除常驻严格保护」，或以管理员身份运行此版本安装程序并附加 --emergency-release-resident 参数。应用保护、临时阻断与模式保护独立管理，详见[应急恢复](installer/使用与应急恢复.md)。
 
 首次从可直连状态开启时，规则生效前已发送的数据无法收回。常驻规则只在用户选择后建立。仅需当前托盘会话内断网的用户可选[断网待命](tests/Activation-Standby.md)。
-
-## 开始使用
-
-1. 对照随包 SHA-256 校验安装器。按[安装与恢复指南](installer/使用与应急恢复.md)安装到专用的 Program Files 子目录。首次启动默认关闭保护。
-2. 在 Clash Verge Rev 中启用 TUN。打开托盘，选择 Global 或 Rule，并确认客户端与托盘模式匹配。Rule 需要实际运行配套的受管核心。安装托盘不会自动替换正在运行的 Clash 核心。
-3. 如需限制所选程序，先完全退出这些程序及后台进程，再在「应用保护」中选择程序并配置独立代理、监听端口和允许的首跳。若使用系统 DNS 保护，它会影响整机 Windows DNS 客户端。
-4. 等待规则、身份和专用监听通过校验。严格模式需等到“已就绪”。受保护的 MSIX 启动入口在启动前复核策略、包身份、首跳和预期出口。其他程序需要自行在就绪后启动。
-
-**重要边界**　从发起保护到阻断规则提交之间，已有连接仍可能传输数据。首次加入或原规则不完整时，服务在安装前后检查新增目标。发现仍运行的目标会拒绝应用，须退出再试。拒绝后该目标仍未受保护。进程快照不能拦住瞬时启动或识别所有无权读取的进程。请保持应用关闭，待就绪后安全启动。操作者主动关闭保护或运行紧急恢复会恢复程序原有的联网能力。
 
 ## 如何读懂托盘
 
@@ -142,24 +144,15 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 未确认核心同步联锁时，托盘会提示正在用定时检查核对状态。全局会话运行时，托盘约每 3 秒检查 TUN，每 3 轮核对本地控制器的模式及节点设置。切换或刷新期间可能推迟，无法保证立即发现变化。这里不定时查询公网出口 IP。
 
-## Claude 专项保护联动
-
-[下载 Claude Desktop Protection 最新正式版](https://github.com/makelifeasier/claude-desktop-protection/releases/latest)
-
-「防护选项」里的 Claude 专项入口默认关闭。勾选后可从主页打开独立的 Claude Desktop Protection 面板。没有安装时可确认打开独立项目的 GitHub 下载页。配置、启用保护和打开 Claude 或专用 Firefox 均在专项面板操作。
-
-
-程序不会分发、安装或卸载 Firefox。启用过旧的外链分派、Claude 域名拦截或应用策略时，请先按[迁移说明](installer/使用与应急恢复.md)处理，不能直接把旧有规则视为已经移交。
-
 ## 同类项目对比
 
 选型时，先区分两种情况。隧道断开时，防火墙需要拦住意外直连。代理仍在运行但出口变化时，仅检查 TUN 是否在线无法发现差异。
 
-下表保留历史对比，取自 Clash Kill Switch v1.4.3 和 12 款相关工具。项目名链接到 2026 年 12 月 16 日核对的文档快照。只列有公开依据的能力，未列出不表示不支持。各项目的默认设置和适用平台不同，未做同环境泄漏率或响应时间排名。
+本项目一行按 v1.8.0 更新，其余各行引用 2026 年 12 月 16 日调研的文档快照。各工具的平台和默认设置不同。未列明的能力请以各自文档为准。
 
 | 项目 | 保护对象或工作方式 | 关键动作与取舍 |
 | --- | --- | --- |
-| **Clash Kill Switch** | Clash Verge Rev 整机与指定应用 | 受管核心在受控配置变更前请求阻断。应用严格模式按出口核验结果临时放行。可选启动期断网。 |
+| **Clash Kill Switch** | Clash Verge Rev 整机与指定应用 | 受管核心在受控配置变更前请求阻断。应用严格模式按出口核验结果临时放行。规则与全局都可开启常驻保护。 |
 | [clash-egress-guard](https://github.com/tweetyluckless/clash-egress-guard/blob/cb4cdca848523623bfc5a85c5452cea87353ea2e/README.md) | Clash Verge Rev 整机 | 保护模式固定出口、拒绝 UDP，切回保护时核验出口并做停服务测试。 |
 | [daemon-killer](https://github.com/zhousiru/daemon-killer/blob/6257425febfbe8de2dfa21661b4d819e3d1208e7/README.md) | Clash TUN 与物理网卡 | 防火墙规则在守护进程退出后保留。Windows 按路径豁免核心，保留 DIRECT 分流。 |
 | [ProxyGauge](https://github.com/ValenLan/ProxyGauge/blob/84e08fe3155a8c98b944eeda3a7eabedec049dac/README.md) | 按 Windows 用户保护，支持 ARM64 | 交叉核对多个出口查询源，支持第二出口诊断，界面退出后持久规则仍在。 |
@@ -179,6 +172,8 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 ## 从源码验证
 
+[v1.8.0 标签](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/tree/v1.8.0)和[源码包](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/mihomo-kill-switch-windows-v1.8.0-source.zip)保留安装器构建时的输入。包内部分说明仍有旧下载提示，请以[本版发布页](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.8.0)和主分支为准。
+
 在干净检出目录使用 Windows PowerShell 5.1、.NET Framework 4.x 编译器。配套核心可按 [core](core/MIHOMO-NOTICE.md) 的上游版本和构建脚本生成。使用已验证的核心时，指定同时包含 `verge-mihomo.exe` 和 `managed-core.sha256` 的目录。
 
 ```powershell
@@ -186,3 +181,7 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 ```
 
 构建脚本按白名单生成 `payload-check.zip` 和 `setup-check.exe`，报告写入 `verify-offline.json`。离线检查不安装服务或写入 WFP。实际协议验收另见 [guest](tests/guest/README.md)。源代码与受管 Mihomo 核心遵循随附的 [GPL v3](LICENSE)，上游与依赖信息见 [MIHOMO-NOTICE.md](core/MIHOMO-NOTICE.md)。
+
+## 留言与反馈
+
+欢迎在[留言板](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)用中文或英文分享体验、提建议。配置遇到困难可以[去问答区提问](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/categories/q-a)，遇到故障可以[提交 Issue](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/issues)。内容公开可见，请勿在正文或截图中泄露订阅链接、令牌、IP 地址或原始日志。

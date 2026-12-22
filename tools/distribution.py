@@ -84,12 +84,12 @@ def render(path):
         text = text.replace("@" + key + "@", value)
     require(not re.search(r"@[A-Z_]+@", text), f"Unresolved placeholder in {path}")
     if path.suffix == ".html":
-        repo = "https://github.com/makelifeasier/mihomo-kill-switch-windows"
+        repo = "https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower"
         for asset in (SETUP, "SHA256SUMS.txt", SOURCE, CORE):
             require(f'href="{repo}/releases/download/{TAG}/{asset}"' in text, f"Missing website link {asset}")
-        require(f"/blob/{TAG}/release/PRIVACY-NOTICE.md" in text, "Missing website privacy notice")
+        require(f"{repo}/blob/main/release/PRIVACY-NOTICE.md" in text, "Missing website privacy notice")
         for link in re.findall(r'(?:href|src)="([^"]+)"', text):
-            if link.startswith(("https://", "/", "#")):
+            if link.startswith(("https://", "/", "#", "mailto:")):
                 continue
             target = link.split("?")[0]
             if target.endswith("/"):
@@ -100,39 +100,6 @@ def render(path):
                 dest = path.parent / target
             require(dest.is_file(), "Missing website asset " + target)
     return text.encode()
-
-
-def publication(name):
-    # Keep the pre-publication README and privacy notice in the exact source snapshot.
-    text = (ROOT / name).read_text("utf-8-sig")
-    if name == "README.md":
-        start = text.index("On one Windows 11 PC with")
-        end = text.index("## Quick start", start)
-        text = (text[:start] + "On one PC we tested upgrading, repairing, retrying after a file lock, "
-                "restoring the original core, silent removal and reinstalling. The graphical removal "
-                "confirmation timed out. After reinstalling, Rule protection and HTTPS passed three "
-                "consecutive checks. This covers maintenance only.\n\n" + text[end:])
-        text = text.replace("**Local candidate v1.8.0**", "**v1.8.0**").replace(
-            "are in the v1.8.0 development preview. The stable download below predates these controls.",
-            "are optional. Review them before enabling.").replace(" The stable download supports Global only.", "")
-    if name == "README.zh-CN.md":
-        start = text.index("在同一台 Windows 11 实机上")
-        end = text.index("- **先拦截，再切换。", start)
-        text = (text[:start] + "在一台实体电脑上验证了升级、修复、文件占用后重试、恢复原核心、静默卸载和重装。"
-                "图形卸载确认超时。重装后连续三次确认规则保护就绪和 HTTPS 可用。本轮只验证维护流程。\n\n" + text[end:])
-        text = text.replace("本地候选版 v1.8.0", TAG).replace("开发预览 · ", "").replace(
-            "仅在新构建中提供。下方下载仍为稳定版。", "均可自行选择。").replace("蓝色按钮", "模式按钮")
-    if name == "CHANGELOG.md":
-        return text.replace(" · Local candidate, unpublished", "").replace(
-            "## v1.5.4", "本版新增浏览器与 IPv6 选项、常驻规则保护、修复与卸载入口。"
-            "请先核对校验值，安装器尚未签名。\n\n## v1.5.4", 1).encode()
-    text = text.replace("v1.5.4", TAG).replace("-Version 1.5.4", "-Version " + VERSION)
-    for old in (" local candidate", " local preview", " preview", " 本地预览版", " 本地候选版", " 预览版", " 本地预览"):
-        text = text.replace(TAG + old, TAG)
-    text = re.sub(re.escape(TAG) + r"(?=[\u4e00-\u9fff])", TAG + " ", text)
-    return text.replace("Automatic switching in the local preview", "Automatic switching").replace(
-        "the v1.8.0", "v1.8.0").replace("The v1.8.0 ", "Version 1.8.0 ").replace(
-        "The blue button", "The mode button").encode()
 
 
 def assemble(args):
@@ -177,13 +144,13 @@ def assemble(args):
     sums = "".join(f"{digest(dist / file)}  {file}\n" for file in sorted([*inputs, SOURCE]))
     emit("dist/SHA256SUMS.txt", sums.encode("ascii"))
     notes = render(CONFIG / "notes.md")
-    url = f"https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/{TAG}/"
+    url = f"https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/{TAG}/"
     for item in (SETUP, SOURCE, CORE, "SHA256SUMS.txt"):
         require((url + item).encode() in notes, "Missing release notes link " + item)
     require(PIN["installerSha256"].encode() in notes, "Release notes digest mismatch")
     emit("release-notes.md", notes)
     for name in DOCS:
-        emit("docs/" + name, publication(name))
+        emit("docs/" + name, (ROOT / name).read_bytes())
     for name in names:
         if name.startswith("release/site/"):
             path = ROOT / name

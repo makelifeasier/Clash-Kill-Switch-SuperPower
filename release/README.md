@@ -2,6 +2,8 @@
 
 本目录用于 Windows 11 x64 本地组装、核验和提交前复核。没有发布凭据，所有命令只生成本地文件。渠道要求见[商店评估](STORE.md)，公开数据说明见[隐私说明](PRIVACY-NOTICE.md)。
 
+> **复核 v1.8.0**　[版本标签](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/tree/v1.8.0)与发布的项目源码 ZIP 固定了实测包的 149 个输入文件。请在干净的标签检出目录复核原始候选集合。主分支另含正式的[验收报告](../docs/acceptance/v1.8.0.zh-CN.md)、中英文指南和官网模板。不要用主分支的新文档重新构建后当作已验收的安装包。下载回读时按第 4 节分别核验。
+
 ## 1. 固定候选包
 
 - 使用同一次离线构建的 `setup-check.exe`、`payload`、`verify-offline.json`、摘要和测试二进制。保留完整构建目录。实机结果、独立接收端和测试系统记录保存在仓库外。
@@ -57,6 +59,7 @@ $proof = @{
 
 1. 核对双方实际版本、安装器 SHA-256、原核心恢复路径、未覆盖边界和中英文说明。确认 Git 工作树及源码 ZIP 的文件一致，使用维护者签名提交和版本标签。发布权限独立确认。
 2. 先建立待审阅的 Release，上传完整附件并下载回读，逐项核对。只有验证成功后才切换稳定版和官网。以实测安装器为准，CI 重建包单独留存。相同版本 URL 下不替换文件。
-3. 在另一份目录按 `dist`、`docs`、`site` 和 `release-notes.md` 布局保存下载结果。只收集本次维护的路径。使用 `python -I -B .\tools\distribution.py --verify --output <回读目录>` 比对内容，再用 `tools\Test-ReleaseSync.ps1` 指定版本、附件、站点和 `-DocumentationDirectory` 复核。GitHub 自动生成的源码包不计入 5 个附件。
+3. 从 GitHub 回读 5 个附件到独立目录，逐一核对摘要和原始候选集合。GitHub 自动生成的源码包不计入这 5 个附件。标签中的 `distribution.py --verify` 只用于原始候选集合。正式文档、官网和 Release 正文另与已签名的主分支和站点提交逐文件比较。使用主分支 `tools\Test-ReleaseSync.ps1` 指定版本、回读附件、站点和 `-DocumentationDirectory` 再做交叉核对。
 4. 核对 GitHub 最新正式版、标签、主分支、两种语言的下载与校验、隐私和恢复链接、六张产品截图、两张分享图、独立专项入口及签名目录。任何不一致均保留原稳定入口并记录差异。若旧目录已过期，按签名目录流程更新，不跳过过期校验。
 
+上线后可在 Actions 手动运行 [Verify public downloads and website](../.github/workflows/release-sync.yml)。该任务从公开链接下载全部五个附件，与验收报告中的 SHA-256 对照，再核对 Latest、安装器版本、中英文下载入口、官网图片及签名目录。任务只读，不运行下载的安装器。

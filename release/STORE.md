@@ -31,7 +31,7 @@
 
 **名称**　Clash Kill Switch  
 **平台与定价**　Windows 11 x64，免费，GPLv3。需要管理员权限和 Windows PowerShell 5.1。使用网络保护需要另行配置 Clash Verge Rev、TUN 和可用代理。  
-**支持**　[项目问题跟踪](https://github.com/makelifeasier/mihomo-kill-switch-windows/issues) · [中文说明](../README.zh-CN.md) · [隐私说明草稿](PRIVACY-NOTICE.md)
+**支持**　[项目问题跟踪](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/issues) · [中文说明](../README.zh-CN.md) · [隐私说明草稿](PRIVACY-NOTICE.md)
 
 **中文短描述**
 
@@ -55,4 +55,3 @@ Set up TUN and a working proxy first. Switching protection can briefly interrupt
 - 首次启动保护默认关闭。准备 Clash Verge Rev 2.6.0、匹配的官方核心、有效代理和 TUN 后再测试规则保护。安装配套核心会重启客户端。切到全局前选择固定节点。验证就绪、故障阻断和恢复。测试资料不包含订阅、账号或节点凭据。
 - 退出敏感程序，按提示关闭相关保护并恢复原核心。需要用户确认时应停止静默流程。使用安装目录外的同版安装包及 `--uninstall --quiet` 复核卸载，另测图形确认。保留个人设置和独立项目。检查服务、快捷方式、任务、规则、代理及网络恢复。
 - 实测截图须使用最终签名构建。官网中的模拟状态预览只用来说明操作位置。待审核的版本地址、身份、隐私网页与联系方式在申请时核对。
-

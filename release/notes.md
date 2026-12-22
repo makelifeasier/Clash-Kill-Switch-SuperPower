@@ -1,26 +1,45 @@
-# Clash Kill Switch @TAG@ · Windows 11 x64
+**Clash Verge Rev 用户现在可以保留规则分流，同时让断线保护跨重启生效。** v1.8.0 适合已有代理线路的 Windows 11 x64 用户。规则命中 DIRECT 仍会直连。要固定上游，请选全局保护并保留 IP 锁定和包层拦截。[与其他工具怎么选](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.zh-CN.md#适合我吗)
 
-[下载安装包 · Download](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/@TAG@/@SETUP@) · [SHA-256](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/@TAG@/SHA256SUMS.txt) · [项目源码 · Source](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/@TAG@/@SOURCE@) · [Mihomo 对应源码 · Core sources](https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/download/@TAG@/@CORE_SOURCE@)
+**[下载 Windows 安装器 · Download for Windows](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe)** · [SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt) · [中文官网](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/) · [Website](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/)
 
-**Windows 安装器未签名 · Unsigned Windows installer**  
-SHA-256 `@SHA256@`
+Windows 安装器未签名。运行前核对同名文件的 SHA-256。
 
-## 升级前请先关闭敏感应用
+**Unsigned installer. Verify this SHA-256 before running Setup.**
 
-- 托盘增加「修复或卸载」。文件被占用时请关闭占用程序并重试。使用配套核心时，先按提示恢复官方原核心。升级、恢复和重新适配过程中可能短暂断网。
-- 常驻严格保护可配合规则或全局模式使用。规则模式仍按 Clash Verge 的 DIRECT 规则直连。请等待目标保护就绪后再启动敏感应用。
-- 「防护选项」提供浏览器 WebRTC、QUIC、DNS 和 IPv6 选项。按需启用。Claude Desktop Protection 仍为独立下载。
-- 已在一台 Windows 11 电脑上完成升级、同版修复、占用后重试、原核心恢复、静默卸载及重装。图形卸载确认曾超时。重装后核对原节点，并连续三次确认规则保护和 HTTPS 可用。这些结果只覆盖维护流程。
+`F31908B410C51D9D4FC2D5F54AE48031E2D4C31BBB9D2C51B726AE80754A5920`
 
-[使用与恢复](https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/@TAG@/installer/使用与应急恢复.md) · [签名说明](https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/@TAG@/SIGNING.md)
+## 相比 v1.5.4
 
-## Before upgrading
+- **常驻严格保护支持规则模式。** 过去常驻与规则保护互斥。现在可随规则、全局双向切换，失去接管时断网待命。切换会断开旧代理连接。
+- **TUN 故障自动恢复。** 在满足条件的已核验会话中，Verge 仍要求 TUN 开启但网卡或路由意外失效时，程序可先阻断、再尝试恢复并复核。主动关闭 TUN 不触发自动重开。
+- **新增浏览器与 IPv6 控制。** Chrome、Edge、Brave、Firefox 可按需限制 WebRTC，另有 QUIC、浏览器 DoH、DNS 预取和 IPv6 设置。严格策略可能影响通话。[范围与撤销](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/PRIVACY.md)
+- **维护入口更完整。** 托盘支持修复或卸载，同版可修复，占用文件可释放后重试。升级前关闭敏感应用，按提示解除现有保护及恢复原核心。若确认框被挡住，请按 Alt+Tab。
+- **Claude 仍独立。** Kill Switch 只提供可选入口。[Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection/releases/latest) 单独安装和配置，负责 Claude、辅助进程和专用 Firefox，不会自动获得整机直连例外。
 
-Close sensitive applications first. Use **Repair or uninstall** in the tray. Close programs holding files before retrying. Follow the prompts to restore the original core. Core changes can interrupt network access.
+## 安装与实测
 
-Always-on now supports both Rule and Global. Rule still permits DIRECT routes. Wait for confirmed protection before opening sensitive applications. Browser and IPv6 controls are optional. Claude Desktop Protection remains a separate installation.
+1. 在 Clash Verge Rev 开启 TUN，选择 Rule 或为 GLOBAL 指定固定节点。已验证的内置组合为 Verge 2.6.0 / Mihomo v1.19.35。
+2. 校验并运行安装器，按提示安装或升级。首次安装保护默认关闭。首次适配核心可能重启 Verge 并短暂断网。
+3. 从托盘选择相应保护，确认就绪后再启动敏感应用。常驻需单独开启。[安装与恢复](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/installer/使用与应急恢复.md)
 
-One Windows 11 PC completed an upgrade, repair, retry after a file lock, original core restoration, silent removal and reinstall. The graphical confirmation timed out. Rule readiness and HTTPS passed three times after reinstall, with the original proxy selected. This evidence covers maintenance only.
+**[维护者验收报告](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/docs/acceptance/v1.8.0.zh-CN.md)** 覆盖 31 个阶段、224 项协议检查、21 个浏览器样本和 4 类故障恢复。重启待命期间共 45,116 次发送尝试，接收端观察到 0 个外发 IP 包。解除待命后的对照成功。两台隔离虚拟机共用一台物理电脑，包含真实公网双栈对照。首次请求到确认阻断的 5.69 毫秒间没有探针发起发送，不能据此承诺零窗口。
 
-[Recovery](https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/@TAG@/installer/Recovery.md) · [Signing policy](https://github.com/makelifeasier/mihomo-kill-switch-windows/blob/@TAG@/SIGNING.md)
+---
 
+## Always-on for Rule and Global
+
+Keep split routing in Clash Verge Rev with protection across reboots. Rule still honors DIRECT. Use Global with IP pinning and packet filtering for a fixed upstream. [Choosing a tool](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.md#is-this-the-right-tool)
+
+- **New since v1.5.4.** Always-on can now follow Rule and Global. Switching closes old connections. Loss of control can leave the PC in offline standby.
+- **TUN recovery.** During a verified session the tray can block traffic and attempt recovery if Verge still requests TUN. It respects intentional shutdowns. Recovery may restart Verge.
+- **Browser and IPv6 controls.** Choose per-browser WebRTC protection and optional QUIC, browser DoH, DNS prefetch and IPv6 restrictions. Calls may be affected. [Reversing changes](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/PRIVACY.md#english)
+- **Maintenance.** Repair the same version or retry removal after closing programs holding files. Restore the original core when prompted. Use Alt+Tab if the prompt is hidden.
+- **Claude is optional.** The tray shortcut opens [Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection/releases/latest), a separate installation for Claude, helpers and a dedicated Firefox. Whole-PC restrictions still apply.
+
+**Install or upgrade.** Close sensitive apps, enable TUN in Verge and choose Rule or a fixed GLOBAL proxy. Verify the installer, run Setup and choose protection in the tray. A fresh install starts off. The first core change may restart Verge once. The bundled pairing is Verge 2.6.0 / Mihomo v1.19.35. Wait for readiness before opening sensitive apps. [Setup and recovery](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/installer/Recovery.md)
+
+**[Maintainer test report](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/docs/acceptance/v1.8.0.md)** covers 31 stages, 224 protocol checks, 21 browser samples and four recovery scenarios. During reboot standby the receiver saw zero outbound IP packets over 45,116 attempts. Positive controls passed. Two isolated VMs on one PC used live public IPv4 and IPv6 controls. No probe initiated a send in the 5.69 ms from activation request to confirmed block.
+
+[Machine-readable results](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/docs/acceptance/v1.8.0.json) · [Signing policy](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/SIGNING.md) · [Project source](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/mihomo-kill-switch-windows-v1.8.0-source.zip) · [Mihomo source](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Mihomo-v1.19.35-clashkill-corresponding-source.tar.gz) · [Signed core catalog](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/core-v1.json)
+
+安装包内文档、标签与源码包保留构建时的文字，部分旧下载提示仍指向上一版。请以本页和官网为准。The installed documents, tag and source archive preserve the original build inputs, including earlier download references. Use this release and the website for current links.

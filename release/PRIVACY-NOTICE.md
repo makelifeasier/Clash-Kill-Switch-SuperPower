@@ -16,7 +16,7 @@
 | 使用代理与 DNS | 代理和 DNS 服务提供者按各自政策处理网络请求。规则命中 DIRECT 时目标可能看到直连地址 |
 | 浏览器内置本地检测 | 检测页使用回环地址。该项检测不需要提交候选地址到公网测试站点 |
 
-卸载后可保留个人设置。恢复和清理步骤见[使用与恢复](../installer/使用与应急恢复.md)。需要反馈时可使用[公开问题跟踪](https://github.com/makelifeasier/mihomo-kill-switch-windows/issues)。提交前请去除原始日志、账号、订阅、节点、IP、令牌和本机用户名。
+卸载后可保留个人设置。恢复和清理步骤见[使用与恢复](../installer/使用与应急恢复.md)。需要反馈时可使用[公开问题跟踪](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/issues)。提交前请去除原始日志、账号、订阅、节点、IP、令牌和本机用户名。
 
 ## English
 
@@ -24,5 +24,4 @@ Clash Kill Switch checks local proxy mode, TUN, routes, selected proxies, proces
 
 Update checks and downloads contact GitHub or GitHub Pages. Ordinary requests may expose the source address, time, requested path and app version. A manual connectivity test contacts Cloudflare and can include an unprotected baseline. Optional application exit checks contact the configured HTTPS observer, repeatedly in strict mode. That service can see the address used for each check. The built-in browser test uses loopback. Proxy and DNS providers have their own policies. DIRECT routes can expose your direct address to a destination.
 
-Claude Desktop Protection is separate. Contact the project through [public issues](https://github.com/makelifeasier/mihomo-kill-switch-windows/issues). Remove sensitive logs, usernames, addresses, subscriptions and credentials before posting.
-
+Claude Desktop Protection is separate. Contact the project through [public issues](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/issues). Remove sensitive logs, usernames, addresses, subscriptions and credentials before posting.

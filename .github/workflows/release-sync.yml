@@ -1,0 +1,57 @@
+name: Verify public downloads and website
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the public files and compare them with the accepted release
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pin = Get-Content -Raw -Encoding UTF8 release/version.json | ConvertFrom-Json
+          $tag = "v$($pin.version)"
+          if ($tag -cnotmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          $accepted = Get-Content -Raw -Encoding UTF8 "docs/acceptance/$tag.json" | ConvertFrom-Json
+          if ($accepted.version -cne $pin.version -or $accepted.results.verdict -cne 'PASS' -or
+              $accepted.installerSha256 -cne $pin.installerSha256) { throw 'Acceptance mismatch' }
+          $dist = Join-Path $env:RUNNER_TEMP 'public-dist'
+          $site = Join-Path $env:RUNNER_TEMP 'public-site'
+          $base = 'https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases'
+          $pages = 'https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/'
+          function Save-PublicFile($url, $file) {
+              [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+              & curl.exe -q -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-time 180 -o $file $url
+              if ($LASTEXITCODE) { throw "Download failed for $url" }
+          }
+          $latest = & curl.exe -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 60 -o NUL -w '%{url_effective}' "$base/latest"
+          if ($LASTEXITCODE -or $latest -cne "$base/tag/$tag") { throw 'Latest points to another release' }
+          foreach ($item in $accepted.assets.PSObject.Properties) {
+              $name = $item.Name
+              if ($name -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*$') { throw 'Invalid asset name' }
+              $file = Join-Path $dist $name
+              Save-PublicFile "$base/download/$tag/$name" $file
+              $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+              if ($hash -cne $item.Value) { throw "Different SHA-256 for $name" }
+              Write-Output "$hash  $name"
+          }
+          foreach ($path in 'index.html','zh/index.html','core-v1.json','cover.png','cover-zh.png',
+                            'gallery.js','site.css','mark.svg','sitemap.xml',
+                            'images/protection-en.png','images/protection-zh.png',
+                            'images/options-en.png','images/options-zh.png',
+                            'images/appearance-en.png','images/appearance-zh.png') {
+              $url = $pages + ($path -replace 'index\.html$', '')
+              $file = Join-Path $site $path
+              Save-PublicFile $url $file
+              if ($path -like 'cover*.png' -and
+                  (Get-FileHash $file).Hash -cne (Get-FileHash "release/site/$path").Hash) {
+                  throw "Wrong website cover for $path"
+              }
+          }
+          & ./tools/Test-ReleaseSync.ps1 -Version $pin.version -ReleaseDirectory $dist -SiteDirectory $site

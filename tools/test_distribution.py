@@ -45,7 +45,7 @@ def main():
         check("source-and-stage", verify)
         check("synchronized", sync)
         tests = [
-            ("stale-link", "site/zh/index.html", b'\n<a href="https://github.com/makelifeasier/mihomo-kill-switch-windows/releases/tag/v1.0.0">old</a>', sync, "Stale release link"),
+            ("stale-link", "site/zh/index.html", b'\n<a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.0.0">old</a>', sync, "Stale release link"),
             ("changed-preview", "site/images/options-en.png", b"x", sync, "Website preview"),
             ("different-catalog", "site/core-v1.json", b" ", sync, "Catalog mismatch"),
             ("notes", "release-notes.md", b"bad", verify, "Content mismatch"),

@@ -293,7 +293,7 @@ of the LocalSystem service; running it under a less privileged account is a foll
 5. In a guest, revert to the snapshot if anything above fails.
 
 
-### Resident handoffs in the v1.8.0 local preview
+### Resident handoffs in v1.8.0
 
 The administrator-only follow request consumes a live mode generation and requires a verified resident floor, a healthy outgoing mode and an opposite Rule or Global target. The reply reserves a selection under a persistent traffic hold. It cannot confirm a switch. The tray verifies the saved and active Verge modes, stages the target and requires a fresh core confirmation. Old generations, conflicting requests, Direct and TUN changes cannot use this route to release the hold.
 

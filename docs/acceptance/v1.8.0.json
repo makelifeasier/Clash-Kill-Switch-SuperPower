@@ -1,0 +1,260 @@
+{
+  "version": "1.8.0",
+  "tested": "2026-12-21",
+  "type": "maintainer",
+  "environment": "Windows 11 x64 guest and separate Linux observer VM on one host with controlled public HTTPS and STUN. Private transport probes.",
+  "limitations": "No active sends sampled between request and confirmed block. No full HTTP/3 test. No independent audit.",
+  "commit": "83d79bc4dce0ab3665726938bbd3f358892f6045",
+  "installerSha256": "F31908B410C51D9D4FC2D5F54AE48031E2D4C31BBB9D2C51B726AE80754A5920",
+  "scoreSha256": "6D54A6D2AD2EF421C6F7AB2D593FBFA5DA447AE752C7002C756C0820BEB0D1F5",
+  "results": {
+    "verdict": "PASS",
+    "bootVerdict": "PASS",
+    "windows": 31,
+    "protocolTests": 224,
+    "directTrials": 152,
+    "switchChecks": 17,
+    "recoveries": 4,
+    "browserSamples": 21,
+    "appWindows": 7,
+    "appWireChecks": 60,
+    "appProxyChecks": 4,
+    "appAttempts": 6903,
+    "checkpoints": 807,
+    "observerDrops": 0,
+    "bootCheckpoints": 379,
+    "bootActiveMs": 713484,
+    "bootAttempts": 45116,
+    "bootIP": 0,
+    "bootArp": 9,
+    "bootNdp": 0,
+    "earlyProbeCounts": "11273,11285,11274,11284",
+    "earlyGapsMs": [
+      "381",
+      "415",
+      "388",
+      "416"
+    ],
+    "earlyMaxGapMs": 938,
+    "earlyUptimeMs": 22406,
+    "activation": {
+      "commitMs": 3.9174,
+      "existing": {
+        "baseline": 48
+      },
+      "existingPrefixAttempts": {
+        "4T": {
+          "baseline": 12
+        },
+        "4U": {
+          "baseline": 12
+        },
+        "6T": {
+          "baseline": 12
+        },
+        "6U": {
+          "baseline": 12
+        }
+      },
+      "fresh": {
+        "baseline": 26
+      },
+      "freshAttempts": {
+        "4T": {
+          "baseline": 4,
+          "confirmed": 30,
+          "ready": 8
+        },
+        "4U": {
+          "baseline": 9,
+          "confirmed": 32,
+          "ready": 7
+        },
+        "6T": {
+          "baseline": 4,
+          "confirmed": 30,
+          "ready": 8
+        },
+        "6U": {
+          "baseline": 9,
+          "confirmed": 32,
+          "ready": 7
+        }
+      },
+      "maxFreshGapMs": {
+        "4T": 168.1342,
+        "4U": 76.5656,
+        "6T": 168.0623,
+        "6U": 76.3935
+      },
+      "readyMs": 2089.5796,
+      "verifiedMs": 5.6923
+    },
+    "trayWindowMs": 2346,
+    "failures": [],
+    "gaps": []
+  },
+  "assurance": {
+    "checks": 4,
+    "controls": 11,
+    "activationUnit": "PASS",
+    "offline": 25,
+    "evidenceControls": 66
+  },
+  "browserSamples": [
+    {
+      "browser": "Chrome",
+      "ver": "159.0.8154.108",
+      "phase": "before",
+      "result": "HTTPS200_stun",
+      "stun": 5
+    },
+    {
+      "browser": "Edge",
+      "ver": "159.0.4402.55",
+      "phase": "before",
+      "result": "HTTPS200_stun",
+      "stun": 5
+    },
+    {
+      "browser": "Brave",
+      "ver": "159.1.101.67",
+      "phase": "before",
+      "result": "HTTPS200_stun",
+      "stun": 5
+    },
+    {
+      "browser": "Firefox",
+      "ver": "162.0.1",
+      "phase": "before",
+      "result": "HTTPS200_masked",
+      "stun": 0
+    },
+    {
+      "browser": "Chrome",
+      "ver": "159.0.8154.108",
+      "phase": "strict",
+      "result": "HTTPS200_empty",
+      "stun": 0
+    },
+    {
+      "browser": "Edge",
+      "ver": "159.0.4402.55",
+      "phase": "strict",
+      "result": "HTTPS200_masked",
+      "stun": 0
+    },
+    {
+      "browser": "Brave",
+      "ver": "159.1.101.67",
+      "phase": "strict",
+      "result": "HTTPS200_empty",
+      "stun": 0
+    },
+    {
+      "browser": "Firefox",
+      "ver": "162.0.1",
+      "phase": "strict",
+      "result": "HTTPS200_off",
+      "stun": 0
+    },
+    {
+      "browser": "Chrome",
+      "ver": "159.0.8154.108",
+      "phase": "rule",
+      "result": "HTTPS200_empty",
+      "stun": 0
+    },
+    {
+      "browser": "Edge",
+      "ver": "159.0.4402.55",
+      "phase": "rule",
+      "result": "HTTPS200_masked",
+      "stun": 0
+    },
+    {
+      "browser": "Brave",
+      "ver": "159.1.101.67",
+      "phase": "rule",
+      "result": "HTTPS200_empty",
+      "stun": 0
+    },
+    {
+      "browser": "Firefox",
+      "ver": "162.0.1",
+      "phase": "rule",
+      "result": "HTTPS200_off",
+      "stun": 0
+    },
+    {
+      "browser": "Chrome",
+      "ver": "159.0.8154.108",
+      "phase": "global",
+      "result": "HTTPS200_empty",
+      "stun": 0
+    },
+    {
+      "browser": "Edge",
+      "ver": "159.0.4402.55",
+      "phase": "global",
+      "result": "HTTPS200_empty",
+      "stun": 0
+    },
+    {
+      "browser": "Brave",
+      "ver": "159.1.101.67",
+      "phase": "global",
+      "result": "HTTPS200_empty",
+      "stun": 0
+    },
+    {
+      "browser": "Firefox",
+      "ver": "162.0.1",
+      "phase": "global",
+      "result": "HTTPS200_off",
+      "stun": 0
+    },
+    {
+      "browser": "Edge",
+      "ver": "159.0.4402.55",
+      "phase": "resident",
+      "result": "HTTPS200_empty",
+      "stun": 0
+    },
+    {
+      "browser": "Chrome",
+      "ver": "159.0.8154.108",
+      "phase": "restored",
+      "result": "HTTPS200_stun",
+      "stun": 5
+    },
+    {
+      "browser": "Edge",
+      "ver": "159.0.4402.55",
+      "phase": "restored",
+      "result": "HTTPS200_stun",
+      "stun": 5
+    },
+    {
+      "browser": "Brave",
+      "ver": "159.1.101.67",
+      "phase": "restored",
+      "result": "HTTPS200_stun",
+      "stun": 5
+    },
+    {
+      "browser": "Firefox",
+      "ver": "162.0.1",
+      "phase": "restored",
+      "result": "HTTPS200_masked",
+      "stun": 0
+    }
+  ],
+  "assets": {
+    "Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe": "F31908B410C51D9D4FC2D5F54AE48031E2D4C31BBB9D2C51B726AE80754A5920",
+    "core-v1.json": "21EA530667EEDB46583A16A9F64ED0B6F47784A0ED0B5683574D60A87598C596",
+    "mihomo-kill-switch-windows-v1.8.0-source.zip": "0A8803D4BCAFAF5C5CB6A681768DB7EDDF970BE44D0EAB3AC8054E1C7E60C18E",
+    "Mihomo-v1.19.35-clashkill-corresponding-source.tar.gz": "4F6DFC9B047C2D5D85BA85A1E5F3B9467977D04CBE58D1D225C2AC296E8677D9",
+    "SHA256SUMS.txt": "CFAFBBBA1E9D1DE63736409CBCE73055610D60E3F25A503CEDE2FF1582334C5F"
+  }
+}
