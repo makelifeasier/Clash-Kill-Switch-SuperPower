@@ -64,7 +64,7 @@
           </div>
         </div>
         <p class="case"><a href="#results">重启待命实测</a>　45,116 次发送尝试，接收端记录 <span>0 个外发 IP 包。</span></p>
-        <p class="safety">免费开源 · 安装器未签名，请核对 <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt">SHA-256</a>。</p>
+        <p class="safety">免费开源 · 安装器暂未签名，请从本项目下载。</p>
       </div>
       <figure>
         <a class="shot" href="../images/protection-zh.png?v=180"><img src="../images/protection-zh.png?v=180" width="952" height="845" alt="Clash Kill Switch 规则保护与切换到全局保护按钮"></a>
@@ -115,12 +115,19 @@
       </section>
       <section id="setup">
         <p class="eyebrow">安装与恢复</p>
-        <h2>从下载安装到确认保护就绪</h2>
+        <h2>三步开启保护</h2>
         <ol>
-          <li><strong>准备 Clash Verge Rev。</strong> 退出敏感应用，确认代理可用并打开 TUN。分流选 Rule，全局选固定节点。内置适配 Verge 2.6.0 / Mihomo v1.19.35。</li>
-          <li><strong>校验并安装。</strong> 下载<a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe">安装器</a>和<a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt">校验清单</a>。在下载目录打开 PowerShell，运行下方命令。与同名文件摘要一致后，双击安装器，确认管理员提示并保留默认目录。<br><code>Get-FileHash .\Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe -Algorithm SHA256</code></li>
-          <li><strong>从托盘开启保护。</strong> 首次安装默认关闭。按当前模式选择规则或全局保护。首次适配可能重启 Verge 一次。等显示相应保护已开启，再启动应用。常驻需单独启用。</li>
+          <li><strong>打开 Clash Verge Rev。</strong> 确认代理可用，开启 TUN。日常分流选「规则」，全局模式请选择固定节点。</li>
+          <li><strong>安装 Clash Kill Switch。</strong> <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe">下载安装包</a>，双击运行，确认管理员提示，保留默认安装位置。</li>
+          <li><strong>从托盘开启保护。</strong> 首次安装默认关闭。在「保护」页选择与 Verge 一致的规则或全局保护。等界面显示相应保护已开启，再打开敏感应用。</li>
         </ol>
+        <p>程序会自动匹配受支持的核心。首次适配时，可能会提示你确认重启 Verge。需要跨重启保护时，单独开启「常驻严格保护」。</p>
+        <details>
+          <summary>高级说明 · 校验安装包（SHA-256）</summary>
+          <p>安装器尚无 Windows 数字签名。如需核对文件，在下载目录打开 PowerShell，运行以下命令。</p>
+          <p><code>Get-FileHash .\Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe -Algorithm SHA256</code></p>
+          <p>对照<a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt">校验清单</a>中同名文件的 SHA-256。如果不一致，请勿运行安装包。</p>
+        </details>
         <details><summary>从哪里修复或卸载？</summary><p>在托盘菜单选择「修复或卸载」。先关闭敏感应用，按提示解除防护、恢复原核心。若文件被占用，关闭占用程序后重试。 如果恢复原核心的确认框被遮挡，按 Alt+Tab 切换。</p></details>
         <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/PRIVACY.md">浏览器与 IPv6 选项</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/mihomo-kill-switch-windows-v1.8.0-source.zip">项目源码</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Mihomo-v1.19.35-clashkill-corresponding-source.tar.gz">配套核心源码</a></div>
         <details><summary>支持哪些版本？</summary><p>v1.8.0 内置 Clash Verge Rev 2.6.0 / Mihomo v1.19.35 的 Windows x64 稳定服务配套核心。2.5.10 / v1.19.33 可按需下载。免重启切换已在 Clash Verge Rev 2.6.0 上验证。</p><p>「自动维护配套核心」默认关闭。授权后，托盘在保护空闲时核验签名清单和文件摘要。旧版仅限同版的授权需要重新确认才能跨版本更新。没有匹配包、核验失败或手动恢复原版时，会保留当前核心。</p></details>

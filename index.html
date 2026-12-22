@@ -64,7 +64,7 @@
           </div>
         </div>
         <p class="case"><a href="#results">Reboot standby test</a> · 45,116 attempts, 0 outbound IP packets observed.</p>
-        <p class="safety">Free · GPLv3 · Unsigned installer. Verify the <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt">SHA-256</a> before running it.</p>
+        <p class="safety">Free · GPLv3 · Unsigned installer. Download from this project.</p>
       </div>
       <figure>
         <a class="shot" href="images/protection-en.png?v=180"><img src="images/protection-en.png?v=180" width="952" height="845" alt="Clash Kill Switch showing verified Rule protection and the Switch to Global button"></a>
@@ -115,12 +115,19 @@
       </section>
       <section id="setup">
         <p class="eyebrow">GET STARTED</p>
-        <h2>From download to verified protection</h2>
+        <h2>Turn on protection in three steps</h2>
         <ol>
-          <li><strong>Prepare Clash Verge Rev.</strong> Close sensitive apps, confirm your proxy works and enable TUN. Choose Rule or select a fixed GLOBAL proxy. The bundled core targets Verge 2.6.0 with Mihomo v1.19.35.</li>
-          <li><strong>Verify and install.</strong> Download the <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe">installer</a> and <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt">checksums</a>. In Downloads, open PowerShell and run the command below. If the matching hash agrees, run Setup, approve the administrator prompt and keep the default folder.<br><code>Get-FileHash .\Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe -Algorithm SHA256</code></li>
-          <li><strong>Enable protection in the tray.</strong> A fresh install starts off. Choose Rule or Global to match Verge. The first core change may restart Verge once. Wait for protection to be active before starting your apps. Always-on is a separate choice.</li>
+          <li><strong>Open Clash Verge Rev.</strong> Check that your proxy works and turn on TUN. Choose Rule for split routing or select a fixed proxy for Global.</li>
+          <li><strong>Install Clash Kill Switch.</strong> <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe">Download Setup</a>, double-click it, approve the administrator prompt and keep the default folder.</li>
+          <li><strong>Turn on protection in the tray.</strong> Protection starts off. On the Protection tab, choose Rule or Global to match Verge. Wait until it’s active before opening sensitive apps.</li>
         </ol>
+        <p>The app matches supported cores automatically. It may ask to restart Verge the first time. Turn on Always-on separately for protection across reboots.</p>
+        <details>
+          <summary>Advanced · Verify the installer (SHA-256)</summary>
+          <p>The Windows installer is unsigned. To check your download, open PowerShell in the download folder and run this command.</p>
+          <p><code>Get-FileHash .\Clash-Kill-Switch-v1.8.0-win-x64-Setup.exe -Algorithm SHA256</code></p>
+          <p>Compare the result with the same filename in the <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/SHA256SUMS.txt">checksum list</a>. If the values differ, do not run Setup.</p>
+        </details>
         <details><summary>How do I repair or remove it?</summary><p>Choose Repair or uninstall from the tray. Close sensitive apps first. Follow the prompts to release protection and restore the original core. If files are locked, close the affected program and retry. Use Alt+Tab if the original core prompt is hidden.</p></details>
         <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/PRIVACY.md">Browser and IPv6 controls</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/mihomo-kill-switch-windows-v1.8.0-source.zip">App source</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.8.0/Mihomo-v1.19.35-clashkill-corresponding-source.tar.gz">Core source</a></div>
         <details><summary>Which versions are supported?</summary><p>v1.8.0 bundles the stable Windows x64 service core for Clash Verge Rev 2.6.0 and Mihomo v1.19.35. The approved 2.5.10 / v1.19.33 package is available on demand. We verified switching without a restart on Clash Verge Rev 2.6.0.</p><p>Auto-maintenance is optional. With permission, the tray checks the signed catalog and file hashes while protection is idle. Upgrading across versions requires another opt-in. Unknown builds, failed checks and manual restoration leave the current core in place.</p></details>
