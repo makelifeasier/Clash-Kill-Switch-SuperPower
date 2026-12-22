@@ -51,6 +51,9 @@ function Read-CoreCatalog([string]$envelope, [long]$minimum = 1, [switch]$Histor
 
 function Receive-CoreFile([uri]$uri, [IO.Stream]$output, [int]$limit, [hashtable]$transfer) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    # A user-initiated installer transfer can take longer than the smaller core archives.
+    # Keep the connect/read timeouts, byte limit and cancellation independent of the overall cap.
+    $deadlineSeconds = if ($transfer) { 1800 } else { 420 }
     $allowed = @('makelifeasier.github.io','github.com','release-assets.githubusercontent.com','objects.githubusercontent.com')
     for ($i=0; $i -lt 4; $i++) {
         if (!$uri.IsAbsoluteUri -or $uri.Scheme -cne 'https' -or $uri.Port -ne 443 -or $uri.UserInfo -or $uri.Host -notin $allowed) { throw 'Unapproved core download host.' }
@@ -71,7 +74,7 @@ function Receive-CoreFile([uri]$uri, [IO.Stream]$output, [int]$limit, [hashtable
             $stream = $response.GetResponseStream()
             $buf = [byte[]]::new(65536)
             while (($n = $stream.Read($buf,0,$buf.Length)) -gt 0) {
-                if (($output.Length+$n) -gt $limit -or $clock.Elapsed.TotalSeconds -gt 420) { throw 'Core update exceeded its limit.' }
+                if (($output.Length+$n) -gt $limit -or $clock.Elapsed.TotalSeconds -gt $deadlineSeconds) { throw 'Update exceeded its limit.' }
                 if ($transfer -and $transfer.Cancel) { throw 'Transfer cancelled.' }
                 $output.Write($buf,0,$n)
                 if ($transfer) { $transfer.Percent = [int][Math]::Floor(100.0*$output.Length/$limit) }
