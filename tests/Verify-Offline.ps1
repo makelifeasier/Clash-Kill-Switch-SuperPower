@@ -99,6 +99,10 @@ Step 'Resident installer safety' { Invoke-Child (Join-Path $PSScriptRoot 'Test-R
 Step 'Maintenance tray and async update' { Invoke-Child (Join-Path $PSScriptRoot 'Test-MaintenanceTray.ps1') @() }
 Step 'Activation barrier handoff' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ActivationHold.ps1') @() }
 
+Step 'Local activation decisions under simulated WFP' {
+    Invoke-Child (Join-Path $PSScriptRoot 'Test-Rc3Resources.ps1') @('-SelfTest')
+    Invoke-Child (Join-Path $PSScriptRoot 'Test-Rc3Activation.ps1') @('-OutputFile', (Join-Path $OutputDirectory 'activation-decisions.json'))
+}
 Step 'Tray status and mode readback' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ModeReadback.ps1') @() }
 Step 'Hot mode handoff' { Invoke-Child (Join-Path $PSScriptRoot 'Test-HotHandoff.ps1') @() }
 Step 'Hot switch selection and connection cleanup' { Invoke-Child (Join-Path $PSScriptRoot 'Test-HotConnections.ps1') @() }

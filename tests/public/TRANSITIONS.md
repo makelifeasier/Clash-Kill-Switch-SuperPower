@@ -45,3 +45,36 @@ py -3 -I -B tests/public/transition_baseline.py --loopback --replay $guest $witn
 出口切换需要独立观测 A→B→A，并且在异常窗口确认业务真正到过 B。旧连接仍固定在 A 或观测路径没有改变时单列缺证。记录发现、撤权、旧进程终止各段耗时以及各阶段到达的业务字节。恢复过程中第二次匹配前不得放行。此处的事件标记及模拟路由仅用于校准，真实试验还要绑定实际核验结果、旧进程身份、配置和时钟误差。
 
 升级须按起始状态分别核对活动保护拒绝、常驻待命、应用保护和未开启保护。演练轨迹覆盖停止服务、替换、回退、重试和重启。真实升级与异常恢复仍须独立核对服务和规则状态，不能用单组回环或者缺失阶段推断升级全程安全。
+
+## RC3 首次开启
+
+先运行纯离线评分用例。Windows PowerShell 5.1 还能用实际托盘判断函数做本机计时，临时阻断、WFP、后端状态和接管回执均用替身。先加 `-Calibrate` 跑 12 次检查，再去掉开关换新文件正式记录模拟结果。没有等待来延长交接阶段。每份记录含普通与常驻各 100 轮，各自按空闲 40、独立 CPU 进程 30、本机 TCP 回环 30 分配，Rule 和 Global 各半。负载只在整组前后取样，不能证明每一轮的并发强度。CPU 子进程有时限，未完成、未产生负载、混用源码或重复试验号都不能计入有效对照。
+
+~~~powershell
+py -3 -I -B tests/public/test_activation.py
+$work = Join-Path $env:TEMP ([guid]::NewGuid().ToString('N'))
+powershell.exe -NoProfile -File tests/Test-Rc3Activation.ps1 -OutputFile "$work.json"
+py -3 -I -B tests/public/rc3_activation.py --decisions "$work.json" --output "$work-report.json"
+~~~
+
+`--decisions` 支持传入多份同源码的完整记录。计时从托盘开始请求到接管判断结束，不包括真实规则提交、启动保护、网络收发或桌面交互。模拟结果不参与独立接收端判定。
+
+### 独立接收记录的离线评分
+
+另用 `py -3 -I -B tests/public/rc3_activation.py --sender sender.json --witness witness.json --installer candidate.exe --output review.json`。只读候选字节计算 SHA-256，禁止用模拟数据填补缺失证据。两个 JSON 文件各含一个数组，每轮一项，按试验号关联。不要提供真实地址、端口、路径、密钥、订阅或节点名。
+
+| 来源 | 必填内容 |
+| --- | --- |
+| 双方 | trial、imageSha256、source、resident、target、load。摘要为小写十六进制，source 为 remote 或 control，resident 为布尔值，target 为 rule 或 global，load 为 idle、cpu 或 loopback。loopback 仅指背景负载，正式观测须在独立远端 |
+| 发送端 | marksNs 给出 before、requested、committed、confirmed、ready、end 六个单调时刻。每项 attempts 为 [连续序号、发送端相对纳秒、通道、流别名、角色、字节数、本地发送已接受、消息标记]，序号从 1 开始 |
+| 接收端 | count、drops、clockErrorNs，分别为接收条数、丢失条数和映射到发送端时间线的误差上限。每项 received 为 [序号、消息标记、映射后相对纳秒、实际收到字节数、路由、接收端流别名]。路由取 direct、proxy 或 pulse。须保存独立时钟校准、收包连续性和路径归因的原始证明 |
+
+试验号、流别名与消息标记均为 16 位小写十六进制。流别名由两端各自分配。通道为 fresh 或 existing 加点号和 4T、4U、6T、6U。data 是禁止直连样本，旧连接必须沿用同一套接字，新连接每次不同。pulse 是独立允许对照，不能与 data 共用流。ready 后增加正常 proxy，规则模式另测明确允许的 direct。不能因采样需要另开许可。套接字标记、source 和本地发送状态都需要独立核对，单凭文件不能证明来源或线上收包。
+
+每个保护种类和通道分别计算窗口覆盖。请求到提交、提交到确认各至少 10 个有尝试的独立窗口，其他阶段各 100 个。单轮空窗仍单列。缺少允许对照、错误绑定、丢包、时间冲突或有效轮次不足均保留缺证。请求到提交间已接受发送和实际到达的字节分开记录，列为待复测风险。提交以后发起的禁止样本只要有可归因的载荷到达，含部分到达，均判失败。按发起时刻归段，在途和时钟误差重叠分别记录。已证实违规优先于其他轮次缺证。退出码 0 表示完成模拟统计或证据评分通过，1 表示发现违规，2 表示证据不足。所有输出均保留 `releaseEligible=false`。
+
+### 已安装服务的只读采样
+
+`tests/Test-Rc3Resources.ps1 -SelfTest` 使用合成计数器。单独观察时指定新的 `-OutputFile` 和事先核对的服务文件 `-ExpectedImageSha256`，可设置 `-DurationSeconds` 与 `-IntervalSeconds`，默认 30 秒和 5 秒。脚本只读已注册服务和 [Win32_Process](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-process)，首尾检查磁盘摘要。JSONL 逐行落盘，记录私有字节、句柄和内核与用户 CPU 累计时间。CPU 百分比按两次样本的时间差和当前采样进程可见的逻辑处理器数归一化。第一条无差值。
+
+服务重启、计数回退、间隔超过两倍或记录缺结尾时不能视为连续。imagePathVerified 为 false 时没有从运行进程确认路径。单个服务的资源样本无法证明运行映像与候选一致，也不能代替 72 小时连续验收、吞吐与恢复实测。
