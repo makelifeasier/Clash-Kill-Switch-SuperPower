@@ -208,6 +208,10 @@ upstream switch. `Detected` records the decision to isolate an open lease.
 `IsolationConfirmed` records a subsequent read on a fresh WFP handle that found every expected lease key absent.
 A remaining key or a read error keeps the proxy stopped and blocks policy replacement or release until a retry succeeds.
 This local timestamp does not confirm full rule integrity or remote receipt. Check `StrictState` separately.
+Before restarting, the service checks persistent filters and application identities independently.
+A failed check (`BaseReadbackFailed`) keeps the proxy stopped until verification succeeds.
+Missing base filters also trigger isolation before the first lease, without inventing a revocation time.
+If supervision observes a dead proxy first, it must retire any previous lease before starting a replacement.
 `LastIsolation` identifies the trigger. `Match1`, `Match2` and `Granted` track verification and permission readback.
 Zero means no recorded observation. A failed attempt can leave earlier values in place. Correlate each
 event with the current service instance, policy, state and test interval. These values stay in memory

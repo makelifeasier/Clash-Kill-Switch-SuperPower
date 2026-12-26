@@ -283,7 +283,7 @@ namespace MihomoAppGuard
             try
             {
                 // Each stage is isolated so one failure cannot starve the others.
-                try { supervisor.Tick(); } catch (Exception ex) { SetError("Proxy supervision failed: " + ex.Message); }
+                try { SuperviseProxy(); } catch (Exception ex) { SetError("Proxy supervision failed: " + ex.Message); }
                 DateTime now = DateTime.UtcNow;
                 if (now >= nextInspectUtc)
                 {
@@ -316,6 +316,11 @@ namespace MihomoAppGuard
                     try
                     {
                         executor.Replace(plan, ids);
+                        if (plan.LeasePermits.Count > 0 && revokeFailed)
+                        {
+                            IsolateLocked("RulesRepaired");
+                            if (revokeFailed) return;
+                        }
                         SetEvent("Rules were incomplete (" + st.MissingKeys.Count + " missing, " + st.UnexpectedKeys.Count + " unexpected) and were re-applied.");
                     }
                     catch (Exception ex)

@@ -117,7 +117,10 @@ namespace MihomoAppGuard
 
         private void IsolateLocked(string why)
         {
-            bool wasOpen = leased || revokeFailed;
+            // A damaged base can also expose the proxy before the first lease.
+            // Repair must not replace a previous lease's timing with a new event.
+            bool isolate = leased || revokeFailed || why == "RulesIncomplete";
+            bool record = leased || (revokeFailed && detectedAt != 0 && isolationConfirmedAt == 0);
             if (leased)
             {
                 detectedAt = Stopwatch.GetTimestamp();
@@ -132,12 +135,12 @@ namespace MihomoAppGuard
             ResetStrictLocked();
             nextProbe = scheduled;
             strictReason = why;
-            if (!wasOpen) return;
+            if (!isolate) return;
             try
             {
-                if (revokeStartedAt == 0) revokeStartedAt = Stopwatch.GetTimestamp();
+                if (record && revokeStartedAt == 0) revokeStartedAt = Stopwatch.GetTimestamp();
                 ((IVerificationLease)executor).Revoke();
-                if (revokedAt == 0) revokedAt = Stopwatch.GetTimestamp();
+                if (record && revokedAt == 0) revokedAt = Stopwatch.GetTimestamp();
             }
             catch (Exception ex)
             {
@@ -152,7 +155,7 @@ namespace MihomoAppGuard
             {
                 supervisor.Configure(null);
                 if (supervisor.Pid != 0) throw new InvalidOperationException("The old proxy is still running.");
-                if (stoppedAt == 0) stoppedAt = Stopwatch.GetTimestamp();
+                if (record && stoppedAt == 0) stoppedAt = Stopwatch.GetTimestamp();
             }
             catch (Exception ex)
             {
@@ -168,7 +171,7 @@ namespace MihomoAppGuard
                 {
                     if (!((IVerificationLease)executor).PermitsAbsent(effectivePlan))
                         throw new InvalidOperationException("Strict permit still present.");
-                    isolationConfirmedAt = Stopwatch.GetTimestamp();
+                    if (record) isolationConfirmedAt = Stopwatch.GetTimestamp();
                 }
                 catch (Exception ex)
                 {
@@ -177,7 +180,23 @@ namespace MihomoAppGuard
                     SetError("Cannot verify strict permit removal: " + ex.GetType().Name);
                 }
             }
-            if (!stopping && !revokeFailed && !drift && !inconsistent) supervisor.Configure(effective.ProtectedProxy);
+            if (!stopping && !revokeFailed && !inconsistent)
+            {
+                // Closing a dynamic session proves nothing about the persistent
+                // blocks. Check the installed plan and its identities separately.
+                try
+                {
+                    if (!SameIdentities(executor.Inspect(effectivePlan), effectiveAppIds))
+                        throw new InvalidOperationException("Strict base filters are incomplete.");
+                }
+                catch (Exception ex)
+                {
+                    revokeFailed = true;
+                    strictReason = "BaseReadbackFailed";
+                    SetError("Cannot verify strict protection after revocation: " + ex.GetType().Name);
+                }
+                if (!revokeFailed && !drift) supervisor.Configure(effective.ProtectedProxy);
+            }
             SetEvent("Strict protection: " + why + (revokeFailed ? "; isolation unconfirmed." : "; temporary permits revoked."));
         }
 
@@ -185,6 +204,33 @@ namespace MihomoAppGuard
         {
             return !stopping && plan != null && plan.LeasePermits.Count > 0 &&
                 ReferenceEquals(plan, effectivePlan) && effective.Enabled && effective.Verification.StrictExit;
+        }
+
+        // A crash can be observed by supervision before the next strict watchdog.
+        // Never restart on a previously granted lease or an unverified block set.
+        private void SuperviseProxy()
+        {
+            lock (writeGate)
+            {
+                if (stopping) return;
+                if (effective.Enabled && effective.Verification.StrictExit && supervisor.Pid == 0)
+                {
+                    if (!CurrentStrict(effectivePlan) || inconsistent) return;
+                    if (leased || revokeFailed || successfulChecks != 0 || checkingEpoch == epoch)
+                    {
+                        IsolateLocked("ProxyChanged");
+                        return;
+                    }
+                    if (!SameIdentities(executor.Inspect(effectivePlan), effectiveAppIds) ||
+                        !((IVerificationLease)executor).PermitsAbsent(effectivePlan))
+                    {
+                        IsolateLocked("RulesIncomplete");
+                        return;
+                    }
+                }
+            }
+            // Do not retain the policy lock across file checks and process startup.
+            supervisor.Tick();
         }
 
         private string StrictProblem(RulePlan plan, int pid)
@@ -238,7 +284,7 @@ namespace MihomoAppGuard
         {
             string problem = StrictProblem(plan, pid);
             if (problem == null) return true;
-            if (manual || leased || revokeFailed || successfulChecks != 0 || checkingEpoch == epoch)
+            if (manual || leased || revokeFailed || problem == "RulesIncomplete" || successfulChecks != 0 || checkingEpoch == epoch)
                 IsolateLocked(problem);
             else if (strictReason == "VerificationRequired") strictReason = problem;
             return false;

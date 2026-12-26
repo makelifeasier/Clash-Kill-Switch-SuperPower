@@ -635,6 +635,8 @@ namespace MihomoAppGuard.Tests
             Run("strict: late results and clock rollback", StrictLateReply);
             Run("strict: process stop requires confirmation", StrictStopFailure);
             Run("strict: verify permit disappearance before restarting", StrictPermitReadback);
+            Run("strict: proxy restart requires intact persistent filters", StrictRestartNeedsBase);
+            Run("strict: crash before watchdog never starts on the old lease", StrictSupervisionOrder);
             Run("strict: failed revocation blocks policy mutations", StrictMutationOnRevokeFailure);
             using (var f = new StrictFixture())
             {
@@ -680,6 +682,56 @@ namespace MihomoAppGuard.Tests
                 f.Guard.StrictTick();
                 f.AssertState("Isolated", false);
                 Equal(0, f.Proxy.Pid, "no automatic restart with altered config");
+            }
+        }
+
+        private static void StrictSupervisionOrder()
+        {
+            using (var f = new StrictFixture())
+            {
+                f.Guard.Apply(StrictPolicy());
+                f.Open();
+                f.Proxy.CurrentPid = 0;
+                f.Rules.FailRevoke = true;
+                f.Guard.Tick();
+                f.AssertState("IsolationFailed", true);
+                Equal(0, f.Proxy.Pid, "crashed proxy stays stopped before confirmed revocation");
+                f.Rules.FailRevoke = false;
+                f.Guard.StrictTick();
+                f.AssertState("Isolated", false);
+
+                // Even if the 30-second self-heal has not run, inspect the
+                // persistent filters before supervision attempts a fresh start.
+                f.Proxy.CurrentPid = 0;
+                f.Rules.InstalledKeys.Remove(f.Rules.Installed.Filters.First(x => x.Action == PlanAction.Block).Key);
+                f.Guard.Tick();
+                Equal("BaseReadbackFailed", (string)f.Guard.BuildStatus()["StrictReason"], "base checked on startup tick");
+                Equal(0, f.Proxy.Pid, "no restart without persistent filters");
+                f.Guard.SelfHeal();
+                f.Open();
+            }
+        }
+
+        private static void StrictRestartNeedsBase()
+        {
+            foreach (bool opened in new[] { true, false })
+            using (var f = new StrictFixture())
+            {
+                f.Guard.Apply(StrictPolicy());
+                if (opened) f.Open();
+                f.Rules.InstalledKeys.Remove(f.Rules.Installed.Filters.First(x => x.Action == PlanAction.Block).Key);
+                f.Guard.StrictTick();
+                Equal(0, f.Proxy.Pid, "no proxy without the persistent block, leased=" + opened);
+                f.AssertState("IsolationFailed", false);
+                f.Rules.FailReplace = true;
+                f.Guard.SelfHeal();
+                f.Guard.StrictTick();
+                Equal(0, f.Proxy.Pid, "failed repair never starts a proxy");
+                f.Rules.FailReplace = false;
+                f.Guard.SelfHeal();
+                f.AssertState("Isolated", false);
+                True(f.Proxy.Pid > 0, "verified repair can restart the supervised proxy");
+                f.Open();
             }
         }
 
