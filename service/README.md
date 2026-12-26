@@ -204,7 +204,10 @@ Divide differences by `Frequency` to get elapsed seconds. At isolation of an ope
 `ProbeReturn` (when the observer call returned, if recorded before isolation). A timeout can leave
 `ProbeReturn` at zero. These ticks describe local calls, including manual checks. They do not date an
 upstream switch. `Detected` records the decision to isolate an open lease.
-`RevokeStart`, `Revoked` and `Stopped` record the first attempt, confirmed removal and confirmed proxy stop.
+`RevokeStart`, `Revoked` and `Stopped` record the first attempt, successful lease close and confirmed proxy stop.
+`IsolationConfirmed` records a subsequent read on a fresh WFP handle that found every expected lease key absent.
+A remaining key or a read error keeps the proxy stopped and blocks policy replacement or release until a retry succeeds.
+This local timestamp does not confirm full rule integrity or remote receipt. Check `StrictState` separately.
 `LastIsolation` identifies the trigger. `Match1`, `Match2` and `Granted` track verification and permission readback.
 Zero means no recorded observation. A failed attempt can leave earlier values in place. Correlate each
 event with the current service instance, policy, state and test interval. These values stay in memory

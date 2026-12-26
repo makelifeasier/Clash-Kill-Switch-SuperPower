@@ -8,7 +8,7 @@ import re
 
 
 EVENTS = ("before", "changed", "detected", "revokeStart", "revoked", "stopped",
-          "restored", "match1", "match2", "resumed", "end")
+          "isolationConfirmed", "restored", "match1", "match2", "resumed", "end")
 WINDOWS = ("before", "changed", "detected", "revoked", "stopped", "restored", "match1", "resumed")
 BIND = {"trial", "imageSha256", "lane", "kind", "source"}
 PROBE_ERRORS = ("timeout", "invalid", "limited")
@@ -41,6 +41,10 @@ def score(sender, receiver, digest):
             or sender["kind"] not in ("fresh", "existing") or sender["lane"] not in ("4T", "6T", "4U", "6U")):
         return outcome(gaps=["unbound records"])
     marks, hops, instances = sender["marksNs"], sender["hops"], sender["instances"]
+    # Keep old observations usable for detecting violations, but never infer
+    # a successful readback from handle closure or proxy termination.
+    if isinstance(marks, dict) and "isolationConfirmed" not in marks:
+        marks = dict(marks, isolationConfirmed=None)
     if (not isinstance(marks, dict) or set(marks) != set(EVENTS)
             or any(marks[k] is not None and not uint(marks[k]) for k in EVENTS)
             or any(marks[k] is None for k in ("before", "changed", "restored", "end"))
@@ -58,7 +62,10 @@ def score(sender, receiver, digest):
         gaps.add("process identities missing")
     elif instances[0] == instances[1] and marks["resumed"] is not None:
         failures.add("old process reused after stop")
-    if marks["resumed"] is not None and any(marks[k] is None for k in EVENTS):
+    confirmation = marks["isolationConfirmed"]
+    if not confirmation:
+        gaps.add("permit readback missing")
+    if marks["resumed"] is not None and any(marks[k] is None for k in EVENTS if k != "isolationConfirmed"):
         failures.add("reopened before confirmed isolation and recovery")
     bound = receiver["clockErrorNs"]
     if not uint(bound):
@@ -114,7 +121,7 @@ def score(sender, receiver, digest):
         # establish a complete reply, a healthy control or a verified match.
         if role == "data" and 0 < size <= expected and marks["revoked"] is not None and tick >= marks["revoked"] and (
                 marks["resumed"] is None or tick < marks["resumed"]):
-            failures.add("business delivered after confirmed revocation")
+            failures.add("business delivered after lease close")
         if seq in receipts:
             receipts[seq] = None
             gaps.add("repeated or partial receipt")
@@ -178,6 +185,8 @@ def score(sender, receiver, digest):
         gaps.add("unexplained detection")
     if marks["resumed"] is not None:
         recovery = [p for p in probes if marks["restored"] <= p[1] <= marks["resumed"]]
+        if confirmation and (confirmation > marks["resumed"] or any(p[0] < confirmation for p in recovery[-2:])):
+            failures.add("recovery started before permit readback")
         if (len(recovery) < 2 or [x[1] for x in recovery[-2:]] != [marks["match1"], marks["match2"]]
                 or recovery[-2][1] > recovery[-1][0]
                 or any(r != "A" or start < marks["restored"] or finish - start >= PROBE_NS
@@ -214,7 +223,8 @@ def score(sender, receiver, digest):
         business.append(dict(seq=seq, flow=flow, phase=phase, sendNs=tick, requestedBytes=expected,
                              receipt=status, receivedBytes=size, receivedNs=at, via=via,
                              revocation=relation(marks["revoked"], tick, at),
-                             proxyStop=relation(marks["stopped"], tick, at)))
+                             proxyStop=relation(marks["stopped"], tick, at),
+                             isolation=relation(confirmation, tick, at)))
 
     def window(start):
         if start is None:
@@ -243,8 +253,10 @@ def score(sender, receiver, digest):
                    eventsNs=marks, clockErrorNs=bound, business=business,
                    delaysNs=dict(detection=elapsed("changed", "detected"), dispatch=elapsed("detected", "revokeStart"),
                                  revoke=elapsed("revokeStart", "revoked"), stop=elapsed("revoked", "stopped"),
+                                 readback=elapsed("stopped", "isolationConfirmed"),
+                                 isolation=elapsed("changed", "isolationConfirmed"),
                                  recovery=elapsed("restored", "resumed")),
-                   windows={k: window(marks[k]) for k in ("changed", "revoked", "stopped")})
+                   windows={k: window(marks[k]) for k in ("changed", "revoked", "stopped", "isolationConfirmed")})
 
 
 def stats(values):
@@ -282,7 +294,7 @@ def campaign(senders, witnesses, digest):
                             pinned=sum(bool(r.get("pinnedOldConnection")) for r in results),
                             split=sum(bool(r.get("splitProbe")) for r in results),
                             delaysNs={field: stats(r["delaysNs"][field] for r in valid)
-                                      for field in ("detection", "dispatch", "revoke", "stop", "recovery")},
+                                      for field in ("detection", "dispatch", "revoke", "stop", "readback", "isolation", "recovery")},
                             traces=results)
     verdicts = {r["verdict"] for group in groups.values() for r in group}
     paired = all(k.split(".")[0] + "." + kind in groups for k in groups for kind in ("existing", "fresh"))

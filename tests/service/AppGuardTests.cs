@@ -51,6 +51,7 @@ namespace MihomoAppGuard.Tests
                 Run("verify: bounded HTTP framing with no wait after Content-Length", ObserverFraming);
                 Run("mode: readiness and legacy compatibility", ModeReadiness);
                 Run("resident: standby excludes all session permit keys", ClashKillSwitch.TestStandbyKeys);
+                Run("upgrade: application filter owner, lifetime and action", ClashKillSwitch.TestApplicationFilters);
                 Run("resident: opt-in, standby and recovery", ResidentLifecycle);
                 Run("resident: rule exclusion and fail-closed handoff", ResidentModeProtection);
                 Run("resident: IPC toggles require elevation", ResidentAuthorization);
@@ -174,7 +175,14 @@ namespace MihomoAppGuard.Tests
             public bool FailReplace, FailRemove;
             public int FailReplaceAfter = -1;
             public int ReplaceCount, RemoveCount;
-            public bool LeaseActive, FailGrant, FailRevoke;
+            public bool LeaseActive, FailGrant, FailRevoke, LeaveOnePermit, FailPermitRead;
+            public int PermitReads;
+            public bool PermitsAbsent(RulePlan plan)
+            {
+                PermitReads++;
+                if (FailPermitRead) throw new IOException("permit read unavailable");
+                return !LeaseActive && !plan.LeasePermits.Any(f => InstalledKeys.Contains(f.Key));
+            }
             public void Grant(RulePlan plan, IList<byte[]> ids)
             {
                 if (FailGrant) throw new IOException("grant failure");
@@ -185,7 +193,8 @@ namespace MihomoAppGuard.Tests
             public void Revoke()
             {
                 if (FailRevoke) throw new IOException("revoke failure");
-                if (Installed != null) foreach (PlanFilter f in Installed.LeasePermits) InstalledKeys.Remove(f.Key);
+                if (Installed != null)
+                    foreach (PlanFilter f in Installed.LeasePermits.Skip(LeaveOnePermit ? 1 : 0)) InstalledKeys.Remove(f.Key);
                 LeaseActive = false;
             }
             public volatile bool Overlap;

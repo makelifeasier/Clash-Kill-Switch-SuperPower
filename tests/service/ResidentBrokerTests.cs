@@ -1,11 +1,43 @@
 // Offline service tests. No live WFP, installed service or machine policy store.
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 // Verify the installer's allow-list against the actual runtime key factories.
 // A named TUN key is only one member of the dynamic Global mirror.
 public sealed partial class ClashKillSwitch
 {
+    internal static void TestApplicationFilters()
+    {
+        Guid owner = MihomoAppGuard.ProductKeys.PersistentProvider;
+        IntPtr provider = Marshal.AllocHGlobal(16);
+        try
+        {
+            Marshal.StructureToPtr(owner, provider, false);
+            bool blocked = false;
+            var keys = new HashSet<string>();
+            var f = new Filter { Key = Guid.NewGuid(), Provider = provider, Layer = Guid.NewGuid(),
+                Action = new Action { Type = Permit } };
+            if (!RecordApplicationFilter(f, owner, false, keys, ref blocked) || keys.Count != 0 ||
+                RecordApplicationFilter(f, owner, true, keys, ref blocked)) throw new Exception("Stale dynamic permit");
+            foreach (uint flags in new[] { FilterDisabledFlag | 1u, BootTimeFilterFlag, ClearActionRightFlag | 1u })
+            {
+                f.Flags = flags;
+                if (RecordApplicationFilter(f, owner, false, keys, ref blocked)) throw new Exception("Invalid permit");
+            }
+            f.Flags = 1u;
+            if (RecordApplicationFilter(f, Guid.NewGuid(), false, keys, ref blocked) ||
+                !RecordApplicationFilter(f, owner, true, keys, ref blocked) || blocked || keys.Count != 1)
+                throw new Exception("Persistent permit owner or action");
+            f.Action.Type = Block;
+            if (RecordApplicationFilter(f, owner, true, keys, ref blocked)) throw new Exception("Soft block");
+            f.Flags |= ClearActionRightFlag;
+            if (!RecordApplicationFilter(f, owner, true, keys, ref blocked) || !blocked || keys.Count != 2 ||
+                RecordApplicationFilter(f, owner, true, keys, ref blocked)) throw new Exception("Persistent block or duplicate");
+        }
+        finally { Marshal.FreeHGlobal(provider); }
+    }
+
     internal static void TestStandbyKeys()
     {
         var keys = ResidentStandbyKeys(true);

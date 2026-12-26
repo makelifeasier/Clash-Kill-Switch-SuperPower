@@ -47,6 +47,7 @@ namespace MihomoAppGuard
     {
         void Grant(RulePlan plan, IList<byte[]> ids);
         void Revoke();
+        bool PermitsAbsent(RulePlan plan);
     }
 
     public sealed partial class WfpRuleExecutor : IRuleExecutor, IVerificationLease
@@ -336,6 +337,21 @@ namespace MihomoAppGuard
                 Check(FwpmEngineClose0(leaseEngine), "Revoke strict application permits");
                 leaseEngine = IntPtr.Zero;
             }
+        }
+
+        public bool PermitsAbsent(RulePlan plan)
+        {
+            // Read through a fresh engine after closing the lease. Any object at
+            // a lease key, even one with a different marker, blocks confirmation.
+            return WithEngine<bool>(delegate(IntPtr engine)
+            {
+                if (leaseEngine != IntPtr.Zero || hosting != Hosting.Persistent || plan == null ||
+                    plan.Hosting != hosting || plan.LeasePermits.Count == 0) return false;
+                byte[] ignored;
+                foreach (PlanFilter permit in plan.LeasePermits)
+                    if (ReadInstalledFilter(engine, permit.Key, null, null, false, null, out ignored)) return false;
+                return true;
+            });
         }
 
         public void Grant(RulePlan plan, IList<byte[]> ids)

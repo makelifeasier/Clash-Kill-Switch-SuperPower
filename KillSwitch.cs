@@ -609,6 +609,65 @@ public sealed partial class ClashKillSwitch : IDisposable
         return keys;
     }
 
+    private static bool CheckSublayerMembers(IntPtr engine, Guid sublayer, Func<Filter, bool> check)
+    {
+        IntPtr cursor;
+        Check(FwpmFilterCreateEnumHandle0(engine, IntPtr.Zero, out cursor), "Enumerate protection filters");
+        try
+        {
+            while (true)
+            {
+                IntPtr entries = IntPtr.Zero;
+                uint count;
+                Check(FwpmFilterEnum0(engine, cursor, 256, out entries, out count), "Check protection sublayer");
+                try
+                {
+                    for (int i = 0; i < (int)count; ++i)
+                    {
+                        IntPtr ptr = Marshal.ReadIntPtr(entries, i * IntPtr.Size);
+                        if (ptr == IntPtr.Zero) return false;
+                        var filter = (Filter)Marshal.PtrToStructure(ptr, typeof(Filter));
+                        if (filter.Sublayer == sublayer && !check(filter)) return false;
+                    }
+                }
+                finally { if (entries != IntPtr.Zero) FwpmFreeMemory0(ref entries); }
+                if (count < 256) break;
+            }
+        }
+        finally { FwpmFilterDestroyEnumHandle0(engine, cursor); }
+        return true;
+    }
+
+    private static bool RecordApplicationFilter(Filter filter, Guid provider, bool serviceStopped, HashSet<string> keys, ref bool blocked)
+    {
+        if (filter.Provider == IntPtr.Zero || (Guid)Marshal.PtrToStructure(filter.Provider, typeof(Guid)) != provider ||
+            (filter.Flags & (FilterDisabledFlag | BootTimeFilterFlag)) != 0) return false;
+        bool block = filter.Action.Type == Block;
+        if ((!block && filter.Action.Type != Permit) || block != ((filter.Flags & ClearActionRightFlag) != 0)) return false;
+        if ((filter.Flags & 1u) == 0) return !serviceStopped && !block;
+        blocked |= block;
+        return keys.Add(filter.Key.ToString("N") + filter.Layer.ToString("N") + (block ? "B" : "P"));
+    }
+
+    // Read only these product sublayers. Keep identifiers in memory for the
+    // duration of Setup. This is a continuity check, not a policy validator.
+    internal static HashSet<string> ReadApplicationFilters(Guid sublayer, Guid provider, bool serviceStopped)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        bool blocked = false;
+        bool valid = ReadResident(delegate(IntPtr engine)
+        {
+            if (!SublayerExists(engine, sublayer)) return true;
+            bool complete = CheckSublayerMembers(engine, sublayer, delegate(Filter filter)
+            {
+                return RecordApplicationFilter(filter, provider, serviceStopped, keys, ref blocked);
+            });
+            return complete && blocked;
+        });
+        if (!valid) throw new InvalidOperationException("Cannot confirm persistent application filters and temporary permits.");
+        return keys;
+    }
+
     internal static bool ResidentStandbyMatches(bool expected)
     {
         return ReadResident(delegate(IntPtr engine)
@@ -616,30 +675,7 @@ public sealed partial class ClashKillSwitch : IDisposable
             if (!SublayerExists(engine, ResidentLayer)) return !expected;
             if (expected ? !ResidentVerified(engine) : ResidentHasObjects(engine)) return false;
             var keys = ResidentStandbyKeys(expected);
-            IntPtr cursor;
-            Check(FwpmFilterCreateEnumHandle0(engine, IntPtr.Zero, out cursor), "Enumerate resident filters");
-            try
-            {
-                while (true)
-                {
-                    IntPtr entries = IntPtr.Zero;
-                    uint count;
-                    Check(FwpmFilterEnum0(engine, cursor, 256, out entries, out count), "Check resident standby");
-                    try
-                    {
-                        for (int i = 0; i < (int)count; ++i)
-                        {
-                            IntPtr ptr = Marshal.ReadIntPtr(entries, i * IntPtr.Size);
-                            if (ptr == IntPtr.Zero) return false;
-                            var filter = (Filter)Marshal.PtrToStructure(ptr, typeof(Filter));
-                            if (filter.Sublayer == ResidentLayer && !keys.Contains(filter.Key)) return false;
-                        }
-                    }
-                    finally { if (entries != IntPtr.Zero) FwpmFreeMemory0(ref entries); }
-                    if (count < 256) break;
-                }
-            }
-            finally { FwpmFilterDestroyEnumHandle0(engine, cursor); }
+            if (!CheckSublayerMembers(engine, ResidentLayer, f => keys.Contains(f.Key))) return false;
             // Enumeration is for unexpected members only. Confirm the required
             // persistent and boot filters by their exact definitions and keys.
             return expected ? ResidentVerified(engine) : !ResidentHasObjects(engine);

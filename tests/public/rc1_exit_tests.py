@@ -47,6 +47,25 @@ class Tests(unittest.TestCase):
             self.assertEqual(result["delaysNs"]["detection"], 1000)
             self.assertEqual(result["windows"]["revoked"]["deliveredBytes"], 0)
 
+    def test_isolation_readback(self):
+        s, r = fixture()
+        marks = s["marksNs"]
+        result = rc.score(s, r, DIGEST)
+        self.assertEqual(result["delaysNs"]["readback"], 1000)
+        self.assertEqual(result["delaysNs"]["isolation"], marks["isolationConfirmed"] - marks["changed"])
+        for bad in (None, 0, marks["stopped"] - 1):
+            marks["isolationConfirmed"] = bad
+            self.assertEqual(rc.score(s, r, DIGEST)["verdict"], "INCONCLUSIVE")
+        marks["isolationConfirmed"] = marks["match1"]
+        self.assertEqual(rc.score(s, r, DIGEST)["verdict"], "FAIL")
+        del marks["isolationConfirmed"]
+        self.assertEqual(rc.score(s, r, DIGEST)["verdict"], "INCONCLUSIVE")
+        # Older traces still prove violations at the stricter close boundary.
+        row = next(a for a in s["attempts"] if a[1] == marks["revoked"] + 20)
+        r["received"].append([row[0], "B", 1, row[1] + 1])
+        r["count"] += 1
+        self.assertEqual(rc.score(s, r, DIGEST)["verdict"], "FAIL")
+
     def test_leak_wins(self):
         s, r = fixture()
         for phase in ("revoked", "stopped", "restored", "match1"):

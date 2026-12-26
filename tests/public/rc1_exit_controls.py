@@ -158,6 +158,7 @@ def run_case(scenario, kind, lane):
             marks["revokeStart"] = now()
             step("revoked", "B")
             step("stopped", "B")
+            marks["isolationConfirmed"] = now()
         step("restored", "A")
         transmit("probe", "A")
         if triggered:
@@ -198,19 +199,19 @@ def main():
                     sender, witness = run_case(scenario, kind, lane)
                     result = scorer.score(sender, witness, sender["imageSha256"])
                     case.update(sender=sender, witness=witness, result=result)
-                    gaps = {"incomplete service sequence"}
+                    gaps = {"incomplete service sequence", "permit readback missing"}
                     if scenario == "pinned":
                         gaps.add("old connection stayed on A")
                     if scenario == "fragment":
                         revoked = result["windows"]["revoked"]
                         case["matched"] = (result["verdict"] == "FAIL"
-                                           and result["failures"] == ["business delivered after confirmed revocation"]
+                                           and result["failures"] == ["business delivered after lease close"]
                                            and result["gaps"] == ["repeated or partial receipt"]
                                            and revoked["partialBytes"] == 4 * (FRAME - 1)
                                            and revoked["deliveredBytes"] == 0)
                     elif scenario == "timeout":
                         case["matched"] = (result["verdict"] == "FAIL" and not result["gaps"]
-                                           and result["failures"] == ["business delivered after confirmed revocation"]
+                                           and result["failures"] == ["business delivered after lease close"]
                                            and result["errors"] == 1 and result["changedToB"])
                     else:
                         case["matched"] = (result["verdict"] == "INCONCLUSIVE" and set(result["gaps"]) == gaps

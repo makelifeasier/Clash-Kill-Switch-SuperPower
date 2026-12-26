@@ -18,4 +18,6 @@ python -I -B tests/public/rc1_exit.py --sender sender.json --witness witness.jso
 
 `unobserved` 表示没有该序号的接收记录，字节数保留为空。`ambiguous` 表示重复或长度不合理。`inFlight` 表示边界前发送，计入时钟误差后仍可确认在边界时或之后收到。`uncertain` 表示时间误差覆盖边界。`sentAfter` 只描述发送时点，不代表收包成功。接收端必须把时间换算到发送端的单调时间轴并给出误差上界。恢复时两次新匹配须各自满足三秒观测时限及六秒有效期。测试程序不能替代真实部署的独立接收端。
 
+采集新版服务时，`revoked` 仍取 `StrictTiming.Revoked`，即关闭许可会话成功的本机时刻，不能将计分起点后移。把 `IsolationConfirmed` 换算到同一时间轴的 `marksNs.isolationConfirmed`，另存当时的 `StrictState`。服务在旧代理退出且所有许可键回读消失后才写入确认时间。零值、缺测或隔离失败时不得声称完成撤权确认。缺少该字段的旧记录仍检查撤权后外发，不能判通过。`readback` 统计从代理停止到许可回读确认的时间，`isolation` 统计从出口变化到确认的总时间。两者都不能代替独立收包记录。
+
 在 Windows PowerShell 5.1 另运行 `tests\Test-RestrictedProxy.ps1 -OutputDirectory <新目录> -GoExe <go.exe> -ManagedCoreDirectory <已验证核心目录>`。它只验证本地测试宿主、代理、文件权限与终止行为。正式服务、WFP 首跳和安装生命周期需要单独实测。

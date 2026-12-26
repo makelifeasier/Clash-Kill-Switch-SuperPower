@@ -29,7 +29,7 @@ namespace MihomoAppGuard
         // Only the current service process retains these fields, under writeGate.
         private long lastMatchStart, activeStart, activeReturn;
         private long priorMatchAt, isolationProbeAt, isolationReturnAt;
-        private long detectedAt, revokeStartedAt, revokedAt, stoppedAt;
+        private long detectedAt, revokeStartedAt, revokedAt, stoppedAt, isolationConfirmedAt;
         private long firstMatchAt, secondMatchAt, grantedAt;
         private string lastIsolation;
 
@@ -126,7 +126,7 @@ namespace MihomoAppGuard
                 isolationProbeAt = activeStart;
                 isolationReturnAt = activeReturn;
                 lastIsolation = why;
-                revokeStartedAt = revokedAt = stoppedAt = 0;
+                revokeStartedAt = revokedAt = stoppedAt = isolationConfirmedAt = 0;
             }
             long scheduled = nextProbe;
             ResetStrictLocked();
@@ -161,6 +161,21 @@ namespace MihomoAppGuard
                 revokeFailed = true;
                 strictReason = "ProxyStopFailed";
                 SetError("Cannot confirm protected proxy shutdown: " + ex.GetType().Name);
+            }
+            if (!revokeFailed)
+            {
+                try
+                {
+                    if (!((IVerificationLease)executor).PermitsAbsent(effectivePlan))
+                        throw new InvalidOperationException("Strict permit still present.");
+                    isolationConfirmedAt = Stopwatch.GetTimestamp();
+                }
+                catch (Exception ex)
+                {
+                    revokeFailed = true;
+                    strictReason = "PermitReadbackFailed";
+                    SetError("Cannot verify strict permit removal: " + ex.GetType().Name);
+                }
             }
             if (!stopping && !revokeFailed && !drift && !inconsistent) supervisor.Configure(effective.ProtectedProxy);
             SetEvent("Strict protection: " + why + (revokeFailed ? "; isolation unconfirmed." : "; temporary permits revoked."));
@@ -488,13 +503,13 @@ namespace MihomoAppGuard
                         { "Frequency", Stopwatch.Frequency }, { "LastIsolation", lastIsolation },
                         { "PriorMatchStart", priorMatchAt }, { "ProbeStart", isolationProbeAt }, { "ProbeReturn", isolationReturnAt },
                         { "Detected", detectedAt }, { "RevokeStart", revokeStartedAt },
-                        { "Revoked", revokedAt }, { "Stopped", stoppedAt },
+                        { "Revoked", revokedAt }, { "Stopped", stoppedAt }, { "IsolationConfirmed", isolationConfirmedAt },
                         { "Match1", firstMatchAt }, { "Match2", secondMatchAt }, { "Granted", grantedAt }
                     };
                 }
                 s["StrictIsolated"] = intact && !leased && !revokeFailed;
-                s["StrictReason"] = !strict ? "" : !intact ? "RulesUnverified" :
-                    revokeFailed ? strictReason : supervisor.ConfigDrift ? "ProxyConfigChanged" :
+                s["StrictReason"] = !strict ? "" : revokeFailed ? strictReason :
+                    !intact ? "RulesUnverified" : supervisor.ConfigDrift ? "ProxyConfigChanged" :
                     validThrough != 0 && !fresh ? "VerificationExpired" : strictReason;
                 s["StrictValidUntilUtc"] = current && validThrough != 0 ? validUntil.ToString("u", CultureInfo.InvariantCulture) : "";
                 s["StrictSuccesses"] = fresh ? successfulChecks : 0;

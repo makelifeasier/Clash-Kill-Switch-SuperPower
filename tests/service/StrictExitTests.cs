@@ -414,6 +414,38 @@ namespace MihomoAppGuard.Tests
             }
         }
 
+        private static void StrictPermitReadback()
+        {
+            foreach (bool stale in new[] { true, false })
+            using (var f = new StrictFixture())
+            {
+                f.Guard.Apply(StrictPolicy());
+                f.Open();
+                f.Rules.LeaveOnePermit = stale;
+                f.Rules.FailPermitRead = !stale;
+                f.Observer.Verdict = EgressVerdict.Mismatch;
+                f.Guard.RunEgressCheck();
+                Equal(0, f.Proxy.Pid, "no new proxy before exact lease-key readback");
+                f.AssertState("IsolationFailed", false);
+                var pending = (Dictionary<string, object>)f.Guard.BuildStatus()["StrictTiming"];
+                Equal("PermitReadbackFailed", (string)f.Guard.BuildStatus()["StrictReason"], "reason survives inspection");
+                Equal(0L, (long)pending["IsolationConfirmed"], "failed readback left no confirmation");
+                True((long)pending["Stopped"] > 0 && f.Rules.PermitReads > 0, "readback cannot prevent stopping");
+                int replaces = f.Rules.ReplaceCount;
+                Throws<PolicyException>(() => f.Guard.Disable(), "cannot disable on an uncertain readback");
+                Throws<PolicyException>(() => f.Guard.Apply(StrictPolicy()), "cannot replace an uncertain lease");
+                Equal(replaces, f.Rules.ReplaceCount, "no policy mutation on uncertainty");
+                Equal(0, f.Proxy.Pid, "retry remains closed");
+                f.Rules.LeaveOnePermit = f.Rules.FailPermitRead = false;
+                f.Guard.StrictTick();
+                f.AssertState("Isolated", false);
+                var retry = (Dictionary<string, object>)f.Guard.BuildStatus()["StrictTiming"];
+                True((long)retry["IsolationConfirmed"] >= (long)pending["Stopped"], "readback after stop");
+                Equal(pending["Detected"], retry["Detected"], "preserved original detection");
+                f.Open();
+            }
+        }
+
         private static void StrictMutationOnRevokeFailure()
         {
             using (var f = new StrictFixture())
@@ -602,6 +634,7 @@ namespace MihomoAppGuard.Tests
             Run("strict: two fresh matching checks for one exit", StrictFreshPair);
             Run("strict: late results and clock rollback", StrictLateReply);
             Run("strict: process stop requires confirmation", StrictStopFailure);
+            Run("strict: verify permit disappearance before restarting", StrictPermitReadback);
             Run("strict: failed revocation blocks policy mutations", StrictMutationOnRevokeFailure);
             using (var f = new StrictFixture())
             {
