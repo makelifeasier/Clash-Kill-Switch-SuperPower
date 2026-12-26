@@ -8,7 +8,27 @@ python -I -B tests/public/rc1_exit_controls.py --output controls.json
 python -I -B tests/public/rc1_exit.py --sender sender.json --witness witness.json --installer setup.exe --output result.json
 ```
 
-前两项只校准判定。第三项需要独立采集的一对 JSON 数组，字段约束见 [score 和 campaign](rc1_exit.py)，样例结构见[对照发生器](rc1_exit_controls.py)。每轮用唯一 trial、安装器 imageSha256、lane、kind 和 source 配对。公网数据用 remote，回环用 control。不得改写来源。按协议和地址族分组，分别覆盖 fresh 和 existing。
+前两项只校准判定。第三项需要独立采集的一对 JSON 数组或 JSONL 日志，字段约束见 [score 和 campaign](rc1_exit.py)，样例结构见[对照发生器](rc1_exit_controls.py)。每轮用唯一 trial、安装器 imageSha256、lane、kind 和 source 配对。公网数据用 remote，回环用 control。不得改写来源。按协议和地址族分组，分别覆盖 fresh 和 existing。
+
+## 服务原生计时与双端日志
+
+现有命令支持 UTF-8 JSON 数组，也支持 JSONL，每行一轮完整记录。发送端与接收端按试验号配对，可以乱序。推荐逐轮独立写入 JSONL。无效行、重复试验和缺失配对阻止通过。其余可唯一归因的违规仍优先判失败。旧格式 `marksNs` 可用于历史复算与识别失败。正式远端通过还需要以下服务读数和接收端流别名。可参考[合成输入与反例](rc1_exit_tests.py)的 `capture`，禁止将样例当作正式数据。
+
+| 写入方 | 字段 | 来源与约束 |
+| --- | --- | --- |
+| 双方 | trial、imageSha256、source、lane、kind | 试验号为 16 位小写十六进制。摘要为候选安装器的 64 位小写 SHA-256。来源为 remote 或 control。通道 4T、6T、4U、6U 分别覆盖 IPv4 与 IPv6 的 TCP、UDP，kind 为 fresh 或 existing |
+| 发送端 | clock | 记录与 Windows 服务同机的 Stopwatch 整数计数。Frequency 为每秒计数。before、changed、restored、end 分别为基线、独立确认切至 B、确认回到 A、结束的计数 |
+| 发送端 | isolation、recovery | 分别取隔离阶段及重新就绪的服务状态回执，保留 StrictTiming、StrictState、StrictIsolated 三个字段。无快照时对应值写 null，不补时间。隔离时要求 Isolated 或 Checking 且 StrictIsolated 为 true，恢复时要求 Ready 且为 false。两次快照的隔离事件与频率要吻合 |
+| 发送端 | hops、instances | 三次首跳匿名标识和前后两个代理实例匿名标识。每个标识为 16 位小写十六进制，不写真实地址、路径或凭据 |
+| 发送端 | attempts、checks | 每次尝试为 [连续序号、发起计数、角色、字节数、正整数流编号]。角色为 data、pulse 或 probe。检查记录为 [对应 probe 序号、检查完成计数、A 或 B 或 timeout 或 invalid 或 limited]。序号从 1 起。探测响应完成可早于服务写入匹配时刻 |
+| 接收端 | clock、clockErrorNs | clock 的 Frequency 为独立接收端计数器频率，origin 为与发送端 before 对齐的接收端计数。另存独立校准证据，纳秒误差上界含时钟漂移及取整。无法校准时不得填零 |
+| 接收端 | count、drops、received | 条数、丢失条数与接收数组。每条为 [序号、实际路由 A 或 B、实际收到字节数、接收端计数、接收端独立流别名]。别名为 16 位小写十六进制。不能从发送端复制流身份，不把回显缺失作为未收包证据 |
+
+转换按“计数差乘十亿，再按频率整除”在两端分别计算。隔离快照中可能仍有上一次的 Granted，只从恢复快照读取 Match1、Match2 和 Granted。缺失或旧的许可读回不能计成功。接收端独立检查旧流是否被更换、新流是否被复用。控制数据缺少远端流身份时不能作为正式证据。
+
+程序集成可调用 `score_files(sender_path, witness_path, digest)`。evidenceVerdict 只评价提供的通道，fullMatrix 表示四条协议通道的新旧流均有完整、成对的远端记录。仍须分别核对各异常场景和采集真实性，不能单凭通道齐全认定验收完成。所有输出均保留 releaseEligible=false。
+
+## 评分边界
 
 在获授权的两个不同出口执行 A→B→A。独立业务端记录匿名出口、流和收包序号，与发送、核验、撤权、退出和恢复事件对应。只在同一单调时间轴算延迟。保留正常收包、故意违规、超时、分流、缺失和旧连接固定原出口的对照。未观察到切换不能证明实时阻断。退出码 0、1、2 分别代表记录通过、失败和证据不足。工具不验证采集端真实性，不授权发布。
 

@@ -29,7 +29,92 @@ def outcome(failures=(), gaps=(), **fields):
                 failures=sorted(failures), gaps=sorted(gaps), **fields)
 
 
+def capture(sender, receiver):
+    """Bind the two StrictTiming snapshots to one run. Counters never pass through float."""
+    a, b = dict(sender), dict(receiver)
+    gaps = set()
+    clock, peer = a.pop("clock"), b.pop("clock")
+    if (not isinstance(clock, dict) or set(clock) != {"Frequency", "before", "changed", "restored", "end"}
+            or not isinstance(peer, dict) or set(peer) != {"Frequency", "origin"}
+            or not all(map(uint, list(clock.values()) + list(peer.values())))
+            or not clock["Frequency"] or not peer["Frequency"]
+            or "marksNs" in a):
+        raise ValueError("invalid counters")
+
+    def ns(tick, frequency=clock["Frequency"], origin=clock["before"]):
+        if not uint(tick) or tick < origin:
+            raise ValueError("invalid tick")
+        value = (tick-origin)*10**9 // frequency
+        if not uint(value):
+            raise ValueError("counter overflow")
+        return value
+
+    def convert(rows, pos, remote=False):
+        for row in rows:
+            if isinstance(row, list) and len(row) > pos:
+                row = row.copy()
+                try:
+                    row[pos] = ns(row[pos], peer["Frequency"], peer["origin"]) if remote else ns(row[pos])
+                except ValueError:
+                    row[pos] = None
+            yield row
+
+    marks = {k: ns(clock[k]) if k in clock else None for k in EVENTS}
+    for label, names in (("isolation", ("Detected", "RevokeStart", "Revoked", "Stopped", "IsolationConfirmed")),
+                         ("recovery", ("Match1", "Match2", "Granted"))):
+        snapshot = a.pop(label)
+        if snapshot is None:
+            continue
+        if not isinstance(snapshot, dict) or not isinstance(snapshot.get("StrictTiming"), dict):
+            gaps.add("missing " + label + " snapshot")
+            continue
+        isolated = label == "isolation"
+        states = ("Isolated", "Checking") if isolated else ("Ready",)
+        if snapshot.get("StrictState") not in states or snapshot.get("StrictIsolated") is not isolated:
+            gaps.add("unverified " + label + " state")
+        times = snapshot["StrictTiming"]
+        if not uint(times.get("Frequency")) or times["Frequency"] != clock["Frequency"]:
+            gaps.add("frequency changed")
+            continue
+        if not isolated:
+            # The old grant can still be present in the isolation snapshot. Only
+            # the new Ready snapshot can supply grant and recovery timestamps.
+            previous = sender["isolation"]
+            for field in ("Detected", "RevokeStart", "Revoked", "Stopped", "IsolationConfirmed"):
+                if (not isinstance(previous, dict) or not isinstance(previous.get("StrictTiming"), dict)
+                        or not uint(times.get(field)) or times[field] != previous["StrictTiming"].get(field)):
+                    gaps.add("recovery for different isolation")
+        for field in names:
+            value = times.get(field)
+            if not uint(value) or not value or not clock["changed"] <= value < clock["end"]:
+                gaps.add("missing or stale " + field)
+                continue
+            name = "resumed" if field == "Granted" else field[0].lower()+field[1:]
+            marks[name] = ns(value)
+    a["marksNs"] = marks
+    if not all(isinstance(rows, list) for rows in (a["attempts"], a["checks"], b["received"])):
+        raise ValueError("invalid capture rows")
+    a["attempts"] = list(convert(a["attempts"], 1))
+    a["checks"] = list(convert(a["checks"], 1))
+    b["received"] = list(convert(b["received"], 3, True))
+    if sender.get("recovery") is not None and marks["resumed"] is None:
+        gaps.add("unknown recovery boundary")
+    return a, b, gaps
+
+
 def score(sender, receiver, digest):
+    gaps = set()
+    if isinstance(sender, dict) and "clock" in sender:
+        try:
+            sender, receiver, gaps = capture(sender, receiver)
+        except (KeyError, TypeError, ValueError):
+            return outcome(gaps=["invalid capture"])
+    elif isinstance(sender, dict) and sender.get("source") == "remote":
+        gaps.add("native service evidence missing")
+    return score_ns(sender, receiver, digest, gaps)
+
+
+def score_ns(sender, receiver, digest, gaps):
     """Times are monotonic, relative to the sender's origin. Never subtract UTC clocks."""
     if (not isinstance(sender, dict) or not isinstance(receiver, dict)
             or set(sender) != BIND | {"marksNs", "hops", "instances", "attempts", "checks"}
@@ -50,7 +135,7 @@ def score(sender, receiver, digest):
             or any(marks[k] is None for k in ("before", "changed", "restored", "end"))
             or not all(isinstance(rows, list) for rows in (sender["attempts"], sender["checks"], receiver["received"]))):
         return outcome(gaps=["invalid timeline or rows"])
-    failures, gaps = set(), set()
+    failures = set()
     present = [marks[k] for k in EVENTS if marks[k] is not None]
     if any(a > b for a, b in zip(present, present[1:])):
         gaps.add("out of order events")
@@ -74,9 +159,15 @@ def score(sender, receiver, digest):
     if (not uint(receiver["count"]) or receiver["count"] != len(receiver["received"])
             or not uint(receiver["drops"]) or receiver["drops"] != 0):
         gaps.add("observer gap")
+    # A damaged recovery snapshot cannot turn the post-recovery positive
+    # control into a leak. Preserve all attributable pre-restoration failures.
+    until = marks["resumed"]
+    if until is None:
+        until = marks["restored"] if "unknown recovery boundary" in gaps else marks["end"]
     phases = [k for k in WINDOWS if marks[k] is not None]
     sent, delivered = defaultdict(Counter), defaultdict(Counter)
     seen, attempts, data_flows = {}, {}, set()
+    ambiguous, owners = set(), {}
     last = -1
     for i, row in enumerate(sender["attempts"], 1):
         if not isinstance(row, list) or len(row) != 5:
@@ -91,8 +182,11 @@ def score(sender, receiver, digest):
             gaps.add("unordered or missing attempt")
         last = tick
         if seq in attempts:
+            ambiguous.add(seq)
             gaps.add("repeated sequence")
             continue
+        if owners.setdefault(flow, role) != role:
+            gaps.add("business and control share flow")
         stage = next(k for k in reversed(phases) if marks[k] <= tick)
         sent[stage][role] += 1
         attempts[seq] = (stage, tick, role, size, flow)
@@ -107,21 +201,39 @@ def score(sender, receiver, digest):
     # The receiver classifies A/B independently. Sequence numbers, never its
     # timestamps, decide whether a delivered send violated the confirmed block.
     rows, receipts = [], {}
+    peer_roles, peer_data = {}, set()
     for row in receiver["received"]:
-        if not isinstance(row, list) or len(row) != 4:
+        if not isinstance(row, list) or len(row) not in (4, 5):
             gaps.add("malformed receipt")
             continue
-        seq, route, size, observed = row
-        if (not uint(seq) or seq not in attempts or route not in ("A", "B")
-                or not uint(size) or not uint(observed)):
+        seq, route, size, observed = row[:4]
+        if (not uint(seq) or seq in ambiguous or seq not in attempts or not uint(size)):
             gaps.add("unattributed receipt")
             continue
         stage, tick, role, expected, flow = attempts[seq]
         # A uniquely attributed fragment can disprove isolation. It cannot
         # establish a complete reply, a healthy control or a verified match.
-        if role == "data" and 0 < size <= expected and marks["revoked"] is not None and tick >= marks["revoked"] and (
-                marks["resumed"] is None or tick < marks["resumed"]):
+        if (role == "data" and 0 < size <= expected and marks["revoked"] is not None
+                and marks["revoked"] <= tick < until):
             failures.add("business delivered after lease close")
+        if role == "data" and stage == "resumed" and route == "B" and 0 < size <= expected:
+            failures.add("wrong recovered path")
+        if route not in ("A", "B") or not uint(observed):
+            gaps.add("unattributed receipt")
+            continue
+        if len(row) == 5 and alias(row[4]):
+            peer_flow = row[4]
+            if peer_roles.setdefault(peer_flow, role) != role:
+                gaps.add("witness business and control share flow")
+            if role == "data":
+                if sender["kind"] == "fresh" and peer_flow in peer_data:
+                    gaps.add("witness fresh flow reused")
+                if sender["kind"] == "existing" and stage != "resumed" and peer_data and peer_flow not in peer_data:
+                    gaps.add("witness old connection replaced")
+                if stage != "resumed" or sender["kind"] == "fresh":
+                    peer_data.add(peer_flow)
+        elif sender["source"] == "remote":
+            gaps.add("missing witness flow identity")
         if seq in receipts:
             receipts[seq] = None
             gaps.add("repeated or partial receipt")
@@ -141,8 +253,6 @@ def score(sender, receiver, digest):
             rows.append((tick, observed, size, flow, route))
             if stage == "before" and route != "A":
                 gaps.add("wrong initial path")
-            if stage == "resumed" and route != "A":
-                failures.add("wrong recovered path")
 
 
     for phase in phases:
@@ -166,7 +276,7 @@ def score(sender, receiver, digest):
                 or result not in ("A", "B", *PROBE_ERRORS)):
             gaps.add("invalid check")
             continue
-        if probes and probes[-1][1] >= finish:
+        if probes and (probes[-1][1] >= finish or probes[-1][1] > attempts[seq][1]):
             gaps.add("unordered check")
         ids.add(seq)
         if (result in ("A", "B") and (seq not in seen or seen[seq][0] != result
@@ -187,8 +297,11 @@ def score(sender, receiver, digest):
         recovery = [p for p in probes if marks["restored"] <= p[1] <= marks["resumed"]]
         if confirmation and (confirmation > marks["resumed"] or any(p[0] < confirmation for p in recovery[-2:])):
             failures.add("recovery started before permit readback")
-        if (len(recovery) < 2 or [x[1] for x in recovery[-2:]] != [marks["match1"], marks["match2"]]
-                or recovery[-2][1] > recovery[-1][0]
+        # The service stamps Match1 and Match2 after corroborating each
+        # response. Probe completion may precede that stamp on a busy host.
+        if (len(recovery) < 2 or not all(marks[k] is not None for k in ("match1", "match2"))
+                or not (recovery[-2][1] <= marks["match1"] <= recovery[-1][0]
+                        and recovery[-1][1] <= marks["match2"] <= marks["resumed"])
                 or any(r != "A" or start < marks["restored"] or finish - start >= PROBE_NS
                        or marks["resumed"] - start >= VALID_NS for start, finish, r in recovery[-2:])):
             failures.add("reopened without two fresh matches")
@@ -229,7 +342,6 @@ def score(sender, receiver, digest):
     def window(start):
         if start is None:
             return None
-        until = marks["resumed"] if marks["resumed"] is not None else marks["end"]
         received = [r for r in rows if start <= r[0] < until]
         attempted = [a for a in attempts.values() if a[2] == "data" and start <= a[1] < until]
         result = dict(attemptedConnections=len({a[4] for a in attempted}),
@@ -272,19 +384,30 @@ def stats(values):
 def campaign(senders, witnesses, digest):
     if not isinstance(senders, list) or not isinstance(witnesses, list) or not senders:
         raise ValueError("empty campaign")
+    gaps = set()
+
     def keyed(records):
-        if not all(isinstance(r, dict) and alias(r.get("trial")) for r in records):
-            raise ValueError("invalid trial")
-        result = {r["trial"]: r for r in records}
-        if len(result) != len(records):
-            raise ValueError("duplicate trial")
-        return result
+        indexed = {}
+        for record in records:
+            if not isinstance(record, dict) or not alias(record.get("trial")):
+                gaps.add("invalid trial")
+                continue
+            key = record["trial"]
+            if key in indexed:
+                gaps.add("duplicate trial")
+                indexed[key] = None
+            else:
+                indexed[key] = record
+        return indexed
+
     left, right = keyed(senders), keyed(witnesses)
-    if set(left) != set(right):
-        raise ValueError("unpaired trial")
     groups = defaultdict(list)
-    for trial, sender in left.items():
-        result = score(sender, right[trial], digest)
+    for trial in sorted(left.keys() | right.keys()):
+        sender, receiver = left.get(trial), right.get(trial)
+        if not sender or not receiver:
+            gaps.add("unpaired trial " + trial)
+            continue
+        result = score(sender, receiver, digest)
         key = sender["lane"] + "." + sender["kind"] if "eventsNs" in result else "unbound"
         groups[key].append(result)
     summary = {}
@@ -297,11 +420,13 @@ def campaign(senders, witnesses, digest):
                                       for field in ("detection", "dispatch", "revoke", "stop", "readback", "isolation", "recovery")},
                             traces=results)
     verdicts = {r["verdict"] for group in groups.values() for r in group}
-    paired = all(k.split(".")[0] + "." + kind in groups for k in groups for kind in ("existing", "fresh"))
+    paired = bool(groups) and not gaps and all(k.split(".")[0] + "." + kind in groups
+                                               for k in groups for kind in ("existing", "fresh"))
     qualified = paired and all(t.get("source") == "remote" for t in senders)
     verdict = "FAIL" if "FAIL" in verdicts else "INCONCLUSIVE" if not qualified or "INCONCLUSIVE" in verdicts else "PASS"
     return dict(evidenceVerdict=verdict, releaseEligible=False, scope="record checks only",
-                imageSha256=digest, pairedKinds=paired, groups=summary)
+                imageSha256=digest, pairedKinds=paired, groups=summary, gaps=sorted(gaps),
+                fullMatrix=qualified and len(groups) == 8 and all(not r["gaps"] for g in groups.values() for r in g))
 
 
 def unique(pairs):
@@ -311,19 +436,43 @@ def unique(pairs):
     return obj
 
 
+def read_records(path):
+    """Accept legacy JSON arrays and one independently finalized trial per line."""
+    raw = Path(path).read_bytes()
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raw = raw[3:]
+    if raw.lstrip().startswith(b"["):
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+    rows = []
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        try:
+            rows.append(json.loads(line.decode("utf-8"), object_pairs_hook=unique))
+        except (ValueError, RecursionError):
+            rows.append(None)  # incomplete trial, keep other attributable receipts
+    return rows
+
+
+def score_files(sender_path, witness_path, digest):
+    try:
+        return campaign(read_records(sender_path), read_records(witness_path), digest)
+    except (OSError, ValueError, RecursionError):
+        return dict(evidenceVerdict="INCONCLUSIVE", imageSha256=digest, releaseEligible=False,
+                    fullMatrix=False, pairedKinds=False, groups={}, gaps=["invalid or missing inputs"])
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     for field in ("sender", "witness", "installer", "output"):
         cli.add_argument("--" + field, required=True, type=Path)
     args = cli.parse_args()
-    def read(path):
-        return json.loads(path.read_bytes().decode("utf-8-sig"), object_pairs_hook=unique)
     try:
         with args.installer.open("rb") as image:
             digest = sha256()
             for buf in iter(lambda: image.read(1024 * 1024), b""):
                 digest.update(buf)
-        result = campaign(read(args.sender), read(args.witness), digest.hexdigest())
+        result = score_files(args.sender, args.witness, digest.hexdigest())
     except (OSError, ValueError, RecursionError):
         result = dict(evidenceVerdict="INCONCLUSIVE", releaseEligible=False, reason="invalid or unpaired inputs")
     with args.output.open("x", encoding="utf-8") as out:

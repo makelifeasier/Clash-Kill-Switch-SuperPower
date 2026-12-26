@@ -3,6 +3,8 @@ from copy import deepcopy
 import importlib.util
 from pathlib import Path
 import unittest
+import json
+from tempfile import TemporaryDirectory
 
 spec = importlib.util.spec_from_file_location("rc1_exit", Path(__file__).with_name("rc1_exit.py"))
 rc = importlib.util.module_from_spec(spec)
@@ -36,6 +38,126 @@ def fixture(kind="existing"):
     return (dict(base, marksNs=m, attempts=attempts, checks=checks, hops=["3"*16]*3,
                  instances=["4"*16, "5"*16]),
             dict(base, clockErrorNs=0, received=receipts, count=len(receipts), drops=0))
+
+
+def capture(kind="existing", lane="4T"):
+    """Independent labels, native service counters and a different witness frequency."""
+    s, r = fixture(kind)
+    s["lane"] = r["lane"] = lane
+    s["source"] = r["source"] = "remote"
+    s["trial"] = r["trial"] = f"{(int(lane[0])*100 + (lane[1]=='T')*10 + (kind=='fresh')):016x}"
+    origin = 11_500_000_000
+    marks = s.pop("marksNs")
+    s["clock"] = dict(Frequency=10**7, **{k: origin+marks[k] for k in ("before", "changed", "restored", "end")})
+    times = dict(Frequency=10**7, LastIsolation="ExitMismatch")
+    for name in ("Detected", "RevokeStart", "Revoked", "Stopped", "IsolationConfirmed"):
+        times[name] = origin + marks[name[0].lower() + name[1:]]
+    # Isolation snapshots may contain the last grant from before the experiment.
+    s["isolation"] = dict(StrictState="Isolated", StrictIsolated=True, StrictTiming=dict(times, Granted=900))
+    times.update(Match1=origin+marks["match1"], Match2=origin+marks["match2"], Granted=origin+marks["resumed"])
+    s["recovery"] = dict(StrictState="Ready", StrictIsolated=False, StrictTiming=times)
+    for a in s["attempts"] + s["checks"]:
+        a[1] += origin
+    r["clock"] = dict(Frequency=10**6, origin=70_000)
+    for x in r["received"]:
+        x[3] = 70_000 + (x[3]+9)//10
+        x.append(f"{1000+s['attempts'][x[0]-1][-1]:016x}")
+    return s, r
+
+
+class JournalTests(unittest.TestCase):
+    def check_journal(self, pairs, extra=""):
+        with TemporaryDirectory() as temp:
+            a, b = Path(temp)/"sender.jsonl", Path(temp)/"witness.jsonl"
+            a.write_text("\n".join(json.dumps(x) for x, _ in pairs)+extra, encoding="utf-8-sig")
+            b.write_text("\n".join(json.dumps(y) for _, y in reversed(pairs)), encoding="utf-8")
+            return rc.score_files(a, b, DIGEST)
+
+    def test_capture_conversion_and_coverage(self):
+        rows = [capture(kind, lane) for lane in ("4T", "4U", "6T", "6U") for kind in ("fresh", "existing")]
+        result = self.check_journal(rows)
+        self.assertEqual(result["evidenceVerdict"], "PASS", result.get("gaps"))
+        self.assertFalse(result["releaseEligible"])
+        self.assertTrue(result["fullMatrix"])
+        trace = result["groups"]["4T.fresh"]["traces"][0]
+        self.assertEqual(trace["delaysNs"]["detection"], 100000)
+        self.assertEqual(trace["eventsNs"]["resumed"], 1000000)
+        self.assertEqual(trace["business"][0]["receivedNs"], 3000)
+        self.assertFalse(self.check_journal(rows[:2])["fullMatrix"])
+
+    def test_unproven_state_or_scope(self):
+        for field, val in (("StrictState", "IsolationFailed"), ("StrictIsolated", "true")):
+            a, b = capture()
+            a["isolation"][field] = val
+            result = self.check_journal([(a,b),capture("fresh")])
+            self.assertEqual(result["evidenceVerdict"], "INCONCLUSIVE")
+        a, b = capture()
+        a["recovery"]["StrictTiming"]["Detected"] += 1
+        self.assertEqual(self.check_journal([(a,b),capture("fresh")])["evidenceVerdict"], "INCONCLUSIVE")
+        a, b = capture()
+        a["recovery"]["StrictTiming"]["Frequency"] = 0
+        self.assertEqual(self.check_journal([(a,b),capture("fresh")])["evidenceVerdict"], "INCONCLUSIVE")
+
+    def test_capture_peer_identity(self):
+        for kind in "existing", "fresh":
+            a, b = capture(kind)
+            data = [x for x in b["received"] if a["attempts"][x[0]-1][2] == "data"]
+            data[1][-1] = data[0][-1] if kind == "fresh" else "f"*16
+            result = self.check_journal([(a,b),capture("fresh" if kind == "existing" else "existing")])
+            self.assertEqual(result["evidenceVerdict"], "INCONCLUSIVE")
+
+    def test_unrelated_gaps_never_erase_verified_delivery(self):
+        a, b = capture()
+        b["received"].append([next(x[0] for x in a["attempts"] if x[1]==a["isolation"]["StrictTiming"]["Revoked"]+20),
+                              "B", 2, 70403, "e"*16])
+        empty, _ = capture("fresh")
+        for extra in ("", "\n{", "\n"+json.dumps(empty), '\n{"trial":1,"trial":1}'):
+            result = self.check_journal([(a,b)], extra)
+            self.assertEqual(result["evidenceVerdict"], "FAIL")
+            self.assertIn("business delivered after lease close", result["groups"]["4T.existing"]["traces"][0]["failures"])
+
+    def test_current_capture_cannot_reuse_legacy_marks(self):
+        pairs = [fixture(k) for k in ("fresh", "existing")]
+        for a, b in pairs:
+            a["source"] = b["source"] = "remote"
+        result = self.check_journal(pairs)
+        self.assertFalse(result["fullMatrix"])
+        self.assertEqual(result["evidenceVerdict"], "INCONCLUSIVE")
+
+    def test_recovery_timestamp_after_response(self):
+        a, b = capture()
+        for i in (-2, -1):
+            a["checks"][i][1] -= 20
+        self.assertEqual(self.check_journal([(a,b),capture("fresh")])["evidenceVerdict"], "PASS")
+        a["checks"][-1][1] += 30
+        self.assertEqual(self.check_journal([(a,b)])["evidenceVerdict"], "FAIL")
+
+    def test_repeated_sequence_cannot_attribute_wrong_send(self):
+        a, b = capture()
+        row = next(x for x in a["attempts"] if x[1] == a["isolation"]["StrictTiming"]["Revoked"]+20)
+        a["attempts"].append(row[:])
+        b["received"].append([row[0], "B", 1, 70403, "d"*16])
+        self.assertEqual(self.check_journal([(a,b)])["evidenceVerdict"], "INCONCLUSIVE")
+
+    def test_clock_missing_after_receipt_keeps_violation(self):
+        a, b = capture()
+        row = next(x for x in a["attempts"] if x[1] == a["isolation"]["StrictTiming"]["Revoked"]+20)
+        b["received"].append([row[0], "B", 2, None, "d"*16])
+        result = self.check_journal([(a,b)])
+        self.assertEqual(result["evidenceVerdict"], "FAIL")
+        self.assertIn("unattributed receipt", result["groups"]["4T.existing"]["traces"][0]["gaps"])
+
+    def test_missing_detection_and_failed_recovery(self):
+        a, b = capture()
+        a["isolation"] = a["recovery"] = None
+        a["checks"][1][2] = "A"
+        next(x for x in b["received"] if x[0] == a["checks"][1][0])[1] = "A"
+        result = self.check_journal([(a,b)])["groups"]["4T.existing"]
+        self.assertEqual((result["missed"], result["split"]), (1, 1))
+        self.assertIsNone(result["traces"][0]["delaysNs"]["detection"])
+        a, b = capture()
+        a["checks"][-1][2] = "invalid"
+        self.assertEqual(self.check_journal([(a,b)])["evidenceVerdict"], "FAIL")
 
 
 class Tests(unittest.TestCase):
@@ -99,10 +221,10 @@ class Tests(unittest.TestCase):
         result = rc.campaign([s, t], [w, r], DIGEST)
         self.assertEqual(result["evidenceVerdict"], "INCONCLUSIVE")
         self.assertFalse(result["releaseEligible"])
-        with self.assertRaises(ValueError):
-            rc.campaign([s, t], [r], DIGEST)
-        with self.assertRaises(ValueError):
-            rc.campaign([s, s], [r, r], DIGEST)
+        for left, right in (([s, t], [r]), ([s, s], [r, r])):
+            incomplete = rc.campaign(left, right, DIGEST)
+            self.assertEqual(incomplete["evidenceVerdict"], "INCONCLUSIVE")
+            self.assertTrue(incomplete["gaps"])
 
     def test_partial_after_revocation(self):
         for kind in ("fresh", "existing"):
