@@ -165,7 +165,8 @@ namespace MihomoKillSwitchSetup
                 File.Copy(staged, image);
                 fresh.Require(true, true);
                 File.WriteAllText(image, "previous");
-                File.Copy(image, backup);
+                string previousHash = Program.BackupInstallFile(image, backup);
+                Reject<IOException>(() => Program.BackupInstallFile(image, backup), "Existing backup overwritten");
                 var off = capture();
                 using (var busy = File.OpenRead(image))
                     Reject<IOException>(() => File.Copy(staged, image, true), "Expected a real file lock");
@@ -174,7 +175,7 @@ namespace MihomoKillSwitchSetup
                 off.Require(true, true);
                 Reject<InvalidOperationException>(() => Program.ResumeAfterRollback(off, false, true, inactive, start), "Partial rollback started service");
                 Need(starts == 0, "Wrong image started");
-                Program.RestoreInstallFile(backup, image);
+                Program.RestoreInstallFile(backup, image, previousHash);
                 Program.ResumeAfterRollback(off, false, true, inactive, start);
                 Need(starts == 1 && reads == 3, "Off rollback must verify before and after restart");
 
@@ -257,19 +258,28 @@ namespace MihomoKillSwitchSetup
             string source = Path.GetTempFileName(), target = Path.GetTempFileName();
             try
             {
-                File.WriteAllText(source, "prior");
+                File.WriteAllText(target, "prior");
+                File.Delete(source);
+                string originalHash = Program.BackupInstallFile(target, source);
                 File.WriteAllText(target, "partial");
                 using (var busy = File.OpenRead(target))
-                    Reject<IOException>(() => Program.RestoreInstallFile(source, target), "Different locked file");
-                Program.RestoreInstallFile(source, target);
-                using (var busy = File.OpenRead(target)) Program.RestoreInstallFile(source, target);
+                    Reject<IOException>(() => Program.RestoreInstallFile(source, target, originalHash), "Different locked file");
+                Program.RestoreInstallFile(source, target, originalHash);
+                using (var busy = File.OpenRead(target)) Program.RestoreInstallFile(source, target, originalHash);
                 Need(File.ReadAllText(target) == "prior", "Rollback content");
+                File.WriteAllText(source, "unexpected change");
+                Reject<IOException>(() => Program.RestoreInstallFile(source, target, originalHash), "Changed backup used as rollback reference");
+                Need(File.ReadAllText(target) == "prior", "Changed backup replaced original");
+                File.WriteAllText(target, "candidate");
+                Reject<IOException>(() => Program.RestoreInstallFile(source, target, originalHash), "Changed backup written over candidate");
+                Need(File.ReadAllText(target) == "candidate", "Changed backup replaced candidate");
             }
             finally { File.Delete(source); File.Delete(target); }
             string root = @"C:\Program Files\Example";
             string pending = root + @"\MihomoAppGuard.exe";
             foreach (string path in new[] { pending, root, @"\??\" + pending, @"!\??\" + pending.ToLowerInvariant(),
-                @"\\?\" + pending, root + @"\core\..\settings.json", root + @"\CoreSwitch\approved.sha256" })
+                @"\\?\" + pending, @"\DosDevices\" + pending, @"!\\.\" + pending,
+                root + @"\core\..\settings.json", root + @"\CoreSwitch\approved.sha256" })
             {
                 Reject<InvalidOperationException>(() => Program.CheckPendingFiles(new[] { path, "" }, root), "Pending delete");
                 Reject<InvalidOperationException>(() => Program.CheckPendingFiles(new[] { @"C:\temp\foo", path }, root), "Pending replacement");

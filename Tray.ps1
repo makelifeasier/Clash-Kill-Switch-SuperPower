@@ -1304,14 +1304,22 @@ function Test-TunRecoveryDue($snapshot, [switch]$Manual) {
         $workerState.Started.Effective.PacketLayerLock -and $workerState.Started.UpstreamFingerprint)
     if ($state.Exiting -or $pendingAction.Pipeline -or $state.CorePromptOpen -or $state.ActivationHold -or
         $state.CoreRecoveryHold -or $state.ModeTransitionHold -or $state.Standby -or $MihomoConfig -or
-        $snapshot.Unavailable -or $snapshot.CoreCompatibility -cne 'Ready' -or
-        !(Test-ActiveModeReceipt $policy $client.Mode) -or $client.Mode -isnot [string] -or
+        $snapshot.Unavailable -isnot [bool] -or $snapshot.Unavailable -or
+        $snapshot.CoreCompatibility -isnot [string] -or $snapshot.CoreCompatibility -cne 'Ready' -or
+        $client.Mode -isnot [string] -or !(Test-ActiveModeReceipt $policy $client.Mode) -or
         ($policy.Mode -eq 'rule' -and $workerState.Session) -or
-        ($policy.Mode -eq 'global' -and !$globalOwner) -or !$client.Interlock -or !$client.TunUnverified -or
-        $client.Tun -or $snapshot.TunRecoveryRequested -isnot [bool] -or !$snapshot.TunRecoveryRequested) {
+        ($policy.Mode -eq 'global' -and !$globalOwner) -or
+        $client.Interlock -isnot [bool] -or !$client.Interlock -or
+        $client.TunUnverified -isnot [bool] -or !$client.TunUnverified -or
+        $client.Tun -isnot [bool] -or $client.Tun -or
+        $snapshot.TunRecoveryRequested -isnot [bool] -or !$snapshot.TunRecoveryRequested) {
         if ($Manual) { return $false }
         $state.TunFailureMode = $null
-        if (!$snapshot.Unavailable -and !$policy.Held -and ($client.Tun -or $policy.Mode -eq 'off')) {
+        # Invalid snapshots cannot clear a previous cancellation or retry guard.
+        if ($snapshot.Unavailable -is [bool] -and !$snapshot.Unavailable -and
+            $policy.Ok -is [bool] -and $policy.Ok -and $policy.Held -is [bool] -and !$policy.Held -and
+            (($policy.Mode -is [string] -and $policy.Mode -ceq 'off') -or
+             ($client.Tun -is [bool] -and $client.Tun -and $client.TunUnverified -is [bool] -and !$client.TunUnverified))) {
             $state.TunFailureAttempted = $false
         }
         return $false
@@ -1702,14 +1710,12 @@ function Start-LocalRead([ValidateSet('Report','Copy','Repair')][string]$kind) {
 function Test-ManualTunRecovery($reading) {
     $snapshot = $reading.Snapshot
     $policy = $snapshot.Policy
-    $client = $snapshot.Client
     if (!$managedModeInstalled -or $state.SignInWait -or $state.ModeUnavailable -or
         $localRead.Generation -ne $modeRead.Generation -or !(Test-ActiveModeReceipt $state.ModeProtection $policy.Mode) -or
         $state.ModeProtection.Resident -ne $policy.Resident -or
         $reading.CoreHash -isnot [string] -or $reading.CoreHash -notmatch '\A[A-F0-9]{64}\z' -or
         $reading.Selection -isnot [string] -or $reading.Selection -cnotmatch '\A[A-F0-9]{64}\z' -or
-        $snapshot.Unavailable -isnot [bool] -or $client.Tun -isnot [bool] -or
-        $client.TunUnverified -isnot [bool] -or $client.Interlock -isnot [bool]) { return $false }
+        ![object]::ReferenceEquals($state.Session,$workerState.Session)) { return $false }
     return Test-TunRecoveryDue $snapshot -Manual
 }
 
@@ -1719,10 +1725,11 @@ function Request-ManualTunRecovery($reading) {
         return
     }
     $text = T '已开启的 TUN 路由不可用。将先阻断外网，再尝试恢复原 TUN。可能重启 Clash Verge 并中断连接。不会切换节点或关闭保护。若核验失败，可能保持断网。继续吗？' 'The configured TUN route is unavailable. Block external traffic first, then restore TUN? This may restart Clash Verge and interrupt connections. The node and protection will be kept. Failed verification can leave traffic blocked.'
+    $confirmedSession = $state.Session
     $state.CorePromptOpen = $true
     try { $confirmed = Confirm-ProtectionChange $text (T '安全恢复' 'Safe Recovery') }
     finally { $state.CorePromptOpen = $false }
-    if (!$confirmed -or !(Test-ManualTunRecovery $reading)) {
+    if (!$confirmed -or ![object]::ReferenceEquals($confirmedSession,$state.Session) -or !(Test-ManualTunRecovery $reading)) {
         if (!$confirmed) { $state.TunFailureAttempted = $true }
         Show-ActionStage (T '已取消或状态发生变化，未启动恢复。' 'Cancelled or status changed. Recovery did not start.')
         return

@@ -541,9 +541,11 @@ namespace MihomoKillSwitchSetup
             string stagingDir = ValidateProtectedTarget(Path.Combine(Environment.GetFolderPath(
                 Environment.SpecialFolder.ProgramFiles), "ClashKill.staging-" + Guid.NewGuid().ToString("N")));
             if (Directory.Exists(stagingDir)) throw new InvalidOperationException("Staging directory already exists.");
-            string backupDir = targetDir + ".backup-" + tag;
+            string backupDir = ValidateProtectedTarget(targetDir + ".backup-" + tag);
+            if (Directory.Exists(backupDir) || File.Exists(backupDir))
+                throw new InvalidOperationException("Backup path already exists.");
             List<string> installedFiles = new List<string>();
-            var backedUpFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var backedUpFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var changedFiles = new List<string>();
             var undoPublication = new Stack<Action>();
             bool hadExistingDir = Directory.Exists(targetDir);
@@ -591,8 +593,7 @@ namespace MihomoKillSwitchSetup
                     foreach (string fp in Directory.GetFiles(targetDir))
                     {
                         string nm = Path.GetFileName(fp);
-                        File.Copy(fp, Path.Combine(backupDir, nm), true);
-                        backedUpFiles.Add(nm);
+                        backedUpFiles.Add(nm, Program.BackupInstallFile(fp, Path.Combine(backupDir, nm)));
                     }
                 }
 
@@ -638,7 +639,7 @@ namespace MihomoKillSwitchSetup
                     if (legacy.Length != 0) Program.CheckWebLinkRegistrations(targetDir);
                     foreach (string name in legacy)
                     {
-                        if (!backedUpFiles.Contains(name)) throw new IOException("Missing legacy backup.");
+                        if (!backedUpFiles.ContainsKey(name)) throw new IOException("Missing legacy backup.");
                         changedFiles.Add(name);
                         File.Delete(Path.Combine(targetDir, name));
                     }
@@ -755,7 +756,9 @@ namespace MihomoKillSwitchSetup
                                 string path = Path.Combine(targetDir, nm);
                                 if (nm.Equals(UninstallerFileName, StringComparison.OrdinalIgnoreCase))
                                     ClearUninstallerReadOnly(path);
-                                if (backedUpFiles.Contains(nm)) Program.RestoreInstallFile(Path.Combine(backupDir, nm), path);
+                                string originalHash;
+                                if (backedUpFiles.TryGetValue(nm, out originalHash))
+                                    Program.RestoreInstallFile(Path.Combine(backupDir, nm), path, originalHash);
                                 else File.Delete(path);
                             }
                             catch (Exception ex) { rollbackFailures.Add(nm + ": " + ex.Message); }

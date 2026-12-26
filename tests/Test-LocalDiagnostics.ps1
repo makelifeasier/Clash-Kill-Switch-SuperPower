@@ -26,6 +26,7 @@ function Confirm-ProtectionChange($msg,$title) {
     $script:asked++
     if ($script:changed) { $modeRead.Generation++ }
     if ($script:replaced) { $state.Session=@{} }
+    if ($script:rebound) { $workerState.Session=$state.Session=@{} }
     return $script:confirm
 }
 function Queue-UiAction($kind,$caption,$expectedOriginal,$ConfirmedRecovery) {
@@ -37,7 +38,7 @@ function Reset-Fixture([string]$mode) {
     $script:workerState=@{}
     if ($mode -eq 'global') {
         $state.Session=@{}
-        $workerState.Session=@{}
+        $workerState.Session=$state.Session
         $workerState.Started=@{Effective=@{PinUpstreamIps=$true;PacketLayerLock=$true};UpstreamFingerprint='never print me'}
     }
     $script:policy=@{Mode=$mode;Ok=$true;Resident=$false;ProtectionReady=$true;Held=$false;RuleBoundary=($mode -eq 'rule');LegacySpecializedPolicy=$false
@@ -50,7 +51,7 @@ function Reset-Fixture([string]$mode) {
     $script:pendingAction=@{}
     $script:managedModeInstalled=$true
     $script:confirm=$false
-    $script:changed=$script:replaced=$false
+    $script:changed=$script:replaced=$script:rebound=$false
     $script:asked=0
     $script:queued=@()
 }
@@ -155,6 +156,14 @@ foreach ($mode in 'global','rule') {
     $changed=$confirm=$true
     Request-ManualTunRecovery $reading
     Check ($asked -eq 1 -and !$queued.Count) 'stale confirmation'
+    Reset-Fixture $mode
+    $replaced=$confirm=$true
+    Request-ManualTunRecovery $reading
+    Check ($asked -eq 1 -and !$queued.Count) 'changed session while confirming TUN recovery'
+    Reset-Fixture $mode
+    $rebound=$confirm=$true
+    Request-ManualTunRecovery $reading
+    Check ($asked -eq 1 -and !$queued.Count) 'rebound session while confirming TUN recovery'
     Reset-Fixture $mode
     $confirm=$true
     Request-ManualTunRecovery $reading

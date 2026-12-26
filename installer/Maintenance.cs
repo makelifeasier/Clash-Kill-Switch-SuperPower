@@ -257,8 +257,11 @@ namespace MihomoKillSwitchSetup
             {
                 if (String.IsNullOrEmpty(entry)) continue;
                 string path = entry.TrimStart('!').Replace('/', '\\');
-                if (path.StartsWith(@"\??\", StringComparison.Ordinal) || path.StartsWith(@"\\?\", StringComparison.Ordinal))
+                if (path.StartsWith(@"\??\", StringComparison.Ordinal) || path.StartsWith(@"\\?\", StringComparison.Ordinal) ||
+                    path.StartsWith(@"\\.\", StringComparison.Ordinal))
                     path = path.Substring(4);
+                else if (path.StartsWith(@"\DosDevices\", StringComparison.OrdinalIgnoreCase))
+                    path = path.Substring(@"\DosDevices\".Length);
                 if (!Regex.IsMatch(path, @"^[a-zA-Z]:\\")) continue;
                 try { path = Path.GetFullPath(path).TrimEnd('\\'); }
                 catch (Exception) { throw new InvalidOperationException("Pending file path could not be verified."); }
@@ -352,14 +355,28 @@ namespace MihomoKillSwitchSetup
             }
         }
 
+        // Bind each backup to the bytes read before any installed file is replaced.
+        // A changed backup must never redefine what counts as a successful rollback.
+        internal static string BackupInstallFile(string original, string saved)
+        {
+            string expected = HashFile(original);
+            File.Copy(original, saved, false);
+            if (HashFile(saved) != expected) throw new IOException("Could not verify backup of " + Path.GetFileName(original));
+            return expected;
+        }
+
         // A sharing violation can leave the original untouched. Do not overwrite a
         // locked file with an identical copy or report a successful partial restore.
-        internal static void RestoreInstallFile(string saved, string target)
+        internal static void RestoreInstallFile(string saved, string target, string expected)
         {
-            string expected = HashFile(saved);
-            if (OptionalHash(target) == expected) return;
-            File.Copy(saved, target, true);
-            if (HashFile(target) != expected) throw new IOException("Could not restore " + Path.GetFileName(target));
+            // Hold the source read-only through validation and copy.
+            using (File.OpenRead(saved))
+            {
+                if (HashFile(saved) != expected) throw new IOException("Backup changed for " + Path.GetFileName(target));
+                if (OptionalHash(target) == expected) return;
+                File.Copy(saved, target, true);
+                if (HashFile(target) != expected) throw new IOException("Could not restore " + Path.GetFileName(target));
+            }
         }
 
         static string OptionalHash(string path)

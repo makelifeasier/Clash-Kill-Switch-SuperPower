@@ -295,12 +295,19 @@ foreach ($target in 'rule','global') {
     Assert-Status (Test-TunRecoveryDue $s) "recover once $target"
     $state.TunRetryAfter=[datetime]::UtcNow.AddMinutes(-10)
     Assert-Status (!(Test-TunRecoveryDue $s)) "no repeated recovery $target"
+    $s.Client.Tun='false'
+    Assert-Status (!(Test-TunRecoveryDue $s) -and $state.TunFailureAttempted) "text cannot reset retry guard $target"
+    $s.Client.Tun=$true
+    $s.Client.TunUnverified=$false
+    Assert-Status (!(Test-TunRecoveryDue $s) -and !$state.TunFailureAttempted) "valid route resets retry guard $target"
+    $s.Client.Tun=$false
+    $s.Client.TunUnverified=$true
     foreach($flag in 'ActivationHold','Standby','ModeTransitionHold','Exiting','CorePromptOpen','CoreRecoveryHold') {
         $state=@{TunFailureMode=$target;TunFailureSince=[datetime]::UtcNow.AddSeconds(-5)}
         $state[$flag]=$true
         Assert-Status (!(Test-TunRecoveryDue $s)) "skip $target $flag"
     }
-    foreach($fault in 'held','unavailable','unpaired','saved-off','runtime-off','healthy','mode','unsigned') {
+    foreach($fault in 'held','unavailable','unpaired','saved-off','runtime-off','healthy','mode','unsigned','text-interlock','null-tun','text-unverified','missing-read-status') {
         $state=@{TunFailureMode=$target;TunFailureSince=[datetime]::UtcNow.AddSeconds(-5)}
         $fixture.savedTun=($fault -ne 'saved-off')
         $candidate=Get-ModeReadback $true
@@ -313,6 +320,10 @@ foreach ($target in 'rule','global') {
             'healthy' {$candidate.Client.Tun=$true}
             'mode' {$candidate.Client.Mode='direct'}
             'unsigned' {$candidate.Client.Interlock=$false}
+            'text-interlock' {$candidate.Client.Interlock='false'}
+            'null-tun' {$candidate.Client.Tun=$null}
+            'text-unverified' {$candidate.Client.TunUnverified='false'}
+            'missing-read-status' {$candidate.Unavailable=$null}
         }
         Assert-Status (!(Test-TunRecoveryDue $candidate)) "inhibit $target $fault"
     }
