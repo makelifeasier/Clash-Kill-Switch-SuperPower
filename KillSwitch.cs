@@ -668,7 +668,7 @@ public sealed partial class ClashKillSwitch : IDisposable
         return keys;
     }
 
-    internal static bool ResidentStandbyMatches(bool expected)
+    public static bool ResidentStandbyMatches(bool expected)
     {
         return ReadResident(delegate(IntPtr engine)
         {
@@ -698,7 +698,7 @@ public sealed partial class ClashKillSwitch : IDisposable
     // returns Rule to offline standby without a timer or a cleanup task.
     private static Guid ResidentRuleKey(int slot) { return ResidentKey(80 + slot); }
 
-    internal static bool ResidentRuleActive() { return ReadResident(ResidentRuleActive); }
+    public static bool ResidentRuleActive() { return ReadResident(ResidentRuleActive); }
     private static bool ResidentRuleActive(IntPtr engine)
     {
         if (!FilterExists(engine, ResidentRuleKey(0)) || !ResidentVerified(engine) ||

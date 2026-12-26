@@ -794,6 +794,7 @@ $runWorkerAction = {
         }
         'ResidentOn' {
             $armed = Invoke-ModeProtectionBroker resident-on
+            $result.ArmedMode = $armed.Mode
             if ($armed.Mode -eq 'rule') {
                 $controller = Get-ModeProtectionController
                 Assert-VergeMode $controller 'rule'
@@ -1126,7 +1127,9 @@ function Start-ActivationGuard([string]$kind) {
 function Test-ActivationReplacement([string]$kind, $result) {
     $mode = $result.ModeProtection
     if ($kind -eq 'RecoverTun' -and ($result.RecoveredTun -isnot [bool] -or !$result.RecoveredTun -or
-        $mode.Held -or $mode.Mode -cne $result.ClientMode.Mode -or !$result.ClientMode.Tun -or !$result.ClientMode.Interlock)) { return $false }
+        $mode.Held -or $result.ClientMode.Mode -isnot [string] -or $mode.Mode -cne $result.ClientMode.Mode -or
+        $result.ClientMode.Tun -isnot [bool] -or !$result.ClientMode.Tun -or
+        $result.ClientMode.Interlock -isnot [bool] -or !$result.ClientMode.Interlock)) { return $false }
     if ($null -ne $mode) {
         if ($mode.Ok -isnot [bool] -or !$mode.Ok -or $mode.Held -isnot [bool] -or
             $mode.ProtectionReady -isnot [bool] -or $mode.Mode -isnot [string] -or
@@ -1135,7 +1138,12 @@ function Test-ActivationReplacement([string]$kind, $result) {
             ($kind -eq 'SelectGlobalProtection' -and $mode.Mode -ne 'global') -or
             ($result.Started -and $mode.Mode -ne 'global')) { return $false }
         if ($mode.Held) { return (!$mode.ProtectionReady -and [ClashKillSwitch]::PersistentModeHoldVerified()) }
-        if (!$mode.ProtectionReady -or [ClashKillSwitch]::ModeInterlockHasObjects()) { return $false }
+        if (!(Test-ActiveModeReceipt $mode $mode.Mode) -or [ClashKillSwitch]::ModeInterlockHasObjects() -or
+            $mode.Resident -ne [ClashKillSwitch]::ResidentHasObjects()) { return $false }
+        if ($mode.Resident) {
+            if ($mode.Mode -ceq 'rule') { return [ClashKillSwitch]::ResidentRuleActive() }
+            if (![ClashKillSwitch]::ResidentActive()) { return $false }
+        }
         if ($mode.Mode -eq 'rule') {
             return ($mode.RuleBoundary -is [bool] -and $mode.RuleBoundary -and [ClashKillSwitch]::RuleBoundaryVerified())
         }
@@ -1160,6 +1168,29 @@ function Complete-ActivationHold([string]$kind, $result) {
             throw (T '无法确认常驻保护状态，请检查服务。' 'Could not confirm always-on protection. Check the service.')
         }
         if ($enable) {
+            # A verified floor can coexist with stray or missing temporary permits.
+            # Recheck the actual requested handoff before retiring the outer block.
+            $mode = $result.ModeProtection
+            if ($result.ArmedMode -isnot [string] -or $mode.Mode -isnot [string] -or $mode.Mode -cne $result.ArmedMode) {
+                throw (T '常驻接管期间模式已改变，已保留临时阻断。' 'Mode changed during handoff. Temporary block retained.')
+            }
+            $confirmed = $false
+            if ($view -eq 'Active' -and (Test-ActiveModeReceipt $mode $mode.Mode)) {
+                $confirmed = if ($mode.Mode -ceq 'rule') { [ClashKillSwitch]::ResidentRuleActive() }
+                    else { [ClashKillSwitch]::ResidentActive() }
+            } elseif ($view -eq 'Standby' -and $mode.Mode -is [string] -and $mode.Mode -ceq 'off' -and
+                $mode.Held -is [bool] -and !$mode.Held -and $mode.ProtectionReady -is [bool] -and !$mode.ProtectionReady -and
+                $mode.LegacySpecializedPolicy -is [bool] -and !$mode.LegacySpecializedPolicy -and !$mode.Claude -and
+                $mode.RuleBoundary -is [bool] -and !$mode.RuleBoundary -and $mode.AwaitingGlobal -is [bool] -and !$mode.AwaitingGlobal -and
+                $null -eq $mode.Requested -and
+                (($mode -is [Collections.IDictionary] -and $mode.Contains('Requested')) -or
+                 ($mode -isnot [Collections.IDictionary] -and $mode.PSObject.Properties['Requested']))) {
+                # An independent tray Global session may already own the mirror while the broker mode is off.
+                $confirmed = if ($workerState.Session) {
+                    $workerState.Session.OwnsGlobalPacketPolicy() -and [ClashKillSwitch]::ResidentActive()
+                } else { [ClashKillSwitch]::ResidentStandbyMatches($true) }
+            }
+            if (!$confirmed) { throw (T '无法确认常驻接管，已保留临时阻断。' 'Always-on handoff unverified. Temporary block retained.') }
             $state.Standby = $false
             Exit-ActivationHold
         }

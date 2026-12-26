@@ -1,6 +1,12 @@
 ﻿#requires -Version 5.1
 # Test handoff decisions without opening WFP or installing anything.
 $ErrorActionPreference='Stop'
+$main=[Management.Automation.Language.Parser]::ParseFile((Join-Path (Split-Path $PSScriptRoot) 'Clash-Kill-Switch.ps1'),[ref]$null,[ref]$null)
+foreach($fn in $main.EndBlock.Statements) {
+    if ($fn -is [Management.Automation.Language.FunctionDefinitionAst] -and $fn.Name -eq 'Test-ActiveModeReceipt') {
+        . ([scriptblock]::Create($fn.Extent.Text))
+    }
+}
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path (Split-Path $PSScriptRoot) 'Tray.ps1'),[ref]$null,[ref]$null)
 foreach($def in $ast.EndBlock.Statements) {
     if($def -is [Management.Automation.Language.FunctionDefinitionAst] -and $def.Name -in 'Start-ActivationGuard','Test-ActivationReplacement','Enter-ActivationHold','Exit-ActivationHold','Complete-ActivationHold','Queue-UiAction','Get-RuleDisplay','Get-SignInDecision','Start-SignInCheck','Complete-SignInCheck') {
@@ -13,6 +19,9 @@ public class ClashKillSwitch {
     public static bool Held;
     public static bool ModeInterlockHasObjects() { return Held; }
     public static bool Rule;
+    public static bool ResidentHasObjects() { return false; }
+    public static bool ResidentActive() { return false; }
+    public static bool ResidentRuleActive() { return false; }
     public bool Global;
     public static bool PersistentModeHoldVerified() { return Held; }
     public static bool RuleBoundaryVerified() { return Rule; }
@@ -41,7 +50,8 @@ foreach($m in @($null,@{Ok=$false;Held=$true},@{Ok=$true;Held=$false;ProtectionR
 Complete-ActivationHold Validate @{}
 if($hold.Closes){throw 'Validation released hold'}
 $owner=[ClashKillSwitch]::new()
-$m=@{Mode='rule';Ok=$true;Held=$true;ProtectionReady=$false}
+$m=@{Mode='rule';Ok=$true;Held=$true;ProtectionReady=$false;LegacySpecializedPolicy=$false
+    Resident=$false;ResidentVerified=$false;ResidentActive=$false;Requested=$null;AwaitingGlobal=$false}
 function Reject-Handoff($kind,$reply) {
     $rejected=$false
     try { Complete-ActivationHold $kind $reply } catch { $rejected=$true }
@@ -84,7 +94,7 @@ $state.Standby=$false
 $state.PreparedActivation=$hold
 Start-ActivationGuard RecoverTun
 $receipt=@{ActivationId=$workerState.ActivationId;ModeProtection=$m;ClientMode=@{Mode='rule';Tun=$true;Interlock=$true};RecoveredTun=$true}
-foreach($fault in 'stale','no-tun','mode','unconfirmed','held') {
+foreach($fault in 'stale','no-tun','mode','unconfirmed','held','text-tun','text-interlock','resident-mismatch','pending','legacy','awaiting','text-mode') {
     $bad=$receipt.Clone()
     $bad.ClientMode=$receipt.ClientMode.Clone()
     $bad.ModeProtection=$m.Clone()
@@ -94,6 +104,13 @@ foreach($fault in 'stale','no-tun','mode','unconfirmed','held') {
         'mode' {$bad.ClientMode.Mode='global'}
         'unconfirmed' {$bad.RecoveredTun=$false}
         'held' {$bad.ModeProtection.Held=$true}
+        'text-tun' {$bad.ClientMode.Tun='false'}
+        'text-interlock' {$bad.ClientMode.Interlock='false'}
+        'resident-mismatch' {$bad.ModeProtection.Resident=$true}
+        'pending' {$bad.ModeProtection.Requested='global'}
+        'legacy' {$bad.ModeProtection.LegacySpecializedPolicy=$true}
+        'awaiting' {$bad.ModeProtection.AwaitingGlobal=$true}
+        'text-mode' {$bad.ClientMode.Mode=@('rule')}
     }
     $failed=$false
     try { Complete-ActivationHold RecoverTun $bad } catch { $failed=$true }
