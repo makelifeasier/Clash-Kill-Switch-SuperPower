@@ -194,6 +194,10 @@ Read `Status.StrictExit`, `StrictState` (`Off`, `Isolated`, `Checking`, `Ready`,
 active dynamic lease. `IsolationFailed` means the service could not confirm the expected restrictions.
 Treat any state other than `Ready` as unavailable for strict safe launch.
 
+Before the observer GET, the strict check rejects a stale generation, a changed proxy, an
+expired deadline or an unconfirmed live first hop. An HTTP error header ends observation
+without waiting for a delayed error body. A matched observer can still miss split routing.
+
 For a current strict policy, `Status.StrictTiming` provides diagnostic ticks on the local monotonic clock.
 Divide differences by `Frequency` to get elapsed seconds. At isolation of an open lease, the service saves
 `PriorMatchStart` (start of the last accepted probe), `ProbeStart` (start of the probe in progress) and

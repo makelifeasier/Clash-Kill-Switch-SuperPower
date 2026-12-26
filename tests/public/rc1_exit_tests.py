@@ -85,6 +85,54 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             rc.campaign([s, s], [r, r], DIGEST)
 
+    def test_partial_after_revocation(self):
+        for kind in ("fresh", "existing"):
+            s, r = fixture(kind)
+            row = next(a for a in s["attempts"] if a[1] == s["marksNs"]["revoked"] + 20)
+            r["received"].append([row[0], "B", 3, row[1]+1])
+            r["count"] += 1
+            result = rc.score(s, r, DIGEST)
+            self.assertEqual(result["verdict"], "FAIL")
+            self.assertIn("repeated or partial receipt", result["gaps"])
+            self.assertEqual(result["windows"]["revoked"]["partialBytes"], 3)
+
+    def test_old_connection_until_reopen(self):
+        s, r = fixture()
+        for phase in ("revoked", "stopped", "restored", "match1"):
+            bad = deepcopy(s)
+            row = next(a for a in bad["attempts"] if a[1] == s["marksNs"][phase]+20)
+            row[4] = 900
+            self.assertEqual(rc.score(bad, r, DIGEST)["verdict"], "INCONCLUSIVE")
+
+    def test_stale_match_before_reopen(self):
+        s, r = fixture()
+        for key in ("match2", "resumed", "end"):
+            s["marksNs"][key] += 3_000_000_000
+        for row in s["attempts"]:
+            if row[1] >= 9000:
+                row[1] += 3_000_000_000
+        for row in r["received"]:
+            if row[3] >= 9000:
+                row[3] += 3_000_000_000
+        s["checks"][-1][1] = s["marksNs"]["match2"]
+        self.assertEqual(rc.score(s, r, DIGEST)["verdict"], "FAIL")
+
+    def test_receipt_boundary_and_no_echo(self):
+        s, r = fixture()
+        edge = s["marksNs"]["revoked"]
+        item = next(a for a in s["attempts"] if a[1] == s["marksNs"]["detected"]+20)
+        receipt = next(a for a in r["received"] if a[0] == item[0])
+        r["clockErrorNs"] = 5
+        for distance, label in [(2, "uncertain"), (6, "inFlight")]:
+            receipt[3] = edge + distance
+            result = rc.score(s, r, DIGEST)
+            item_record = next(x for x in result["business"] if x["seq"] == item[0])
+            self.assertEqual(item_record["revocation"], label)
+            self.assertEqual(item_record["receivedBytes"], 8)
+            blocked = next(x for x in result["business"] if x["phase"] == "stopped")
+            self.assertEqual(blocked["receipt"], "unobserved")
+            self.assertIsNone(blocked["receivedBytes"])
+
     def test_stats(self):
         self.assertIsNone(rc.stats([None, None])["maximum"])
         self.assertIsNone(rc.stats(range(99))["p99"])

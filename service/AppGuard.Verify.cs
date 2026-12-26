@@ -239,7 +239,8 @@ namespace MihomoAppGuard
             var one = new byte[1];
             while (buffer.Count < 8192)
             {
-                Remaining(clock);
+                int remaining = Remaining(clock);
+                if (s.CanTimeout) s.ReadTimeout = remaining;
                 int n = s.Read(one, 0, 1);
                 if (n <= 0) return null;
                 buffer.Add(one[0]);
@@ -275,6 +276,13 @@ namespace MihomoAppGuard
                     if (data[i] != 13 || data[i + 1] != 10 || data[i + 2] != 13 || data[i + 3] != 10) continue;
                     header = true;
                     string[] lines = Encoding.ASCII.GetString(data, 0, i).Split(new[] { "\r\n" }, StringSplitOptions.None);
+                    // A rejected status cannot yield an exit match. Return just
+                    // the header for HttpError even if the error body never ends.
+                    if (!IsSuccessfulStatus(lines[0]))
+                    {
+                        Array.Resize(ref data, i + 4);
+                        return data;
+                    }
                     for (int j = 1; j < lines.Length; j++)
                     {
                         string line = lines[j];

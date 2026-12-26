@@ -321,21 +321,29 @@ namespace MihomoAppGuard
                 }, delegate
                 {
                     hop = SocketClassifier.CheckFirstHop(sockets.Snapshot(), pid, p.ProtectedProxy.FirstHops);
-                    if (hop.Verdict != FirstHopVerdict.Mismatch) return;
-                    // The tunnel exists, but no observer request has been sent yet.
-                    // Revoke now instead of waiting for a response on the wrong hop.
+                    // TLS setup may have outlived the policy, proxy or observation.
+                    // Once the tunnel is unusable, waiting for a GET cannot repair
+                    // its first-hop sample. Do not send it or disturb a newer lease.
                     lock (writeGate)
                     {
-                        if (CurrentStrict(plan) && generation == epoch)
+                        if (!CurrentStrict(plan) || generation != epoch)
+                            throw new System.IO.InvalidDataException("Superseded observer tunnel.");
+                        DateTime now = options.UtcNow();
+                        string problem = strictClock.ElapsedMilliseconds >= probeDeadline || now < startUtc || now >= probeUntilUtc ? "Timeout" :
+                            supervisor.Pid != pid || supervisor.RestartCount != restart ? "ProxyChanged" :
+                            supervisor.ConfigDrift ? "ProxyConfigChanged" :
+                            validThrough != 0 && !Fresh() ? "VerificationExpired" :
+                            hop.Verdict == FirstHopVerdict.Mismatch ? "FirstHopMismatch" :
+                            hop.Verdict != FirstHopVerdict.Match ? "FirstHopUnverified" : null;
+                        if (problem == null) return;
+                        IsolateLocked(problem);
+                        lock (stateGate)
                         {
-                            IsolateLocked("FirstHopMismatch");
-                            lock (stateGate)
-                            {
-                                firstHopPid = pid;
-                                firstHop.Record("Mismatch", false, hop.Detail, null);
-                                egressPid = 0;
-                                egress.Record("ProxyUnavailable", false, "First hop rejected before observer request.", null);
-                            }
+                            firstHopPid = pid;
+                            firstHop.Record(hop.Verdict.ToString(), hop.Verdict == FirstHopVerdict.Match, hop.Detail, null);
+                            egressPid = 0;
+                            egress.Record(problem == "Timeout" ? "Timeout" : "ProxyUnavailable", false,
+                                "Tunnel rejected before observer request.", null);
                         }
                     }
                     throw new System.IO.InvalidDataException("Rejected observer tunnel.");

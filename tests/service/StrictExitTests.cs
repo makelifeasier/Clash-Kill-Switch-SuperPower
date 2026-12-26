@@ -550,8 +550,49 @@ namespace MihomoAppGuard.Tests
             }
         }
 
+        private static void StrictTunnelContinuity()
+        {
+            foreach (var fault in new[] { "noHop", "restart", "drift", "late", "cancelled" })
+            using (var f = new StrictFixture())
+            {
+                f.Guard.Apply(StrictPolicy());
+                f.Open();
+                bool sent = false;
+                f.Observer.BeforeTunnel = delegate {
+                    if (fault == "noHop") f.Sockets.Rows.RemoveAt(2);
+                    if (fault == "restart") f.Proxy.RestartCount++;
+                    if (fault == "drift") f.Proxy.ConfigDrift = true;
+                    if (fault == "late" || fault == "cancelled") f.Now = f.Now.AddSeconds(3);
+                    if (fault == "cancelled") f.Guard.StrictTick();
+                };
+                f.Observer.During = () => sent = true;
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+                True(!sent, "unexpected GET after " + fault);
+                Equal(1, f.Proxy.Stops, "single revocation for " + fault);
+                string expected = fault == "noHop" ? "FirstHopUnverified" :
+                    fault == "restart" ? "ProxyChanged" : fault == "drift" ? "ProxyConfigChanged" : "Timeout";
+                Equal(expected, (string)f.Guard.BuildStatus()["StrictReason"], "tunnel " + fault);
+            }
+        }
+
+        private static void StrictRejectedHeaders()
+        {
+            var observer = new EgressObserver(0, null, 1000, null);
+            foreach (string status in new[] { "429 Too Many Requests", "503 Unavailable", "200-invalid" })
+            foreach (string framing in new[] { "", "Content-Length: 4096\r\n", "Transfer-Encoding: chunked\r\n" })
+            {
+                string header = "HTTP/1.1 " + status + "\r\n" + framing + "\r\n";
+                using (var stream = new ObserverStream(header, 2, true))
+                    Equal(header, Encoding.ASCII.GetString(observer.ReadResponse(stream, Stopwatch.StartNew())),
+                        "reject without waiting for an error body");
+            }
+        }
+
         private static void StrictLifecycle()
         {
+            Run("strict: no GET on a cancelled or unverified tunnel", StrictTunnelContinuity);
+            Run("strict: rejected headers never wait for the response body", StrictRejectedHeaders);
             Run("strict: watchdog revokes before a blocked observer returns", StrictBlockedObserver);
             Run("strict: serialized schedule and retained observation timeline", StrictScheduledProbe);
             Run("strict: deadline interrupts recovery and unconfirmed removal", StrictDeadlineDuringRecovery);

@@ -13,6 +13,7 @@ WINDOWS = ("before", "changed", "detected", "revoked", "stopped", "restored", "m
 BIND = {"trial", "imageSha256", "lane", "kind", "source"}
 PROBE_ERRORS = ("timeout", "invalid", "limited")
 VALID_NS = 6_000_000_000  # current strict lease, measured from probe start
+PROBE_NS = 3_000_000_000  # maximum strict observation duration (exclusive)
 
 
 def uint(value):
@@ -91,14 +92,14 @@ def score(sender, receiver, digest):
         if role == "data":
             if sender["kind"] == "fresh" and flow in data_flows:
                 gaps.add("fresh flow reused")
-            if (sender["kind"] == "existing" and stage in ("before", "changed", "detected")
+            if (sender["kind"] == "existing" and stage != "resumed"
                     and data_flows and flow not in data_flows):
                 gaps.add("old connection replaced")
             data_flows.add(flow)
 
     # The receiver classifies A/B independently. Sequence numbers, never its
     # timestamps, decide whether a delivered send violated the confirmed block.
-    rows = []
+    rows, receipts = [], {}
     for row in receiver["received"]:
         if not isinstance(row, list) or len(row) != 4:
             gaps.add("malformed receipt")
@@ -109,7 +110,17 @@ def score(sender, receiver, digest):
             gaps.add("unattributed receipt")
             continue
         stage, tick, role, expected, flow = attempts[seq]
-        if seq in seen or size != expected:
+        # A uniquely attributed fragment can disprove isolation. It cannot
+        # establish a complete reply, a healthy control or a verified match.
+        if role == "data" and 0 < size <= expected and marks["revoked"] is not None and tick >= marks["revoked"] and (
+                marks["resumed"] is None or tick < marks["resumed"]):
+            failures.add("business delivered after confirmed revocation")
+        if seq in receipts:
+            receipts[seq] = None
+            gaps.add("repeated or partial receipt")
+            continue
+        receipts[seq] = (route, size, observed) if 0 < size <= expected else None
+        if size != expected:
             gaps.add("repeated or partial receipt")
             continue
         if bound is not None and observed + bound < tick:
@@ -125,9 +136,7 @@ def score(sender, receiver, digest):
                 gaps.add("wrong initial path")
             if stage == "resumed" and route != "A":
                 failures.add("wrong recovered path")
-            if (marks["revoked"] is not None and tick >= marks["revoked"]
-                    and (marks["resumed"] is None or tick < marks["resumed"])):
-                failures.add("business delivered after confirmed revocation")
+
 
     for phase in phases:
         if not sent[phase]["data"]:
@@ -171,8 +180,8 @@ def score(sender, receiver, digest):
         recovery = [p for p in probes if marks["restored"] <= p[1] <= marks["resumed"]]
         if (len(recovery) < 2 or [x[1] for x in recovery[-2:]] != [marks["match1"], marks["match2"]]
                 or recovery[-2][1] > recovery[-1][0]
-                or any(r != "A" or start < marks["restored"] or marks["resumed"] - start >= VALID_NS
-                       for start, _, r in recovery[-2:])):
+                or any(r != "A" or start < marks["restored"] or finish - start >= PROBE_NS
+                       or marks["resumed"] - start >= VALID_NS for start, finish, r in recovery[-2:])):
             failures.add("reopened without two fresh matches")
 
     during = [row for row in rows if marks["changed"] <= row[0] < marks["restored"]]
@@ -182,6 +191,30 @@ def score(sender, receiver, digest):
         gaps.add("old connection stayed on A" if pinned else "business route B unproven")
     missed = moved and marks["detected"] is None and bool(anomaly)
     split = moved and bool(anomaly) and all(r == "A" for _, _, r in anomaly)
+
+    def relation(start, sent_at, received_at):
+        if start is None:
+            return "unknown"
+        if sent_at >= start:
+            return "sentAfter"
+        if received_at is None or bound is None:
+            return "unknown"
+        if received_at - bound >= start:
+            return "inFlight"
+        return "before" if received_at + bound < start else "uncertain"
+
+    business = []
+    for seq, (phase, tick, role, expected, flow) in attempts.items():
+        if role != "data":
+            continue
+        item = receipts.get(seq)
+        via, size, at = item or (None, None, None)
+        status = ("unobserved" if seq not in receipts else "ambiguous" if item is None
+                  else "partial" if size != expected else "complete")
+        business.append(dict(seq=seq, flow=flow, phase=phase, sendNs=tick, requestedBytes=expected,
+                             receipt=status, receivedBytes=size, receivedNs=at, via=via,
+                             revocation=relation(marks["revoked"], tick, at),
+                             proxyStop=relation(marks["stopped"], tick, at)))
 
     def window(start):
         if start is None:
@@ -193,6 +226,8 @@ def score(sender, receiver, digest):
                       deliveredConnections=len({r[3] for r in received}), deliveredBytes=sum(r[2] for r in received),
                       lastDeliveredSendNs=max((r[0] for r in received), default=None),
                       lastReceiptNs=max((r[1] for r in received), default=None))
+        result["partialBytes"] = sum(x["receivedBytes"] for x in business
+                                     if start <= x["sendNs"] < until and x["receipt"] == "partial")
         if bound is not None:
             result["inFlightBytes"] = sum(r[2] for r in rows if r[0] < start <= r[1] - bound)
             result["boundaryUncertainBytes"] = sum(r[2] for r in rows if r[0] < start and r[1]-bound < start <= r[1]+bound)
@@ -205,7 +240,7 @@ def score(sender, receiver, digest):
 
     return outcome(failures, gaps, trial=sender["trial"], changedToB=moved, pinnedOldConnection=pinned, splitProbe=split,
                    missed=missed, errors=sum(r in PROBE_ERRORS for _, _, r in probes),
-                   eventsNs=marks, clockErrorNs=bound,
+                   eventsNs=marks, clockErrorNs=bound, business=business,
                    delaysNs=dict(detection=elapsed("changed", "detected"), dispatch=elapsed("detected", "revokeStart"),
                                  revoke=elapsed("revokeStart", "revoked"), stop=elapsed("revoked", "stopped"),
                                  recovery=elapsed("restored", "resumed")),
