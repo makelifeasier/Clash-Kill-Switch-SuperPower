@@ -174,7 +174,7 @@ $appLaunchHint.Text = T '请先退出所选应用。规则确认前，已有连�
 $appStatusCard.Controls.Add($appLaunchHint)
 
 $appEditCard = [Windows.Forms.Panel]::new()
-$appEditCard.SetBounds(14, 303, 520, 570)
+$appEditCard.SetBounds(14, 303, 520, 612)
 Set-CardChrome $appEditCard
 $appPanel.Controls.Add($appEditCard)
 
@@ -265,30 +265,33 @@ $appProxyCfgBox = New-AppField (T '专用代理配置' 'Proxy configuration') 22
 $appPortBox = New-AppField (T '受保护端口' 'Protected port') 258 24
 $appHopsBox = New-AppField (T '首跳（每行一个）' 'Hops (one per line)') 288 48
 $appObserverBox = New-AppField (T '观测 URL（可选）' 'Check URL (optional)') 342 24
-$appExitBox = New-AppField (T '预期出口 IP（可选）' 'Exit IPs (optional)') 372 40
+$appCrossBox = New-AppField (T '第二观测 URL（可选）' '2nd URL (optional)') 372 24
+$appCrossBox.Enabled = $false
+$appExitBox = New-AppField (T '预期出口 IP（可选）' 'Exit IPs (optional)') 402 40
 
 $chkSystemDns = [Windows.Forms.CheckBox]::new()
-$chkSystemDns.SetBounds(14, 418, 490, 26)
+$chkSystemDns.SetBounds(14, 448, 490, 26)
 $chkSystemDns.Text = T '保护整机系统 DNS（代理故障时域名解析暂停）' 'Protect system DNS for all apps (lookups pause when the proxy fails)'
 $appEditCard.Controls.Add($chkSystemDns)
 
 $chkPeriodicExit = [Windows.Forms.CheckBox]::new()
-$chkPeriodicExit.SetBounds(14, 446, 490, 26)
+$chkPeriodicExit.SetBounds(14, 476, 490, 26)
 $chkPeriodicExit.Text = T '定时检测公网出口（仅提示，默认关闭）' 'Periodic public IP checks (advisory, off by default)'
 $appEditCard.Controls.Add($chkPeriodicExit)
 
 $chkStrictExit = [Windows.Forms.CheckBox]::new()
-$chkStrictExit.SetBounds(14, 474, 490, 26)
+$chkStrictExit.SetBounds(14, 504, 490, 26)
 $chkStrictExit.Text = T '严格出口保护（自动检测，异常时隔离，需服务托管）' 'Strict exit protection (service only, isolates on mismatch)'
 $appEditCard.Controls.Add($chkStrictExit)
 $chkStrictExit.Add_CheckedChanged({
     if ($chkStrictExit.Checked) { $chkPeriodicExit.Checked = $false }
+    $appCrossBox.Enabled = !$appState.Busy -and $chkStrictExit.Checked
     $chkPeriodicExit.Enabled = !$appState.Busy -and !$chkStrictExit.Checked
 })
 $strictHint = [Windows.Forms.Label]::new()
-$strictHint.SetBounds(14, 501, 490, 65)
+$strictHint.SetBounds(14, 531, 490, 76)
 $strictHint.ForeColor = $textMuted
-$strictHint.Text = T '需 TCP 首跳、HTTPS 观测地址和预期 IP。目标每 2 秒核验，超时或 6 秒过期即隔离，两次匹配后恢复。分流时业务出口可能不同。受保护的系统 DNS 在隔离时暂停。' 'Needs a TCP hop, HTTPS observer and expected IP. Other sites may use different exits. Target 2s. Timeout or 6s expiry isolates. Two matches restore access. Protected system DNS pauses in isolation.'
+$strictHint.Text = T '需 TCP 首跳、HTTPS 观测地址和预期 IP。许可期间每秒尝试检查，3 秒过期。第二站须用不同域名并返回相同出口。分流时其他目标仍可能不同。隔离时暂停受保护的系统 DNS，两轮匹配后恢复。' 'TCP hop, HTTPS and expected IP required. Active checks target 1s, expiry 3s. A second host must agree. Other routes may differ. Two matches restore access. Protected system DNS pauses in isolation.'
 $appEditCard.Controls.Add($strictHint)
 
 $appApplyBtn = [Windows.Forms.Button]::new()
@@ -332,6 +335,7 @@ function Load-AppPolicyIntoUi {
         $chkPeriodicExit.Checked = $false
         $appState.IntervalSeconds = 300
         $appObserverBox.Clear()
+        $appCrossBox.Clear()
         $appExitBox.Clear()
         if ($null -eq $p) {
             $chkAppEnable.Checked = $false
@@ -368,6 +372,7 @@ function Load-AppPolicyIntoUi {
                 $appState.IntervalSeconds = [int]$p.Verification.IntervalSeconds
             }
             $appObserverBox.Text = "$($p.Verification.ObserverUrl)"
+            $appCrossBox.Text = "$($p.Verification.CrossCheckUrl)"
             $appExitBox.Text = (@($p.Verification.ExpectedExitIps) -join "`r`n")
         }
     } finally {
@@ -389,6 +394,15 @@ function Build-AppPolicyFromUi {
         if ($chkAppEnable.Checked -and (!$chkAppHosting.Checked -or !($hops | Where-Object { $_.Protocol -eq 'tcp' }) -or
             !$exits.Count -or $appObserverBox.Text.Trim() -notmatch '^https://[^/\s]+')) {
             throw (T '严格保护需要服务托管、TCP 首跳、HTTPS 观测地址和预期出口 IP。' 'Strict protection needs service hosting, a TCP hop, an HTTPS observer and expected IPs.')
+        }
+        if ($appCrossBox.Text.Trim()) {
+            $other = $appCrossBox.Text.Trim() -as [uri]
+            $main = $appObserverBox.Text.Trim() -as [uri]
+            if (!$other.IsAbsoluteUri -or $other.Scheme -ne 'https' -or !$main.IsAbsoluteUri -or
+                $other.IdnHost.TrimEnd('.') -eq $main.IdnHost.TrimEnd('.')) {
+                throw (T '第二观测地址须使用不同域名的 HTTPS 地址。' 'Use HTTPS on a different host for the second check.')
+            }
+            $verification.CrossCheckUrl = $appCrossBox.Text.Trim()
         }
         $verification.StrictExit = $true
     } elseif ($chkPeriodicExit.Checked) {
@@ -499,6 +513,7 @@ function Complete-ChatGPTVerification($result) {
     $appStatusText.Text = Format-AppStatus $reply "$($result.Error)"
     if (($s.StrictExit -and $s.StrictState -cne 'Ready') -or $s.LegacySpecializedPolicy -or
         ($chkStrictExit.Checked -and $s.StrictExit -ne $true) -or
+        ($chkStrictExit.Checked -and $appCrossBox.Text.Trim() -and $s.StrictObserverCount -ne 2) -or
         $s.PolicyFingerprint -cnotmatch '^[0-9a-f]{16}$' -or
         (Build-AppPolicyFromUi | ConvertTo-Json -Depth 8 -Compress) -cne $appState.AppliedForm -or
         $result.ExitCode -ne 0 -or !$reply.Ok -or !$s.RulesActive -or !$s.IdentityVerified -or
@@ -645,7 +660,11 @@ function Format-AppStatus($reply, [string]$fallback) {
                 default { T '状态未知' 'Unknown' }
             }
             $lines += (T '严格出口保护  ' 'Strict exit  ') + $title + '  ' + $s.StrictReason
-            $lines += T '仅核验观测站请求的出口。分流时，应用访问其他网站可能使用不同出口。' 'Only the observer request is checked. Other sites may use different exits.'
+            if ($s.StrictObserverCount -eq 2) {
+                $lines += T '已配置两个观测站。分流时，其他网站的出口仍可能不同。' 'Two observers configured. Other sites may use different exits.'
+            } else {
+                $lines += T '仅核验观测站请求的出口。分流时，应用访问其他网站可能使用不同出口。' 'Only the observer request is checked. Other sites may use different exits.'
+            }
         }
         $lines += (T '规则生效：' 'Rules active: ') + $(if ($s.RulesActive) { $yes } else { $no }) + "  ($($s.RulesState), $($s.Hosting))"
         $verified = @($s.Identities | Where-Object { $_.Verified }).Count
@@ -684,6 +703,7 @@ function Update-AppButtons {
     $busy = $appState.Busy
     foreach ($field in @($chkAppEnable, $chkAppHosting, $chkSystemDns, $chkStrictExit, $appProxyExeBox, $appProxyCfgBox, $appPortBox, $appHopsBox, $appObserverBox, $appExitBox)) { $field.Enabled = !$busy }
     $chkPeriodicExit.Enabled = !$busy -and !$chkStrictExit.Checked
+    $appCrossBox.Enabled = !$busy -and $chkStrictExit.Checked
     foreach ($b in @($appApplyBtn, $appVerifyBtn, $appLaunchBtn, $appDisableBtn, $appRefreshBtn, $appAddBtn, $appAddHelperBtn, $appRemoveBtn)) { $b.Enabled = $available -and !$busy }
     if (!$available) { $appStatusText.Text = T '未安装 MihomoAppGuard.exe，应用保护不可用。全局保护不受影响。' 'MihomoAppGuard.exe is not installed; Application Protection is unavailable. Global Protection is unaffected.' }
 }

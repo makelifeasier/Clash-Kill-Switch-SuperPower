@@ -621,8 +621,122 @@ namespace MihomoAppGuard.Tests
             }
         }
 
+        private static void StrictCrossCheck()
+        {
+            AppPolicy policy = StrictPolicy();
+            const string other = "https://second.example/egress";
+            foreach (string invalid in new[] { "https://OBSERVER.example.:443/other", "http://second.example/ip", "" })
+            {
+                policy.Verification.CrossCheckUrl = invalid;
+                Throws<PolicyException>(() => PolicyValidator.Validate(policy, Facts()), "second observer validation");
+            }
+            policy.Verification.CrossCheckUrl = other;
+            policy.Verification.StrictExit = false;
+            Throws<PolicyException>(() => PolicyValidator.Validate(policy, Facts()), "no advisory second host");
+            policy.Verification.StrictExit = true;
+            policy.Verification.ExpectedExitIps.Add("198.51.100.8");
+            Equal(other, PolicyJson.Parse(PolicyJson.Serialize(policy)).Policy.Verification.CrossCheckUrl, "second observer persists");
+            True(!PolicyJson.Serialize(StrictPolicy()).Contains("CrossCheckUrl"), "single observer unchanged");
+            using (var f = new StrictFixture())
+            {
+                int first = 0, second = 0, budget = 0;
+                var peer = new TestObserver();
+                f.Options.ObserverFactory = delegate(int port, int timeout, Uri url) {
+                    if (url.Host == "second.example") { second++; budget = timeout; return peer; }
+                    first++;
+                    return f.Observer;
+                };
+                f.Guard.Apply(policy);
+                f.Open();
+                Equal(2, first, "primary twice");
+                Equal(2, second, "secondary twice");
+                Equal(2, (int)f.Guard.BuildStatus()["StrictObserverCount"], "two configured");
+                Throws<PolicyException>(() => f.Guard.Apply(StrictPolicy()), "cannot silently downgrade");
+                peer.ExpectedIndex = 1; // Both addresses allowed, routes disagree.
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+                Equal("ExitMismatch", (string)f.Guard.BuildStatus()["StrictReason"], "split result");
+                peer.ExpectedIndex = 0;
+                f.Guard.RunEgressCheck();
+                f.AssertState("Checking", false);
+                peer.Verdict = EgressVerdict.HttpError;
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+                peer.Verdict = EgressVerdict.Match;
+                f.Open();
+                int before = second;
+                f.Observer.Verdict = EgressVerdict.Mismatch;
+                f.Guard.RunEgressCheck();
+                Equal(before, second, "no cross-check after first rejection");
+                f.AssertState("Isolated", false);
+                f.Observer.Verdict = EgressVerdict.Match;
+                f.Observer.During = delegate { f.Now = f.Now.AddMilliseconds(2000); };
+                peer.During = delegate { f.Now = f.Now.AddMilliseconds(1000); };
+                f.Guard.RunEgressCheck();
+                True(budget > 0 && budget <= 1000, "shared deadline");
+                f.AssertState("Isolated", false);
+                f.Observer.During = delegate { f.Now = f.Now.AddMilliseconds(3000); };
+                before = second;
+                f.Guard.RunEgressCheck();
+                Equal(before, second, "late first response must not launch another request");
+            }
+        }
+
+        private static void StrictLeaseDeadline()
+        {
+            using (var f = new StrictFixture())
+            {
+                f.Guard.Apply(StrictPolicy());
+                f.Open();
+                f.Now = f.Now.AddMilliseconds(2999);
+                f.AssertState("Ready", true);
+                f.Now = f.Now.AddMilliseconds(1);
+                f.Guard.StrictTick();
+                f.AssertState("Isolated", false);
+                Equal("VerificationExpired", (string)f.Guard.BuildStatus()["StrictReason"], "no old six-second lease");
+                f.Open();
+                f.Now = f.Now.AddSeconds(1);
+                f.Observer.During = delegate { f.Now = f.Now.AddSeconds(2); };
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+            }
+        }
+
+        private static void StrictCleanupFallback()
+        {
+            using (var f = new StrictFixture())
+            {
+                f.Guard.Apply(StrictPolicy());
+                f.Open();
+                bool stopped = false;
+                f.Rules.FailRevoke = true;
+                f.Rules.CleanupAction = delegate {
+                    stopped = f.Proxy.Pid == 0;
+                    throw new IOException("second path unavailable");
+                };
+                f.Observer.Verdict = EgressVerdict.Mismatch;
+                f.Guard.RunEgressCheck();
+                True(stopped && f.Rules.CleanupCalls == 1, "stop before fallback");
+                f.AssertState("IsolationFailed", true);
+                f.Rules.CleanupAction = delegate {
+                    foreach (var permit in f.Rules.Installed.LeasePermits) f.Rules.InstalledKeys.Remove(permit.Key);
+                    f.Rules.LeaseActive = false;
+                };
+                f.Guard.StrictTick();
+                f.AssertState("IsolationFailed", false);
+                Equal(0, f.Proxy.Pid, "no restart on fallback alone");
+                f.Rules.FailRevoke = false;
+                f.Guard.StrictTick();
+                f.AssertState("Isolated", false);
+                f.Open();
+            }
+        }
+
         private static void StrictLifecycle()
         {
+            Run("strict: two destinations must agree within one budget", StrictCrossCheck);
+            Run("strict: active permits expire at three seconds", StrictLeaseDeadline);
+            Run("strict: secondary cleanup cannot restore access", StrictCleanupFallback);
             Run("strict: no GET on a cancelled or unverified tunnel", StrictTunnelContinuity);
             Run("strict: rejected headers never wait for the response body", StrictRejectedHeaders);
             Run("strict: watchdog revokes before a blocked observer returns", StrictBlockedObserver);
@@ -656,8 +770,9 @@ namespace MihomoAppGuard.Tests
             {
                 f.Guard.Apply(StrictPolicy());
                 f.AssertState("Isolated", false);
-                Equal(6, (int)f.Guard.BuildStatus()["StrictValiditySeconds"], "validity");
-                Equal(2, (int)f.Guard.BuildStatus()["StrictIntervalSeconds"], "probe period");
+                Equal(3, (int)f.Guard.BuildStatus()["StrictValiditySeconds"], "active validity");
+                Equal(1, (int)f.Guard.BuildStatus()["StrictIntervalSeconds"], "active probe period");
+                Equal(2, (int)f.Guard.BuildStatus()["StrictRecoveryIntervalSeconds"], "isolated period");
                 f.Open();
                 f.Observer.Verdict = EgressVerdict.Timeout;
                 f.Guard.RunEgressCheck();

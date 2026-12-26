@@ -169,11 +169,20 @@ A new service instance always starts with zero successful checks.
 
 | Setting | Strict behavior |
 | --- | --- |
-| Schedule | Target a new probe 2 seconds after the previous start. A one-shot timer wakes the service at the next deadline. Probes never overlap. A slow successful check can leave the next one due immediately. The ordinary `IntervalSeconds` applies only outside strict mode. |
-| Validity | 6 seconds from the start of a successful check, using both elapsed time and UTC. A separate one-second watchdog checks the lease while the observer request is running. |
-| Timeout | The observer has a 3-second budget at most. The watchdog can revoke and stop the proxy while the call is still blocked. A late return cannot authorize or count toward recovery. |
+| Schedule | Target a new round 1 second after the previous start while authorized, 2 seconds while isolated. Each configured host gets its own request per round. A one-shot timer wakes the service at the next deadline. Probes never overlap. A slow successful check can leave the next one due immediately. The ordinary `IntervalSeconds` applies only outside strict mode. |
+| Validity | An active lease lasts 3 seconds from the start of the last accepted round, using both elapsed time and UTC. The first match while isolated is retained for at most 6 seconds and grants no access. A separate one-second watchdog checks the lease while the observer request is running. |
+| Timeout | The entire round has a 3-second budget at most. The watchdog can revoke and stop the proxy while the call is still blocked. A late return cannot authorize or count toward recovery. |
 | Confirmed failure | An exit mismatch, changed proxy process, first-hop mismatch, incomplete rules or invalid verification result triggers isolation. |
 | Recovery | Recheck the rules, identity, listener, live upstream and exit on two separate fresh probes matching the same expected exit. A failed probe resets the recovery count. |
+
+Optionally set `Verification.CrossCheckUrl` to an HTTPS IP observer on a different host. For example,
+use a trusted address endpoint served on the route used by your application. Do not use an ordinary
+web page. This endpoint also sees your exit address and request times. The primary is checked first.
+The second tunnel must pass its own proxy, first-hop and TLS checks within the same deadline.
+The two addresses must match the same entry in `ExpectedExitIps`, even if the list allows multiple
+addresses. Two agreeing requests count as one round. Removing the second endpoint from an active
+policy requires explicit disable first. A single configured host works without a second request.
+Neither setup can attest to routes to destinations that were not checked.
 
 If the proxy's live upstream differs from the configured first hop, the service requests isolation
 before sending the observer GET. For HTTPS replies with a unique valid `Content-Length`, it reads the
@@ -182,14 +191,17 @@ covers headers and body together. Responses without a length require EOF. Transf
 lengths, invalid lengths and truncated bodies are rejected.
 
 Isolation revokes the temporary permissions and shuts down the dedicated proxy to break established
-streams. A new supervised process may probe again. A changed proxy configuration requires reapplication.
+streams. If session close fails, after attempting proxy shutdown the service also tries to remove
+each temporary permit by the runtime ID returned by WFP, within the same dynamic session.
+This does not confirm isolation. Close must succeed on retry and the filters must be read back
+before the proxy can restart. A new supervised process may probe again. A changed proxy configuration requires reapplication.
 With system DNS enabled the Windows DNS Client exception is also temporary. During isolation, ordinary
 Windows DNS Client lookups for the entire machine can therefore fail. The observer's hostname travels in
 the CONNECT request to the protected proxy. Configure that proxy with a usable independent resolution path.
 
 Read `Status.StrictExit`, `StrictState` (`Off`, `Isolated`, `Checking`, `Ready`, `Pending` or
 `IsolationFailed`), `StrictReason`, `StrictIsolated`, `StrictValidUntilUtc` and `StrictSuccesses`.
-`StrictIntervalSeconds`, `StrictValiditySeconds` and `StrictRecoveryMatches` report the limits.
+`StrictIntervalSeconds` and `StrictValiditySeconds` describe an active lease. See `StrictRecoveryIntervalSeconds`, `StrictFirstMatchValiditySeconds`, `StrictRecoveryMatches` and `StrictObserverCount` for the other limits.
 `RulesActive` can be true during isolation. `StrictIsolated` requires verified blocking rules and no
 active dynamic lease. `IsolationFailed` means the service could not confirm the expected restrictions.
 Treat any state other than `Ready` as unavailable for strict safe launch.
@@ -322,7 +334,7 @@ of the LocalSystem service; running it under a less privileged account is a foll
    pending policy files, the dedicated interlock marker and proxy caches identified by matching
    `.owned` receipts. It removes directories only when empty. The user's protected proxy config is kept.
    After upgrading from v1.9.0, check for `protected-run\cache.db` directly under the work directory.
-   This older cache has no ownership receipt and can survive uninstall. Treat it as private data.
+   This older cache has no ownership receipt and can survive uninstall. Interactive setup reports the retained path. Silent uninstall shows no dialog. Treat it as private data.
    Verify its origin before removal. Do not delete unknown files or purge the directory recursively.
 5. In a guest, revert to the snapshot if anything above fails.
 

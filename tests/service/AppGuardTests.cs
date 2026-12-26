@@ -163,7 +163,7 @@ namespace MihomoAppGuard.Tests
             return p;
         }
 
-        private sealed class FakeExecutor : IRuleExecutor, IVerificationLease
+        private sealed class FakeExecutor : IRuleExecutor, IVerificationLease, ILeaseCleanup
         {
             private readonly Hosting hosting;
             private int active;
@@ -176,7 +176,13 @@ namespace MihomoAppGuard.Tests
             public int FailReplaceAfter = -1;
             public int ReplaceCount, RemoveCount;
             public bool LeaseActive, FailGrant, FailRevoke, LeaveOnePermit, FailPermitRead;
-            public int PermitReads;
+            public int PermitReads, CleanupCalls;
+            public Action CleanupAction;
+            public void RemoveUnconfirmedPermits()
+            {
+                CleanupCalls++;
+                if (CleanupAction != null) CleanupAction();
+            }
             public bool PermitsAbsent(RulePlan plan)
             {
                 PermitReads++;

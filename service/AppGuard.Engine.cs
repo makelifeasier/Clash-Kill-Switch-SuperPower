@@ -401,7 +401,8 @@ namespace MihomoAppGuard
                     throw new PolicyException("Existing rules were retained. Resolve the conflict and restart the service to reconcile them, or explicitly disable them.");
                 if (effective.Enabled && ProtectionOwnership.Conflicts(effective, null).Count > 0)
                     throw new PolicyException("Explicitly disable the existing specialized policy before migration.");
-                if (effective.Enabled && effective.Verification.StrictExit && (!next.Enabled || !next.Verification.StrictExit))
+                if (effective.Enabled && effective.Verification.StrictExit && (!next.Enabled || !next.Verification.StrictExit ||
+                    (effective.Verification.CrossCheckUrl != null && next.Verification.CrossCheckUrl == null)))
                     throw new PolicyException("Explicitly disable strict protection before selecting a weaker policy.");
             }
             List<string> newWarnings = PolicyValidator.Validate(next, options.PathFacts);

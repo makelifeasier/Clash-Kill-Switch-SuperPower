@@ -11,7 +11,10 @@ namespace MihomoAppGuard
     // holds that gate. A late result can never renew a replaced or revoked lease.
     public sealed partial class AppGuardEngine
     {
-        private const int StrictInterval = 2, StrictValidity = 6, StrictMatches = 2;
+        // While isolated the first match never authorizes traffic. Preserve the
+        // two-second recovery spacing and six-second limit for that sample.
+        private const int RecoveryInterval = 2, RecoveryValidity = 6, StrictMatches = 2;
+        private const int StrictInterval = 1, StrictValidity = 3;
         private readonly Stopwatch strictClock = Stopwatch.StartNew();
         private Timer strictTimer, strictWake;
         private int strictWatching;
@@ -136,6 +139,7 @@ namespace MihomoAppGuard
             nextProbe = scheduled;
             strictReason = why;
             if (!isolate) return;
+            bool closeFailed = false;
             try
             {
                 if (record && revokeStartedAt == 0) revokeStartedAt = Stopwatch.GetTimestamp();
@@ -145,6 +149,7 @@ namespace MihomoAppGuard
             catch (Exception ex)
             {
                 revokeFailed = true;
+                closeFailed = true;
                 strictReason = "RevocationRetry";
                 SetError("Cannot confirm strict permit removal: " + ex.GetType().Name);
             }
@@ -164,6 +169,13 @@ namespace MihomoAppGuard
                 revokeFailed = true;
                 strictReason = "ProxyStopFailed";
                 SetError("Cannot confirm protected proxy shutdown: " + ex.GetType().Name);
+            }
+            if (closeFailed && executor is ILeaseCleanup)
+            {
+                // A second way to remove permissions, never an authorization
+                // path. Keep isolation unconfirmed until close and readback.
+                try { ((ILeaseCleanup)executor).RemoveUnconfirmedPermits(); }
+                catch (Exception ex) { SetError("Cannot remove outstanding strict permits: " + ex.GetType().Name); }
             }
             if (!revokeFailed)
             {
@@ -367,19 +379,21 @@ namespace MihomoAppGuard
                     activeStart = Stopwatch.GetTimestamp();
                     start = strictClock.ElapsedMilliseconds;
                     startUtc = options.UtcNow();
-                    nextProbe = start + StrictInterval * 1000L;
+                    // Failures keep the slower retry cadence. Only a fully
+                    // verified lease gets the faster renewal schedule below.
+                    nextProbe = start + RecoveryInterval * 1000L;
                     probeDeadline = start + timeout;
                     probeUntilUtc = startUtc.AddMilliseconds(timeout);
                     ArmStrictLocked();
                 }
 
                 FirstHopResult hop = null;
-                EgressObserver observer = options.ObserverFactory(p.ProtectedProxy.Port, timeout, new Uri(p.Verification.ObserverUrl));
-                EgressResult result = observer.Check(p.Verification.ExpectedExitIps, delegate(System.Net.IPEndPoint client)
+                Func<System.Net.IPEndPoint, bool> acceptPeer = delegate(System.Net.IPEndPoint client)
                 {
                     return supervisor.Pid == pid && supervisor.RestartCount == restart && executor.Inspect(plan).Complete &&
                         SocketClassifier.HasProxyConnection(sockets.Snapshot(), pid, p.ProtectedProxy.Port, client);
-                }, delegate
+                };
+                Action observeTunnel = delegate
                 {
                     hop = SocketClassifier.CheckFirstHop(sockets.Snapshot(), pid, p.ProtectedProxy.FirstHops);
                     // TLS setup may have outlived the policy, proxy or observation.
@@ -408,7 +422,35 @@ namespace MihomoAppGuard
                         }
                     }
                     throw new System.IO.InvalidDataException("Rejected observer tunnel.");
-                });
+                };
+                VerificationSettings verification = p.Verification;
+                EgressObserver observer = options.ObserverFactory(p.ProtectedProxy.Port, timeout, new Uri(verification.ObserverUrl));
+                EgressResult result = observer.Check(verification.ExpectedExitIps, acceptPeer, observeTunnel);
+                if (verification.CrossCheckUrl != null && result.Verdict == EgressVerdict.Match &&
+                    result.ExpectedIndex >= 0 && result.ExpectedIndex < verification.ExpectedExitIps.Count &&
+                    hop != null && hop.Verdict == FirstHopVerdict.Match)
+                {
+                    // Two independent tunnels share a single deadline and count as
+                    // one sample. Never send a second request after a known failure.
+                    int remaining;
+                    lock (writeGate)
+                    {
+                        if (!CurrentStrict(plan) || generation != epoch) return;
+                        DateTime now = options.UtcNow();
+                        remaining = (int)Math.Min(probeDeadline - strictClock.ElapsedMilliseconds,
+                            (probeUntilUtc - now).TotalMilliseconds);
+                        if (remaining <= 0 || now < startUtc) { IsolateLocked("Timeout"); return; }
+                        string issue = StrictProblem(plan, supervisor.Pid);
+                        if (issue != null) { IsolateLocked(issue); return; }
+                        if (pid != supervisor.Pid || restart != supervisor.RestartCount) { IsolateLocked("ProxyChanged"); return; }
+                    }
+                    int first = result.ExpectedIndex;
+                    hop = null;
+                    observer = options.ObserverFactory(p.ProtectedProxy.Port, remaining, new Uri(verification.CrossCheckUrl));
+                    result = observer.Check(verification.ExpectedExitIps, acceptPeer, observeTunnel);
+                    if (result.Verdict == EgressVerdict.Match && result.ExpectedIndex != first)
+                        result = new EgressResult { Verdict = EgressVerdict.Mismatch, Detail = "The two observer routes disagree." };
+                }
                 // A slow tag/NRPT query must not block the watchdog or extend the
                 // observation lifetime. Never delay isolation on a known mismatch.
                 long returnedAt = Stopwatch.GetTimestamp();
@@ -482,9 +524,11 @@ namespace MihomoAppGuard
                     // of each does not demonstrate stable recovery on either.
                     if (!leased && verifiedExit != result.ExpectedIndex) successfulChecks = 0;
                     verifiedExit = result.ExpectedIndex;
-                    validThrough = start + StrictValidity * 1000L;
+                    bool renewing = leased || successfulChecks + 1 >= StrictMatches;
+                    int lifetime = renewing ? StrictValidity : RecoveryValidity;
+                    validThrough = start + lifetime * 1000L;
                     validFrom = observedUtc;
-                    validUntil = startUtc.AddSeconds(StrictValidity);
+                    validUntil = startUtc.AddSeconds(lifetime);
                     if (!Fresh()) { IsolateLocked("StaleProbe"); return; }
                     successfulChecks = Math.Min(successfulChecks + 1, StrictMatches);
                     if (!leased && successfulChecks == 1)
@@ -502,6 +546,7 @@ namespace MihomoAppGuard
                         grantedAt = Stopwatch.GetTimestamp();
                         SetEvent("Strict exit verified. Temporary permits granted.");
                     }
+                    if (leased) nextProbe = start + StrictInterval * 1000L;
                     lastMatchStart = activeStart;
                     strictReason = leased ? "Verified" : "RecoveryCheckRequired";
                     lock (stateGate) pairedHopMatch = leased;
@@ -529,6 +574,9 @@ namespace MihomoAppGuard
             s["StrictIntervalSeconds"] = StrictInterval;
             s["StrictValiditySeconds"] = StrictValidity;
             s["StrictRecoveryMatches"] = StrictMatches;
+            s["StrictRecoveryIntervalSeconds"] = RecoveryInterval;
+            s["StrictFirstMatchValiditySeconds"] = RecoveryValidity;
+            s["StrictObserverCount"] = !strict ? 0 : p.Verification.CrossCheckUrl == null ? 1 : 2;
             lock (writeGate)
             {
                 bool current = strict && CurrentStrict(plan);

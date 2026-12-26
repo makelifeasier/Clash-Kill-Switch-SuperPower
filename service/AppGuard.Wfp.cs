@@ -50,7 +50,13 @@ namespace MihomoAppGuard
         bool PermitsAbsent(RulePlan plan);
     }
 
-    public sealed partial class WfpRuleExecutor : IRuleExecutor, IVerificationLease
+    // A failed session close is never evidence that its permits disappeared.
+    internal interface ILeaseCleanup
+    {
+        void RemoveUnconfirmedPermits();
+    }
+
+    public sealed partial class WfpRuleExecutor : IRuleExecutor, IVerificationLease, ILeaseCleanup
     {
         private const uint FilterNotFound = 0x80320003;
         private const uint ProviderNotFound = 0x80320005;
@@ -160,6 +166,8 @@ namespace MihomoAppGuard
         [DllImport("fwpuclnt.dll")] private static extern uint FwpmSubLayerDeleteByKey0(IntPtr engine, ref Guid key);
         [DllImport("fwpuclnt.dll")] private static extern uint FwpmSubLayerGetByKey0(IntPtr engine, ref Guid key, out IntPtr sublayer);
         [DllImport("fwpuclnt.dll")] private static extern uint FwpmFilterAdd0(IntPtr engine, ref Filter filter, IntPtr sd, IntPtr id);
+        [DllImport("fwpuclnt.dll")] private static extern uint FwpmFilterAdd0(IntPtr engine, ref Filter filter, IntPtr sd, out ulong id);
+        [DllImport("fwpuclnt.dll")] private static extern uint FwpmFilterDeleteById0(IntPtr engine, ulong id);
         [DllImport("fwpuclnt.dll")] private static extern uint FwpmFilterDeleteByKey0(IntPtr engine, ref Guid key);
         [DllImport("fwpuclnt.dll")] private static extern uint FwpmFilterGetByKey0(IntPtr engine, ref Guid key, out IntPtr filter);
         [DllImport("fwpuclnt.dll")] private static extern uint FwpmFilterCreateEnumHandle0(IntPtr engine, IntPtr template, out IntPtr handle);
@@ -173,6 +181,7 @@ namespace MihomoAppGuard
 
         private readonly Hosting hosting;
         private IntPtr leaseEngine;
+        private readonly List<ulong> leaseIds = new List<ulong>();
         private IntPtr sessionEngine;   // held for the life of a session host; filters vanish when it closes
         private readonly object gate = new object();
 
@@ -336,6 +345,33 @@ namespace MihomoAppGuard
                 if (leaseEngine == IntPtr.Zero) return;
                 Check(FwpmEngineClose0(leaseEngine), "Revoke strict application permits");
                 leaseEngine = IntPtr.Zero;
+                leaseIds.Clear();
+            }
+        }
+
+        // Only after close failed and proxy shutdown was attempted. Use the
+        // original dynamic session and the IDs returned by its own grants.
+        // Never look up a filter by name, switch sessions or delete base rules.
+        // Retain the handle for close retry even when every deletion succeeds.
+        void ILeaseCleanup.RemoveUnconfirmedPermits()
+        {
+            lock (gate)
+            {
+                if (leaseEngine == IntPtr.Zero) return;
+                uint failure = 0;
+                for (int i = leaseIds.Count - 1; i >= 0; --i)
+                {
+                    uint code = FwpmFilterDeleteById0(leaseEngine, leaseIds[i]);
+                    if (code == 0 || code == FilterNotFound) leaseIds.RemoveAt(i);
+                    else
+                    {
+                        failure = code;
+                        // A per-object ACL failure must not spare other permits.
+                        // Stop on a broken session rather than repeating RPC waits.
+                        if (code != 5) break; // ERROR_ACCESS_DENIED
+                    }
+                }
+                Check(failure, "Remove outstanding strict permit");
             }
         }
 
@@ -915,7 +951,15 @@ namespace MihomoAppGuard
         private void AddFilter(IntPtr engine, RulePlan plan, PlanFilter f, IList<byte[]> appIds, IntPtr providerKeyPtr, ByteBlob providerData, List<IntPtr> native, bool dynamicPermit = false)
         {
             Filter filter = NativeFilter(plan, f, appIds, providerKeyPtr, providerData, native, dynamicPermit);
-            Check(FwpmFilterAdd0(engine, ref filter, IntPtr.Zero, IntPtr.Zero), "Add " + f.Name);
+            if (dynamicPermit)
+            {
+                if (engine != leaseEngine || f.Action != PlanAction.Permit)
+                    throw new InvalidOperationException("Unexpected dynamic filter.");
+                ulong id;
+                Check(FwpmFilterAdd0(engine, ref filter, IntPtr.Zero, out id), "Add " + f.Name);
+                leaseIds.Add(id);
+            }
+            else Check(FwpmFilterAdd0(engine, ref filter, IntPtr.Zero, IntPtr.Zero), "Add " + f.Name);
         }
 
         private static Filter NativeFilter(RulePlan plan, PlanFilter f, IList<byte[]> appIds, IntPtr providerKeyPtr,

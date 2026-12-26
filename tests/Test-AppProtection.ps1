@@ -145,10 +145,22 @@ try {
     $script:storedPolicy = $p
     Load-AppPolicyIntoUi
     Assert-Tray ($chkStrictExit.Checked -and !$chkPeriodicExit.Enabled) 'strict protection retained after reload'
+    Assert-Tray ($appCrossBox.Enabled -and !$appCrossBox.Text) 'second observer defaults to empty'
+    $appCrossBox.Text = 'https://OBSERVER.invalid./other'
+    $bad = $false
+    try { $null = Build-AppPolicyFromUi } catch { $bad=$true }
+    Assert-Tray $bad 'duplicate host rejected'
+    $appCrossBox.Text = 'https://second.invalid/ip'
+    $script:storedPolicy = Build-AppPolicyFromUi
+    $appCrossBox.Clear()
+    Load-AppPolicyIntoUi
+    Assert-Tray ($appCrossBox.Text -eq 'https://second.invalid/ip') 'cross-check saved and reloaded'
+    $script:storedPolicy.Verification.Remove('CrossCheckUrl')
     $script:storedPolicy.Verification.Remove('StrictExit')
     $script:storedPolicy.Verification.IntervalSeconds = 90
     Load-AppPolicyIntoUi
     Assert-Tray (!$chkPeriodicExit.Checked -and $chkPeriodicExit.Enabled -and $appObserverBox.Text -eq 'https://observer.invalid/ip') 'legacy URL retained for on-demand use'
+    Assert-Tray (!$appCrossBox.Enabled -and !$appCrossBox.Text) 'legacy policy has no extra observer'
     $script:storedPolicy.Verification.PeriodicExit = $true
     Load-AppPolicyIntoUi
     $loaded = Build-AppPolicyFromUi

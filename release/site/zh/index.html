@@ -102,7 +102,7 @@
           <div><dt>浏览器隐私与 IPv6</dt><dd>提供 WebRTC、QUIC、浏览器 DoH、DNS 预取和 IPv6 选项。可分别调整。严格限制可能影响视频会议。</dd></div>
           <div class="companion-link" id="claude"><dt>Clash 切换模式时，Claude 怎么办？</dt><dd>另装 <a href="#companion">Claude Desktop Protection</a> 并开启联动后，若整机保护暂未就绪，专项会断开中继。整机恢复后，专项重新核验本地规则、Cage 进程和出口，通过后才允许重连。<a href="#companion">查看两个开关的区别和设置方法 ↓</a></dd></div>
         </dl>
-        <p class="muted">严格出口保护以每 2 秒核验一次为目标，成功记录有效 6 秒。核验只反映该次请求的实际出口，两次检查之间仍有时间差。</p>
+        <p class="muted">严格出口保护放行期间以每秒核验一轮为目标，许可有效 3 秒。配置第二观测站时两站结果须一致。核验只反映该次请求的实际出口，两次检查之间仍有时间差。</p>
         <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.zh-CN.md#同类项目对比">查看 12 款同类工具对比 ↗</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/service/README.md">应用保护技术说明（英文）↗</a></div>
       </section>
       <section class="evidence" id="results">
