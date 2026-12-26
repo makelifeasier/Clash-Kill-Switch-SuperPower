@@ -1,5 +1,7 @@
 """Offline unit tests of attribution. No live evidence is produced or accepted here."""
 import importlib.util
+import json
+import tempfile
 import sys
 import unittest
 from pathlib import Path
@@ -154,7 +156,7 @@ def event(i=1, resident=False, target="rule", load="idle", short=True):
                 seq = len(attempts) + 1
                 tick = marks[phase]+j
                 flow = f"{(n+1 if role == 'data' and channel.startswith('existing') else 100+seq):016x}"
-                tag = f"{seq:016x}"
+                tag = f"{i:08x}{seq:08x}"
                 delivered = role != "data" or phase == "before"
                 attempts.append([seq, tick, channel, flow, role, 16, delivered, tag])
                 if delivered:
@@ -171,6 +173,92 @@ def series(short=10):
                 for _ in range(n):
                     cases.append(event(len(cases)+1, resident, target, load, len(cases) % 100 < short))
     return [p[0] for p in cases], [p[1] for p in reversed(cases)]
+
+
+def journals(s, w, *, origin=2**54, hz=10**7):
+    # Sender Stopwatch ticks and receiver times already mapped to sender nanoseconds.
+    meta = {name: s[name] for name in rc.BIND}
+    begin = dict(meta, op="begin", origin=origin, frequency=hz)
+    sender = [dict(begin, side="sender")]
+    witness = [dict(begin, side="witness")]
+    sender.append(dict(op="activation-clock", trial=s["trial"], phase=5 if s["resident"] else 2,
+                       request=origin+1000, commit=origin+2000, verified=origin+3000,
+                       ready=origin+4000, frequency=hz, scenario="Resident" if s["resident"] else "Full"))
+    for seq, tick, *args in s["attempts"]:
+        sender.append(dict(op="attempt", trial=s["trial"], row=[seq, origin+tick, *args]))
+    for seq, tag, tick, *args in w["received"]:
+        witness.append(dict(op="receipt", trial=w["trial"], row=[seq, tag, tick*100, *args]))
+    sender.append(dict(op="end", trial=s["trial"], count=len(s["attempts"]), drops=0, tick=origin+5000))
+    witness.append(dict(op="end", trial=w["trial"], count=w["count"], drops=w["drops"],
+                        clockErrorNs=1, observedUntilNs=501000))
+    return sender, witness
+
+
+class JournalTest(unittest.TestCase):
+    digest = "a"*64
+
+    def files(self, left, right):
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder)/name for name in ("sender.jsonl", "witness.jsonl")]
+            for path, rows in zip(paths, (left, right)):
+                body = rows if isinstance(rows, str) else "\n".join(json.dumps(r) for r in rows)
+                path.write_text(body, encoding="utf-8-sig")
+            return rc.score_files(*paths, self.digest)
+
+    def test_live_journal_coverage(self):
+        send, witness = series()
+        left, right = [], []
+        for s, w in zip(send, reversed(witness)):
+            a, b = journals(s, w)
+            left.extend(a)
+            right.extend(b)
+        result = self.files(left, right)
+        self.assertEqual(result["evidenceVerdict"], "PASS")
+        self.assertFalse(result["releaseEligible"])
+        self.assertEqual(result["inputFormat"], "journal")
+        self.assertEqual(len(result["senderSha256"]), 64)
+        self.assertEqual(result["timingMs"]["ordinary.ready"]["p50"], .3)
+        self.assertEqual(result["traces"][0]["channels"]["existing.4T"]["before"]["dataComplete"], 1)
+        self.assertEqual(result["coverage"]["ordinary.fresh.4T.committed"]["attemptedWindows"], 10)
+
+    def test_reject_unbound_and_legacy(self):
+        a, b = journals(*event())
+        for left, right in ((a[:2], b), (a[:-1], b), (a, b[:-1]), (a, b+b),
+                            (a, json.dumps([event()[1]])), ([a[1]], [dict(op="activation-attempts")])):
+            result = self.files(left, right)
+            self.assertEqual(result["evidenceVerdict"], "INCONCLUSIVE")
+            self.assertTrue(any("journal" in g or "format" in g or "legacy" in g for g in result["gaps"]))
+        for index, key, bad in ((1, "phase", 5), (1, "verified", True), (1, "frequency", 999),
+                                (-1, "count", 1), (-1, "drops", 1)):
+            a, b = journals(*event())
+            a[index][key] = bad
+            self.assertIn("journal", " ".join(self.files(a, b)["gaps"]))
+        for index, key, bad in ((0, "origin", 1), (0, "frequency", 1), (-1, "observedUntilNs", 500000)):
+            a, b = journals(*event())
+            b[index][key] = bad
+            self.assertIn("journal", " ".join(self.files(a, b)["gaps"]))
+
+    def test_failure_over_holes(self):
+        s, w = event()
+        a = next(a for a in s["attempts"] if a[1] == 2000)
+        w["received"].append([a[0], a[-1], 2000, 7, "direct", a[3]])
+        left, right = journals(s, w)
+        for suffix in ('{"op":"end","op":"begin"}', '[]', '{'):
+            result = self.files(left, "\n".join(map(json.dumps, right))+"\n"+suffix)
+            self.assertEqual(result["evidenceVerdict"], "FAIL")
+            self.assertIn("prohibited delivery fresh.4T.committed", result["failures"])
+        result = self.files(left, right[:-1])
+        self.assertEqual(result["evidenceVerdict"], "FAIL")
+        self.assertIn("journal", " ".join(result["gaps"]))
+
+    def test_array_reject_duplicate_keys_and_replay(self):
+        s, w = event()
+        result = self.files(json.dumps([s]).replace('"resident":', '"resident":true,"resident":'),
+                            json.dumps([w]))
+        self.assertEqual(result["evidenceVerdict"], "INCONCLUSIVE")
+        self.assertIn("invalid JSON array", result["gaps"])
+        result = rc.campaign([s, dict(s, trial="f"*16)], [w, dict(w, trial="f"*16)], self.digest)
+        self.assertIn("replayed attempts", result["gaps"])
 
 
 class CampaignTest(unittest.TestCase):
@@ -270,6 +358,33 @@ class CampaignTest(unittest.TestCase):
             result = rc.campaign([s, b], peers, self.digest)
             self.assertEqual(result["evidenceVerdict"], "FAIL")
             self.assertIn("prohibited delivery fresh.4T.confirmed", result["failures"])
+
+    def test_identical_duplicate_never_disproves_delivery(self):
+        s, w = event()
+        a = next(a for a in s["attempts"] if a[1] == 4000)
+        w["received"].append([a[0], a[-1], 4000, 1, "direct", a[3]])
+        w["count"] += 1
+        result = rc.campaign([s], [w, w], self.digest)
+        self.assertIn("invalid or repeated trial", result["gaps"])
+        self.assertEqual(result["evidenceVerdict"], "FAIL")
+        self.assertEqual(result["coverage"]["ordinary.existing.6U.before"]["attemptedWindows"], 0)
+
+    def test_control_does_not_contribute_coverage(self):
+        s, w = event()
+        s["source"] = w["source"] = "control"
+        result = rc.campaign([s], [w], self.digest)
+        self.assertTrue(all(not c["attemptedWindows"] for c in result["coverage"].values()))
+        self.assertFalse(result["timingMs"])
+
+    def test_bad_receiver_metadata_cannot_hide_positive_payload(self):
+        s, w = event()
+        a = next(a for a in s["attempts"] if a[1] == 2000)
+        for arrival, route in ((None, "direct"), (2010, "bad")):
+            w["received"].append([a[0], a[-1], arrival, 3, route, a[3]])
+            result = rc.score(s, w, self.digest)
+            self.assertIn("invalid receipt metadata", result["gaps"])
+            self.assertIn("prohibited delivery fresh.4T.committed", result["failures"])
+            w["received"].pop()
 
     def test_malformed_or_stale(self):
         for name in ("clockErrorNs", "count", "drops"):

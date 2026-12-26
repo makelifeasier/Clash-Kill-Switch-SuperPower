@@ -4,6 +4,7 @@
 param(
     [Parameter(Mandatory,ParameterSetName='Observe')][string]$OutputFile,
     [Parameter(Mandatory,ParameterSetName='Observe')][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ExpectedImageSha256,
+    [Parameter(ParameterSetName='Observe')][string]$Installer,
     [ValidateRange(2,259200)][int]$DurationSeconds=30,
     [ValidateRange(1,60)][int]$IntervalSeconds=5,
     [Parameter(Mandatory,ParameterSetName='SelfTest')][switch]$SelfTest
@@ -63,6 +64,8 @@ function Assert-Image {
 }
 
 Assert-Image
+$run=[guid]::NewGuid().ToString('N')
+$installerHash=if ($Installer) {(Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash.ToLowerInvariant()}
 $initial=Get-ObservedService
 $stream=[IO.File]::Open([IO.Path]::GetFullPath($OutputFile),'CreateNew','Write','Read')
 try {
@@ -70,6 +73,7 @@ try {
     $writer.AutoFlush=$true
     $writer.WriteLine((ConvertTo-Json -Compress -InputObject ([ordered]@{
         type='start';releaseEligible=$false;registeredImageSha256=$ExpectedImageSha256
+        run=$run;imageSha256=$installerHash
         durationSeconds=$DurationSeconds;intervalSeconds=$IntervalSeconds;processors=$cpus
     })))
     $clock=[Diagnostics.Stopwatch]::StartNew()
@@ -86,10 +90,14 @@ try {
         if (!$current.ExecutablePath) {$allPaths=$false}
         $current | Add-Member -NotePropertyName Seconds -NotePropertyValue $clock.Elapsed.TotalSeconds
         $cpu=Check-Sample $current $previous
-        if (!$previous) {$start=$current.Seconds}
+        if (!$previous) {
+            # A void pipeline value otherwise serializes as {} in Windows PowerShell.
+            $cpu=$null
+            $start=$current.Seconds
+        }
         $elapsed=$current.Seconds-$start
         $writer.WriteLine((ConvertTo-Json -Compress -InputObject ([ordered]@{
-            type='sample';utc=[DateTime]::UtcNow.ToString('o');elapsedSeconds=$elapsed;cpuPercent=$cpu
+            type='sample';run=$run;index=$count;utc=[DateTime]::UtcNow.ToString('o');elapsedSeconds=$elapsed;cpuPercent=$cpu
             kernel100ns=$current.KernelModeTime;user100ns=$current.UserModeTime
             privateBytes=$current.PrivatePageCount;handles=$current.HandleCount
             imagePathVerified=[bool]$current.ExecutablePath
@@ -103,8 +111,11 @@ try {
     } while ($true)
     Assert-Image
     if ((Get-ObservedService).ProcessId -ne $initial.ProcessId) {throw 'Service changed'}
+    if ($Installer -and (Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash -ine $installerHash) {
+        throw 'Candidate changed during observation'
+    }
     $writer.WriteLine((ConvertTo-Json -Compress -InputObject ([ordered]@{
-        type='end';releaseEligible=$false;samples=$count;elapsedSeconds=$elapsed;imagePathVerified=$allPaths
+        type='end';run=$run;releaseEligible=$false;samples=$count;elapsedSeconds=$elapsed;imagePathVerified=$allPaths
     })))
     "Recorded $count local service samples. Release eligibility remains false."
 } finally {

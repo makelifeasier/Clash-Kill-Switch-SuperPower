@@ -73,6 +73,23 @@ py -3 -I -B tests/public/rc3_activation.py --decisions "$work.json" --output "$w
 
 每个保护种类和通道分别计算窗口覆盖。请求到提交、提交到确认各至少 10 个有尝试的独立窗口，其他阶段各 100 个。单轮空窗仍单列。缺少允许对照、错误绑定、丢包、时间冲突或有效轮次不足均保留缺证。请求到提交间已接受发送和实际到达的字节分开记录，列为待复测风险。提交以后发起的禁止样本只要有可归因的载荷到达，含部分到达，均判失败。按发起时刻归段，在途和时钟误差重叠分别记录。已证实违规优先于其他轮次缺证。退出码 0 表示完成模拟统计或证据评分通过，1 表示发现违规，2 表示证据不足。所有输出均保留 `releaseEligible=false`。
 
+### 实测逐条日志接入
+
+同一评分命令也接受 `--sender sender.jsonl --witness witness.jsonl`。两端独立写入 UTF-8，每行一个对象，每项都带同一个 `trial`。不同轮可以交错，单轮内按各自采集顺序写。按试验号绑定后，评分器直接将发送端计数器转换为相对纳秒并评分，记录两个原文件的 SHA-256，不运行安装器。不要混用数组和逐条日志。
+
+| 顺序 | 发送端 | 独立接收端 |
+| --- | --- | --- |
+| 1 | `op=begin`，`side=sender` | `op=begin`，`side=witness` |
+| 2 | `op=attempt`，`row` 与 attempts 的单条数组相同，唯第二项改用发送端单调时钟的原始 tick | `op=receipt`，`row` 与 received 的单条数组相同，第三项为独立校准后映射至发送端相对时间线的纳秒 |
+| 3 | 在 begin 与 end 之间保留唯一一条 `op=activation-clock`，其余字段见下文 | 继续观察，不依赖发送端回显 |
+| 4 | `op=end`，附 `tick`、`count`、`drops`，分别表示发送记录截止时刻、应记录尝试数和记录丢失数 | `op=end`，附 `count`、`drops`、`clockErrorNs`、`observedUntilNs`，最后一项表示独立观察结束时映射到同一相对时间线的纳秒 |
+
+两端的 begin 必须包含上表的全部六项绑定字段，另含共同参考值 `origin` 和 `frequency`。origin 是请求前采样开始时的发送端计数器值，frequency 为每秒 tick 数。正式试验须由双方各自记录实际身份、路径和收发，测量时钟误差，保留校准与抓包连续性证据。接收端须观察到发送端结束以后，扣除时钟误差仍应覆盖整个试验，并等待在途消息排空。不得用结束时间推算丢包数或编造相对接收时刻。
+
+发送端可以直接使用同轮 [RUN.PS1](RUN.PS1) 所记录的 activation-clock 行。保留 phase（普通首次 2、常驻首次 5）、request、commit、verified、ready 及 frequency，允许随行附带 t、sequence、scenario。边界与发送时刻来自同一只单调时钟。先以整数减去 origin，再乘十亿整除 frequency。频率上限十亿防止不同 tick 合并。区间左闭右开，恰在 commit 发起的请求纳入提交后判定。每轮独立产生试验号和消息标记，禁止复制一轮数据只换试验号。
+
+旧版只有 activation-clock 或 activation-attempts 汇总时，缺少每条消息的流别名、标记、归因及接收记录，保留缺证。此接入口不补写缺失字段，也不将本地 control 轮计入远端覆盖。发送端边界完整时，即使接收端缺尾、丢包或有损坏行，已能归因的禁止收包仍保留失败判定。实际采集端的完整时钟校准、流别名与真实路径还需在隔离环境中独立验收。
+
 ### 已安装服务的只读采样
 
 `tests/Test-Rc3Resources.ps1 -SelfTest` 使用合成计数器。单独观察时指定新的 `-OutputFile` 和事先核对的服务文件 `-ExpectedImageSha256`，可设置 `-DurationSeconds` 与 `-IntervalSeconds`，默认 30 秒和 5 秒。脚本只读已注册服务和 [Win32_Process](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-process)，首尾检查磁盘摘要。JSONL 逐行落盘，记录私有字节、句柄和内核与用户 CPU 累计时间。CPU 百分比按两次样本的时间差和当前采样进程可见的逻辑处理器数归一化。第一条无差值。
