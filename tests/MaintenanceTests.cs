@@ -145,6 +145,113 @@ namespace MihomoKillSwitchSetup
             }
         }
 
+        static void UpgradeCases()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "ClashKill-upgrade-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            string policy = Path.Combine(dir, "app-policy.json"), mode = Path.Combine(dir, "mode-interlock.json");
+            string image = Path.Combine(dir, "previous.exe"), staged = Path.Combine(dir, "candidate.exe");
+            string backup = Path.Combine(dir, "saved.exe");
+            int starts = 0, reads = 0;
+            Action inactive = () => Program.CheckProtectionOffBeforeInstall(() => { reads++; return Program.ReadModeProtectionPolicyActive(mode); });
+            Action start = () => starts++;
+            Func<Program.ApplicationUpgrade> capture = () => new Program.ApplicationUpgrade(policy, image, staged);
+            try
+            {
+                // Off, fresh install, then an actual sharing violation and retry.
+                File.WriteAllText(staged, "restricted");
+                var fresh = capture();
+                fresh.Require(true, false);
+                File.Copy(staged, image);
+                fresh.Require(true, true);
+                File.WriteAllText(image, "previous");
+                File.Copy(image, backup);
+                var off = capture();
+                using (var busy = File.OpenRead(image))
+                    Reject<IOException>(() => File.Copy(staged, image, true), "Expected a real file lock");
+                off.Require(true, false);
+                File.Copy(staged, image, true);
+                off.Require(true, true);
+                Reject<InvalidOperationException>(() => Program.ResumeAfterRollback(off, false, true, inactive, start), "Partial rollback started service");
+                Need(starts == 0, "Wrong image started");
+                Program.RestoreInstallFile(backup, image);
+                Program.ResumeAfterRollback(off, false, true, inactive, start);
+                Need(starts == 1 && reads == 3, "Off rollback must verify before and after restart");
+
+                // Active protection and an in-progress handoff both pause Setup.
+                foreach (string json in new[] { "{\"mode\":\"global\"}", "{\"mode\":\"rule\"}",
+                    "{\"mode\":\"off\",\"requested\":\"rule\"}", "{\"mode\":\"off\",\"requested\":null}", "{" })
+                {
+                    File.WriteAllText(mode, json);
+                    Reject<InvalidOperationException>(() => Program.ResumeAfterRollback(off, false, true, inactive, start), "Active or uncertain handoff accepted");
+                }
+                Need(starts == 1, "Started during a pending handoff");
+                File.WriteAllText(mode, "{\"mode\":\"off\",\"claudeHosts\":[]}");
+                inactive();
+                Program.ResumeAfterRollback(off, false, false, inactive, start);
+                Need(starts == 1, "Started a previously stopped service");
+
+                // Losing standby, residual leases and drift during service restart.
+                ClashKillSwitch.Present = ClashKillSwitch.Verified = true;
+                ClashKillSwitch.ExtraFilters = true;
+                Reject<InvalidOperationException>(() => Program.ResumeAfterRollback(off, true, true, inactive, start), "Residual standby lease");
+                ClashKillSwitch.ExtraFilters = false;
+                ClashKillSwitch.Present = false;
+                Reject<InvalidOperationException>(() => Program.ResumeAfterRollback(off, true, true, inactive, start), "Lost standby");
+                Need(starts == 1, "Restarted before verifying standby");
+                ClashKillSwitch.Present = true;
+                Program.ResumeAfterRollback(off, true, true, inactive, start);
+                Need(starts == 2, "Verified standby recovery");
+                Reject<InvalidOperationException>(() => Program.ResumeAfterRollback(off, true, true, inactive,
+                    () => { starts++; ClashKillSwitch.Present = false; }), "Lost standby after service start");
+                Need(starts == 3, "Missing after-start fault");
+
+                // A legacy image cannot automatically regain a protected proxy.
+                string active = "{\"SchemaVersion\":1,\"Enabled\":true,\"ServiceHosting\":true}";
+                File.WriteAllText(policy, active);
+                Reject<InvalidOperationException>(() => capture(), "Missing persistent blocks");
+                ClashKillSwitch.AppKeys.Add("block4");
+                ClashKillSwitch.AppKeys.Add("block6");
+                Reject<InvalidOperationException>(() => capture(), "Unaudited previous image");
+                File.Copy(staged, image, true);
+                ClashKillSwitch.Leased = true;
+                var app = capture();
+                app.Require(false, false);
+                Reject<InvalidOperationException>(() => app.Require(true, false), "Temporary permit survived service stop");
+                Reject<InvalidOperationException>(() => Program.ResumeAfterRollback(app, false, true, inactive, start), "Restarted before permit removal");
+                ClashKillSwitch.Leased = false;
+                app.Require(true, false);
+                ClashKillSwitch.AppKeys.Remove("block6");
+                ClashKillSwitch.AppKeys.Add("other");
+                Reject<InvalidOperationException>(() => app.Require(true, true), "Rule substitution missed");
+                ClashKillSwitch.AppKeys.Remove("other");
+                ClashKillSwitch.AppKeys.Add("block6");
+                File.WriteAllText(policy, active + " ");
+                Reject<InvalidOperationException>(() => Program.ResumeAfterRollback(app, false, true, inactive, start), "Policy drift");
+                File.Delete(policy);
+                Reject<InvalidOperationException>(() => app.Require(true, false), "Missing policy");
+                Reject<InvalidOperationException>(() => capture(), "Orphan filters");
+                File.WriteAllText(policy, active);
+                using (var busy = File.Open(policy, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    Reject<InvalidOperationException>(() => app.Require(true, false), "Unreadable policy");
+                Need(starts == 3, "App restart on uncertain state");
+                Program.ResumeAfterRollback(app, false, true, inactive, start);
+                Need(starts == 4, "Verified restricted repair could not restart");
+                foreach (string bad in new[] { "", "{}", "{\"Enabled\":\"false\"}", "{\"Enabled\":true,\"ServiceHosting\":null}", new string('x',65537) })
+                {
+                    File.WriteAllText(policy, bad);
+                    Reject<InvalidOperationException>(() => capture(), "Invalid app policy");
+                }
+            }
+            finally
+            {
+                ClashKillSwitch.AppKeys.Clear();
+                ClashKillSwitch.Leased = ClashKillSwitch.Present = ClashKillSwitch.Verified = ClashKillSwitch.ExtraFilters = false;
+                foreach (string file in new[] { policy, mode, image, staged, backup }) File.Delete(file);
+                Directory.Delete(dir, false);
+            }
+        }
+
         public static int Run()
         {
             string source = Path.GetTempFileName(), target = Path.GetTempFileName();
@@ -159,6 +266,18 @@ namespace MihomoKillSwitchSetup
                 Need(File.ReadAllText(target) == "prior", "Rollback content");
             }
             finally { File.Delete(source); File.Delete(target); }
+            string root = @"C:\Program Files\Example";
+            string pending = root + @"\MihomoAppGuard.exe";
+            foreach (string path in new[] { pending, root, @"\??\" + pending, @"!\??\" + pending.ToLowerInvariant(),
+                @"\\?\" + pending, root + @"\core\..\settings.json", root + @"\CoreSwitch\approved.sha256" })
+            {
+                Reject<InvalidOperationException>(() => Program.CheckPendingFiles(new[] { path, "" }, root), "Pending delete");
+                Reject<InvalidOperationException>(() => Program.CheckPendingFiles(new[] { @"C:\temp\foo", path }, root), "Pending replacement");
+            }
+            Reject<InvalidOperationException>(() => Program.CheckPendingFiles("malformed", root), "Malformed pending list");
+            Program.CheckPendingFiles(new[] { @"C:\temp\unrelated", "", root + @"2\foo", root + ".bak" }, root);
+            Program.CheckPendingFiles(null, root);
+            UpgradeCases();
             TaskCases();
             CoreCases();
             Files();

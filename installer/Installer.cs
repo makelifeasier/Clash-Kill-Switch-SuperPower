@@ -531,6 +531,7 @@ namespace MihomoKillSwitchSetup
         {
             string targetDir = ValidateProtectedTarget(rawTargetDir);
             Program.CheckInstallTarget(targetDir);
+            Program.CheckPendingFiles(targetDir);
             if (!legacyConsent && Program.RequiresLegacyBrowserNotice(targetDir))
                 throw new InvalidOperationException("The previous installation changed. Reopen Setup.");
             Program.CheckAppGuardServiceLocation(targetDir);
@@ -595,6 +596,10 @@ namespace MihomoKillSwitchSetup
                     }
                 }
 
+                var applications = new Program.ApplicationUpgrade(
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MihomoKillSwitch", "app-policy.json"),
+                    Path.Combine(targetDir, Program.AppGuardExeName), Path.Combine(stagingDir, Program.AppGuardExeName));
+
                 // Resident standby is independent of Global and Rule sessions. Leave both boot and
                 // persistent filters in place throughout staging, service replacement and rollback.
                 Program.RequireResidentState(preserveResident);
@@ -608,17 +613,24 @@ namespace MihomoKillSwitchSetup
                     using (Program.LockCoreForRemoval())
                     {
                         Program.CheckProtectionOffBeforeInstall();
+                        applications.Require(false, false);
+                        Program.CheckPendingFiles(targetDir);
                         Program.StopRunningTrayForInstallDir(targetDir, requireTrayReply);
                         trayClosed = requireTrayReply;
                         Program.CheckProtectionOffBeforeInstall();
                         Program.RequireResidentState(preserveResident);
                     }
                     // Upgrade: stopping the service leaves persistent application rules in place (fail closed).
+                    applications.Require(false, false);
                     serviceWasOwned = Program.AppGuardServiceOwnedBy(targetDir);
                     serviceWasStopped = Program.StopAppGuardService(targetDir);
+                    Program.RequireServiceStopped(targetDir, serviceWasOwned);
                     // Session hosts and protected proxies hold image files open; they exit with the tray but asynchronously.
                     Program.StopProductProcesses(targetDir);
+                    Program.CheckProtectionOffBeforeInstall();
                     Program.RequireResidentState(preserveResident);
+                    applications.Require(true, false);
+                    Program.CheckPendingFiles(targetDir);
                     Directory.CreateDirectory(targetDir);
                     accessChanged = true;
                     ApplyProtectedAcl(targetDir);
@@ -647,6 +659,12 @@ namespace MihomoKillSwitchSetup
                     changedFiles.Add("install-manifest.txt");
                     File.WriteAllLines(manifestPath, installedFiles.ToArray());
 
+                    Program.CheckProtectionOffBeforeInstall();
+                    Program.RequireResidentState(preserveResident);
+                    applications.Require(true, true);
+                    Program.VerifyManagedCorePayload(targetDir);
+                    Program.CheckPendingFiles(targetDir);
+                    Program.RequireServiceStopped(targetDir, serviceWasOwned);
                     if (installedFiles.Contains(Program.AppGuardExeName))
                     {
                         registrationAttempted = true;
@@ -654,6 +672,7 @@ namespace MihomoKillSwitchSetup
                     }
 
                     Program.RequireResidentState(preserveResident);
+                    applications.Require(false, true);
 
                     string trayEntry = Path.Combine(targetDir, "TrayEntry.ps1");
                     string icoPath = Path.Combine(targetDir, "MihomoGuard.ico");
@@ -701,6 +720,9 @@ namespace MihomoKillSwitchSetup
                         if (installedFiles.Contains(Program.AppGuardExeName)) key.SetValue("AppGuardService", Program.AppGuardServiceName);
                     }
                     Program.RequireResidentState(preserveResident);
+                    applications.Require(false, true);
+                    Program.VerifyManagedCorePayload(targetDir);
+                    Program.CheckPendingFiles(targetDir);
                 }
                 catch (Exception installEx)
                 {
@@ -708,7 +730,11 @@ namespace MihomoKillSwitchSetup
                     // The failed candidate may have started. Stop it before restoring the old executable.
                     if (serviceWasOwned && registrationAttempted)
                     {
-                        try { Program.StopAppGuardService(targetDir); }
+                        try
+                        {
+                            Program.StopAppGuardService(targetDir);
+                            Program.RequireServiceStopped(targetDir, true);
+                        }
                         catch (Exception ex) { rollbackFailures.Add(ex.Message); }
                     }
                     else if (registrationAttempted)
@@ -751,15 +777,23 @@ namespace MihomoKillSwitchSetup
                             catch (Exception ex) { rollbackFailures.Add(ex.Message); }
                         }
                     }
-                    if (serviceWasStopped && rollbackFailures.Count == 0)
+                    if (rollbackFailures.Count == 0)
                     {
-                        try { Program.StartAppGuardService(); }
+                        try
+                        {
+                            Program.ResumeAfterRollback(applications, preserveResident, serviceWasStopped,
+                                delegate
+                                {
+                                    Program.CheckPendingFiles(targetDir);
+                                    Program.CheckProtectionOffBeforeInstall();
+                                }, delegate
+                                {
+                                    Program.RequireServiceStopped(targetDir, true);
+                                    Program.StartAppGuardService();
+                                });
+                        }
                         catch (Exception ex) { rollbackFailures.Add(ex.Message); }
                     }
-                    // Never report a successful rollback or restart the tray
-                    // with a missing standby floor or a leftover temporary lease.
-                    try { Program.RequireResidentState(preserveResident); }
-                    catch (Exception ex) { rollbackFailures.Add(ex.Message); }
                     if (trayClosed && rollbackFailures.Count == 0)
                     {
                         try
@@ -1023,6 +1057,21 @@ namespace MihomoKillSwitchSetup
             }
         }
 
+        internal static void ResumeAfterRollback(ApplicationUpgrade applications, bool resident, bool restart,
+            Action checkInactive, Action startService)
+        {
+            // Confirm the restored image and both protection layers before
+            // starting the old service, then check again before opening the tray.
+            checkInactive();
+            RequireResidentState(resident);
+            applications.Require(restart, false);
+            if (!restart) return;
+            startService();
+            checkInactive();
+            RequireResidentState(resident);
+            applications.Require(false, false);
+        }
+
         internal static bool ReadResidentForUpgrade()
         {
             bool present = ClashKillSwitch.ResidentHasObjects();
@@ -1144,6 +1193,11 @@ namespace MihomoKillSwitchSetup
         {
             string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
                 "MihomoKillSwitch", "mode-interlock.json");
+            return ReadModeProtectionPolicyActive(path);
+        }
+
+        internal static bool ReadModeProtectionPolicyActive(string path)
+        {
             try
             {
                 using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
@@ -1155,7 +1209,7 @@ namespace MihomoKillSwitchSetup
                         object rawMode;
                         if (policy == null || !policy.TryGetValue("mode", out rawMode) || !(rawMode is string))
                             throw new InvalidDataException("Mode policy is malformed.");
-                        return !String.Equals((string)rawMode, "off", StringComparison.Ordinal);
+                        return !String.Equals((string)rawMode, "off", StringComparison.Ordinal) || policy.ContainsKey("requested");
                     }
                 }
             }
@@ -1396,6 +1450,17 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
                 service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
                 return true;
             }
+        }
+
+        internal static void RequireServiceStopped(string installDir, bool expectedOwner)
+        {
+            CheckAppGuardServiceLocation(installDir);
+            if (AppGuardServiceOwnedBy(installDir) != expectedOwner)
+                throw new InvalidOperationException("Service registration changed during setup.");
+            if (!expectedOwner) return;
+            using (var service = new ServiceController(AppGuardServiceName))
+                if (service.Status != ServiceControllerStatus.Stopped)
+                    throw new InvalidOperationException("Application protection service stop not confirmed.");
         }
 
         internal static void RegisterAppGuardService(string exePath)

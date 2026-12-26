@@ -234,6 +234,124 @@ namespace MihomoKillSwitchSetup
                 return BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "");
         }
 
+        // Both endpoints matter. Empty destinations denote delayed deletes.
+        // Inspect only local DOS paths and never log the queue or modify it.
+        internal static void CheckPendingFiles(string installDir)
+        {
+            using (var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager"))
+            {
+                if (key == null) throw new InvalidOperationException("Cannot read pending file operations.");
+                string data = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+                CheckPendingFiles(key.GetValue("PendingFileRenameOperations"), installDir,
+                    Path.Combine(data, "MihomoKillSwitch"), Path.Combine(ProgramFiles, @"Clash Verge\verge-mihomo.exe"),
+                    Path.Combine(data, @"clash-verge-service\cores\verge-mihomo.exe"));
+            }
+        }
+
+        internal static void CheckPendingFiles(object value, params string[] roots)
+        {
+            if (value == null) return;
+            var entries = value as string[];
+            if (entries == null) throw new InvalidOperationException("Pending file operations could not be verified.");
+            foreach (string entry in entries)
+            {
+                if (String.IsNullOrEmpty(entry)) continue;
+                string path = entry.TrimStart('!').Replace('/', '\\');
+                if (path.StartsWith(@"\??\", StringComparison.Ordinal) || path.StartsWith(@"\\?\", StringComparison.Ordinal))
+                    path = path.Substring(4);
+                if (!Regex.IsMatch(path, @"^[a-zA-Z]:\\")) continue;
+                try { path = Path.GetFullPath(path).TrimEnd('\\'); }
+                catch (Exception) { throw new InvalidOperationException("Pending file path could not be verified."); }
+                foreach (string root in roots)
+                {
+                    string target = root.TrimEnd('\\');
+                    if (path.Equals(target, StringComparison.OrdinalIgnoreCase) ||
+                        path.StartsWith(target + "\\", StringComparison.OrdinalIgnoreCase) ||
+                        target.StartsWith(path + "\\", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException(L10n.IsZh
+                            ? "升级已暂停。重启时将更改保护文件或核心。请先保存工作，重启后核对保护再重试。"
+                            : "Setup paused. Protection or core files have pending changes. Save your work, restart Windows, then verify protection before retrying.");
+                }
+            }
+        }
+
+        // Only the staged service image is currently approved to restart an
+        // enabled proxy on rollback. Version strings cannot establish this.
+        internal sealed class ApplicationUpgrade
+        {
+            private readonly string policyPath, policyHash, installed, previous, candidate;
+            private readonly HashSet<string> rules;
+
+            internal ApplicationUpgrade(string policyFile, string installedService, string stagedService)
+            {
+                policyPath = policyFile;
+                installed = installedService;
+                previous = OptionalHash(installed);
+                candidate = OptionalHash(stagedService);
+                bool enabled;
+                policyHash = ReadPolicy(out enabled);
+                rules = ReadRules(false);
+                if (enabled != (rules.Count > 0))
+                    throw Changed();
+                if (enabled && (previous == null || previous != candidate))
+                    throw new InvalidOperationException(L10n.IsZh
+                        ? "升级已暂停，原防护保持不变。无法保证回退时旧版应用代理仍以受限权限启动。请保留隔离，不要为升级关闭应用保护。"
+                        : "Setup paused with protection unchanged. The previous proxy could restart with higher privileges after rollback. Keep isolation in place. Do not disable App Protection for this update.");
+            }
+
+            private static InvalidOperationException Changed()
+            {
+                return new InvalidOperationException(L10n.IsZh
+                    ? "无法确认原应用策略、持久规则或服务文件。请保持隔离并检查应用保护。"
+                    : "Application policy, persistent filters or service image unverified. Keep isolation in place and check App Protection.");
+            }
+
+            private static HashSet<string> ReadRules(bool stopped)
+            {
+                return ClashKillSwitch.ReadApplicationFilters(AppProtectionSublayers[0],
+                    new Guid("e9a95a75-8a7f-4e77-8292-ab2e24cf0346"), stopped);
+            }
+
+            private string ReadPolicy(out bool enabled)
+            {
+                enabled = false;
+                try
+                {
+                    if ((File.GetAttributes(Path.GetDirectoryName(policyPath)) & FileAttributes.ReparsePoint) != 0 ||
+                        (File.GetAttributes(policyPath) & FileAttributes.ReparsePoint) != 0) throw Changed();
+                    using (var file = new FileStream(policyPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        if (file.Length == 0 || file.Length > 65536) throw Changed();
+                        string hash;
+                        using (var sha = System.Security.Cryptography.SHA256.Create())
+                            hash = BitConverter.ToString(sha.ComputeHash(file));
+                        file.Position = 0;
+                        using (var reader = new StreamReader(file, new System.Text.UTF8Encoding(false, true)))
+                        {
+                            var json = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 65536, RecursionLimit = 16 };
+                            var data = json.DeserializeObject(reader.ReadToEnd()) as Dictionary<string, object>;
+                            object active, persist;
+                            if (data == null || !data.TryGetValue("Enabled", out active) || !(active is bool) ||
+                                (data.TryGetValue("ServiceHosting", out persist) && !(persist is bool))) throw Changed();
+                            enabled = (bool)active && !Object.Equals(persist, false);
+                            return hash;
+                        }
+                    }
+                }
+                catch (FileNotFoundException) { return null; }
+                catch (DirectoryNotFoundException) { return null; }
+                catch (Exception) { throw Changed(); } // Never echo policy JSON in setup errors.
+            }
+
+            internal void Require(bool serviceStopped, bool useCandidate)
+            {
+                bool enabled;
+                if (ReadPolicy(out enabled) != policyHash || enabled != (rules.Count > 0) ||
+                    !rules.SetEquals(ReadRules(serviceStopped)) ||
+                    OptionalHash(installed) != (useCandidate ? candidate : previous)) throw Changed();
+            }
+        }
+
         // A sharing violation can leave the original untouched. Do not overwrite a
         // locked file with an identical copy or report a successful partial restore.
         internal static void RestoreInstallFile(string saved, string target)

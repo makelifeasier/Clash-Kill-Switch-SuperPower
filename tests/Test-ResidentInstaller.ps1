@@ -18,7 +18,15 @@ internal static class ClashKillSwitch
 {
     public sealed class Layer { public string Name { get; set; } }
     public static Layer[] AuditHighWeightSublayers(ushort weight) { throw new Exception("Unexpected live audit"); }
-    public static bool Present, Verified, KeepOnRelease, ReadFailed, ExtraFilters;
+    public static bool Present, Verified, KeepOnRelease, ReadFailed, ExtraFilters, Leased;
+    public static readonly HashSet<string> AppKeys = new HashSet<string>();
+    public static HashSet<string> ReadApplicationFilters(Guid layer, Guid provider, bool stopped)
+    {
+        if (layer != new Guid("0eab61bb-6874-4726-a348-8c3f7db5b8a7") ||
+            provider != new Guid("e9a95a75-8a7f-4e77-8292-ab2e24cf0346")) throw new Exception("Wrong WFP owner.");
+        if (ReadFailed || (stopped && Leased)) throw new InvalidOperationException("Application state unconfirmed.");
+        return new HashSet<string>(AppKeys);
+    }
     public static bool ResidentStandbyMatches(bool expected)
     {
         if (ReadFailed) throw new InvalidOperationException("Cannot read filters");
