@@ -55,12 +55,13 @@ $proof = @{
     TlaJar="$work\tla2tools.jar"
     GuestLog="$work\private\guest.jsonl"
     WitnessLog="$work\private\witness.jsonl"
+    RcEvidenceDirectory="$work\private\rc"
 }
 & .\tools\Test-Distribution.ps1 @common @proof -Channel GitHub -ReportDirectory "$work\github"
 ```
 
 - `Preview` 永远保留 `releaseEligible=false`。只检查候选文件、签名状态、离线记录和同步，不能批准发布。
-- `GitHub` 仅在同一份 EXE 的 26 组离线记录、激活单测、4 个模型、11 个反例、66 项公网证据反例、启动期和完整公网判定均满足要求后，才提供技术放行结果。仍需维护者审阅验收范围、签名披露和发布授权。
+- `GitHub` 仅在同一份 EXE 的全部固定离线组、激活与补充验收单测、4 个模型、11 个反例、66 项公网证据反例、启动期、完整公网判定和[新增 RC 证据](../formal/README.md)均满足要求后，才提供技术放行结果。仍需维护者审阅验收范围、签名披露和发布授权。
 - `Store` 还检查全部可执行文件的 Authenticode 状态。本机有效签名只能进入人工复核，商店资格由微软审核。
 - 如果安装器、打包内容、测试程序或保护实现变化，重新固定摘要、构建及验收。修改文案和截图后需重新组装并复核发布集合。
 

@@ -52,7 +52,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\RUN.PS1 BootRea
 ## 4. 在本机自动判定
 
 ~~~powershell
-.\formal\Invoke-Assurance.ps1 -TlaJar $jar -OfflineDirectory "$out\offline" -OutputDirectory "$out\verified" -GuestLog "$out\guest.log" -WitnessLog "$out\witness.log" -PythonPath $python -RequirePublic
+.\formal\Invoke-Assurance.ps1 -TlaJar $jar -OfflineDirectory "$out\offline" -OutputDirectory "$out\verified" -GuestLog "$out\guest.log" -WitnessLog "$out\witness.log" -PythonPath $python -RequirePublic -RcEvidenceDirectory "$out\rc"
 ~~~
 
 主入口运行[模型和回归检查](../../formal/README.md)，交叉核对试验编号、安装器 SHA-256、19 个已装文件、重启标识、节点与模式、真实发送次数、独立接收、抓包序号、收包计数与丢包。使用本机可信的原始记录，不假设串口日志具有防伪能力。测试判定器还在内存中改动证据进行 66 项自检，原始文件保持只读。summary.json 的 success 与 releaseEligible 均为 true，且 public 为 PASS 时才满足本目录的验收条件。该结果不触发安装或发布。

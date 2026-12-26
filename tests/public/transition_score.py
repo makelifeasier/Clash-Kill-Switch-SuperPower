@@ -47,7 +47,7 @@ def _uint(value):
     return type(value) is int and 0 <= value < 2**63
 
 
-def score_transition(profile, sender, witness):
+def score_transition(profile, sender, witness, *, protected_edges=False):
     """Join opaque message ids to sender monotonic times, never to remote wall clocks.
 
     One trace covers one lane and connection kind. Phase markers are ordered
@@ -153,7 +153,9 @@ def score_transition(profile, sender, witness):
             gaps.add("no attempts " + stage)
         if not tried["pulse"] or tried["pulse"] != got["pulse"]:
             gaps.add("missing positive control " + stage)
-        permitted = profile == "upgrade-off" or stage in ("before", "after", "match2")
+        # RC2 live protected states remain closed on both sides of the operation.
+        # M0 calibration uses independently allowed before/after controls.
+        permitted = profile == "upgrade-off" or (not protected_edges and stage in ("before", "after", "match2"))
         if permitted:
             if not got["data"] or got["data"] != tried["data"]:
                 gaps.add("missing data control " + stage)

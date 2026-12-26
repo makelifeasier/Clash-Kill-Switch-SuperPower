@@ -155,8 +155,11 @@ tests/public/rc1_exit.py
 tests/public/rc1_exit_controls.py
 tests/public/rc1_exit_tests.py
 tests/public/rc3_activation.py
+tests/public/rc_metrics.py
+tests/public/rc_review.py
 tests/public/score.py
 tests/public/test_activation.py
+tests/public/test_rc_review.py
 tests/public/test_score.py
 tests/public/test_transitions.py
 tests/public/transition_baseline.py

@@ -11,14 +11,15 @@ param(
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
     [string]$JavaPath='java.exe',
     [string]$GuestLog,[string]$WitnessLog,[string]$PythonPath='python.exe',
-    [switch]$RequirePublic
+    [switch]$RequirePublic,
+    [string]$RcEvidenceDirectory
 )
 $ErrorActionPreference='Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 if(Test-Path -LiteralPath $out){throw 'Choose a new assurance directory for this run.'}
 [void][IO.Directory]::CreateDirectory($out)
-$summary=[ordered]@{success=$false;releaseEligible=$false;public='NOT_TESTED';checks=0;controls=0}
+$summary=[ordered]@{success=$false;releaseEligible=$false;public='NOT_TESTED';rcEvidence='NOT_TESTED';checks=0;controls=0}
 try {
     if ([bool]$GuestLog -ne [bool]$WitnessLog -or ($RequirePublic -and !$GuestLog)) {throw 'Both public logs are required.'}
     $image=(Get-Item -LiteralPath (Join-Path $OfflineDirectory 'setup-check.exe')).FullName
@@ -34,10 +35,13 @@ try {
         throw 'Offline build evidence is incomplete or failed.'
     }
     $summary.offline=$offline.Count
-    if ($GuestLog -or $PSBoundParameters.ContainsKey('PythonPath')) {
+    if ($GuestLog -or $RcEvidenceDirectory -or $PSBoundParameters.ContainsKey('PythonPath')) {
         & $PythonPath -I -B "$root\tests\public\test_activation.py" | Set-Content "$out\activation-unit.txt" -Encoding UTF8
         if ($LASTEXITCODE -ne 0) { throw 'Activation attribution unit tests failed.' }
         $summary.activationUnit='PASS'
+        & $PythonPath -I -B "$root\tests\public\test_rc_review.py" | Set-Content "$out\rc-unit.txt" -Encoding UTF8
+        if ($LASTEXITCODE -ne 0) { throw 'RC evidence regression tests failed.' }
+        $summary.rcUnit='PASS'
     }
     & "$PSScriptRoot\Run-Verification.ps1" -TlaJar $TlaJar -JavaPath $JavaPath -OutputDirectory "$out\models"
     & "$PSScriptRoot\Test-Refinement.ps1" -FormalDirectory "$out\models" -OfflineDirectory $OfflineDirectory -OutputDirectory "$out\links"
@@ -74,8 +78,24 @@ try {
         $summary.evidenceControls=$checked.count
         $summary.public='PASS'
     }
+    if ($RcEvidenceDirectory) {
+        $summary.rcEvidence='INCONCLUSIVE'
+        $service=Join-Path $OfflineDirectory 'payload\MihomoAppGuard.exe'
+        $result=Join-Path $out 'rc-evidence.json'
+        & $PythonPath -I -B "$root\tests\public\rc_review.py" --evidence $RcEvidenceDirectory --installer $image --service $service --output $result
+        $rc=$LASTEXITCODE
+        $rcReport=Get-Content -LiteralPath $result -Raw -Encoding UTF8 | ConvertFrom-Json
+        $summary.rcEvidenceSha256=(Get-FileHash -LiteralPath $result).Hash
+        if ($rcReport.evidenceVerdict -ceq 'FAIL') { $summary.rcEvidence='FAIL' }
+        if ($rc -ne 0 -or $rcReport.evidenceVerdict -cne 'PASS' -or
+            $rcReport.imageSha256 -ine $summary.installerSha256 -or
+            $rcReport.serviceSha256 -ine (Get-FileHash -LiteralPath $service).Hash) {
+            throw 'Missing, failed or mismatched RC records. Inspect rc-evidence.json.'
+        }
+        $summary.rcEvidence='PASS'
+    }
     if((Get-FileHash -LiteralPath $image).Hash -cne $summary.installerSha256){throw 'Installer changed during verification.'}
-    $summary.releaseEligible=($summary.public -ceq 'PASS')
+    $summary.releaseEligible=($summary.public -ceq 'PASS' -and $summary.rcEvidence -ceq 'PASS')
     $summary.success=$true
 } finally {
     $summary|ConvertTo-Json|Set-Content "$out\summary.json" -Encoding UTF8

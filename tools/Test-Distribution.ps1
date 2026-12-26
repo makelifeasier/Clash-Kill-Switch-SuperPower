@@ -8,7 +8,7 @@ param(
     [ValidateSet('Preview','GitHub','Store')][string]$Channel = 'Preview',
     [string]$PythonPath = 'python.exe',
     [string]$TlaJar, [string]$JavaPath = 'java.exe',
-    [string]$GuestLog, [string]$WitnessLog
+    [string]$GuestLog, [string]$WitnessLog, [string]$RcEvidenceDirectory
 )
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSEdition -ne 'Desktop') { throw 'Use Windows PowerShell 5.1.' }
@@ -24,7 +24,7 @@ $exe = "$stage\dist\Clash-Kill-Switch-v$($pin.version)-win-x64-Setup.exe"
 $expected = $pin.installerSha256
 $review = [ordered]@{
     channel=$Channel; version=$pin.version; installerSha256=$expected; package='PENDING'
-    signatures='PENDING'; public='NOT_TESTED'; completed=$false; releaseEligible=$false
+    signatures='PENDING'; public='NOT_TESTED'; rcEvidence='NOT_TESTED'; completed=$false; releaseEligible=$false
 }
 function Get-SignatureRecord([string]$path) {
     $sig = Get-AuthenticodeSignature -LiteralPath $path
@@ -123,6 +123,7 @@ try {
     }
     if ($Channel -ne 'Preview') {
         if (!$GuestLog -or !$WitnessLog -or !$TlaJar) { throw 'Public evidence and TLA+ tools are required.' }
+        if (!$RcEvidenceDirectory) { throw 'RC evidence directory required for distribution.' }
         if ($Channel -eq 'GitHub') {
             & git -C $root verify-tag "v$($pin.version)"
             if ($LASTEXITCODE -ne 0) { throw 'Untrusted release tag.' }
@@ -130,15 +131,19 @@ try {
             if ($review.provenance.result -cne 'PASS') { throw 'Missing build provenance.' }
         }
         $review.public = 'INCONCLUSIVE'
-        & "$root\formal\Invoke-Assurance.ps1" -OfflineDirectory $offline -OutputDirectory "$reports\assurance" -RequirePublic -GuestLog $GuestLog -WitnessLog $WitnessLog -TlaJar $TlaJar -JavaPath $JavaPath -PythonPath $PythonPath
+        & "$root\formal\Invoke-Assurance.ps1" -OfflineDirectory $offline -OutputDirectory "$reports\assurance" -RequirePublic -RcEvidenceDirectory $RcEvidenceDirectory -GuestLog $GuestLog -WitnessLog $WitnessLog -TlaJar $TlaJar -JavaPath $JavaPath -PythonPath $PythonPath
         $proof = Get-Content -LiteralPath "$reports\assurance\summary.json" -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($proof.success -isnot [bool] -or !$proof.success -or $proof.releaseEligible -isnot [bool] -or !$proof.releaseEligible -or
             $proof.installerSha256 -cne $expected -or $proof.public -cne 'PASS' -or $proof.offline -ne $checks.Count -or
+            $proof.rcUnit -cne 'PASS' -or $proof.rcEvidence -cne 'PASS' -or
+            $proof.rcEvidenceSha256 -cne (Get-FileHash -LiteralPath "$reports\assurance\rc-evidence.json").Hash -or
             $proof.activationUnit -cne 'PASS' -or $proof.checks -ne 4 -or $proof.controls -ne 11 -or $proof.evidenceControls -ne 66 -or
             $proof.bootVerdict -cne 'PASS' -or $null -eq $proof.bootIP -or $proof.bootIP -ne 0 -or
             $proof.bootAttempts -lt 200) { throw 'Incomplete public evidence.' }
         Test-StagedFiles -VerifyTag:($Channel -eq 'GitHub')
         $review.public = 'PASS'
+        $review.rcEvidence = $proof.rcEvidence
+        $review.rcEvidenceSha256 = $proof.rcEvidenceSha256
         # Local trust alone cannot establish Store certificate eligibility or certification.
         $review.releaseEligible = ($Channel -eq 'GitHub')
         if ($Channel -eq 'Store') { $review.storeReview = 'MANUAL_REVIEW_REQUIRED' }

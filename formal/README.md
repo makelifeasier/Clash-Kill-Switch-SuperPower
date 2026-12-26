@@ -1,6 +1,6 @@
 # 保护状态机的有限模型检查
 
-本目录验证四组状态转换，并把九条故意错误的执行路径与产品回归测试关联起来。仅开发、测试和 CI 使用。安装包无需携带 Java、TLC 或这些模型。
+本目录验证四组状态转换，并把十一条故意错误的执行路径与产品回归测试关联起来。仅开发、测试和 CI 使用。安装包无需携带 Java、TLC 或这些模型。
 
 ## 在本地复现
 
@@ -35,6 +35,44 @@ $jar = 'C:\Tools\tla2tools.jar'
 ~~~
 
 拉取请求、手动检查和 Windows 构建工作流也调用同一入口。未提供双机证据时，即使离线检查成功，摘要也会显示 `public=NOT_TESTED`、`releaseEligible=false`。工作流只证明所测内容，不补填公网结果。脚本不安装产品，不向外传送日志。
+
+## 同一候选的 RC 补充验收
+
+[rc_review.py](../tests/public/rc_review.py) 只读检查 08、09、13–19 的试验数据和现场复核记录。只使用操作员掌控的本地证据目录。输出写入新文件，不执行安装器。以下命令中的 offline 是同一份完整离线构建，rc 是该候选的证据目录。
+
+~~~powershell
+py -3 -I -B tests/public/test_rc_review.py
+py -3 -I -B tests/public/rc_review.py --installer "$work\offline\setup-check.exe" --service "$work\offline\payload\MihomoAppGuard.exe" --evidence "$work\rc" --output "$work\rc-result.json"
+~~~
+
+返回 0 表示补充数据检查通过，1 表示记录中有失败，2 表示缺证。单独运行始终保留 releaseEligible=false。不要把旧文件、回环标签或模拟故障改写为实测。输入为 UTF-8，摘要字段 imageSha256 统一使用安装器的小写 SHA-256。存档需另保留提交、时间、环境、原始记录、设备与时钟对照。摘要能检查文件一致性，不能独立确认试验真实性，放行前还需维护者复核来源、实际观察和覆盖范围。
+
+| 必需输入 | 检查范围 |
+| --- | --- |
+| exit-sender.json 与 exit-witness.json | 按[严格出口](../tests/public/RC1-EXIT.md)提交带原生计数器的记录。须覆盖 4T、4U、6T、6U 的新旧连接。分流漏检、旧连接留在 A 或许可键确认缺失不能推定已经隔离 |
+| activation-sender.json 与 activation-witness.json | 按[首次开启](../tests/public/TRANSITIONS.md)的逐条 JSONL 格式，包含发送端原始计时和独立观察终点。普通、常驻各 100 轮。旧数组仍可单项评分，不能代替完整日志 |
+| upgrade-sender.json 与 upgrade-witness.json | 两个数组。每一对沿用[阶段格式](../tests/public/transition_score.py)，各增加 imageSha256、source=remote、component（app 或 core）、state（active、standby、app、off）。四种初态和两类更新分别覆盖双栈 TCP、UDP 新旧流。每次 trial 唯一 |
+| service.jsonl | 在获准运行候选的机器用 [Test-Rc3Resources.ps1](../tests/Test-Rc3Resources.ps1) 指定 -Installer、-ExpectedImageSha256（服务程序摘要）、-DurationSeconds 259200 和新 -OutputFile。记录完整首尾、运行编号、连续序号、进程路径核实和原始 CPU 计数。短测、摘要不符、跨次拼接、间隔超过两倍或缺结尾均不够 |
+| performance.json | 见下文，同设备、同节点、同负载交替对照。保留每次独立试验顺序及运行记录 |
+| field 子目录 | 现场复核和原始事件对应关系见下文。禁止将未做的试验填为通过 |
+
+升级时 active 用 upgrade-active，验证拒绝与取消。standby 用 upgrade-standby，off 用 upgrade-off。应用保护按实际允许的维护路径选 upgrade-app，预期暂停则选 upgrade-active 并保留 state=app。测试前确定计划。受保护时 data 专指禁止直连，开始前和结束后也要求未到达，pulse 在各段独立验证观察通道。原本关闭时各段均需允许通信对照。每个起始状态须另核对实际操作路径、设置、服务重建、原有策略与授权状态。
+
+performance.json 含 imageSha256、source=measured、sets 数组。每组含 16 位小写十六进制 trial、mode（rule 或 global）、strict 布尔值和 verge、v190、candidate 三组测量值，各含 mbps、rttMs、failures。每种组合至少 5 组，并在其中至少 3 组同时提供 idleCpu（整机百分比）和 idleSeconds（至少 900 秒）。[计算器](../tests/public/rc_metrics.py)对比候选与仅开 Verge 的平均空闲 CPU 和吞吐、往返中位数。达到或超过 0.5 个百分点、5% 损失、2 毫秒增量或存在失败，另需 budget-retest 复测记录。阈值是复核提示，审阅时还要检查内存与句柄趋势、长连接和故障恢复。
+
+field 下每类有同名 .json 复核表和 .log 逐行 JSON 事件。表中含 imageSha256、source=field、trial、logSha256 和 checks。checks 使用下表所列键，每项含 verdict 和 events 数组。事件文件每行含同一 trial、imageSha256、case（检查名）、event（事件编号）、verdict、observation（非空脱敏观测对象）。trial 与事件编号使用 16 位小写十六进制。每一项独立引用实际事件，编号不能重复、漏记或多报。verdict 用 PASS、FAIL 或 INCONCLUSIVE。复核表不得覆盖事件中已确认的失败。
+
+| 文件名 | 所需检查 |
+| --- | --- |
+| identity | token、access、cache、first-hop、boot、crash、port、revoke、repair、uninstall |
+| strict | split、timeout、rate-limit、invalid、expiry、recovery-drift、revoke-failure |
+| recovery | double-fault、offline、cancel、repeat、tray-unavailable、explicit-release |
+| upgrade | pause、standby、app、off、locked、pending、crash、rollback、retry、core、settings |
+| hardware | wake 至少 20 次、wired-to-wifi 和 wifi-to-wired 各至少 15 次，以及 reconnect、multiple-nics、usb、dhcp、ipv6、dual-stack |
+| network | dns、clock-forward、clock-back、verge-update、http3-new、http3-existing |
+| stability | 72h、workloads、leaks、switching、tun-repair、observer-24h、download，出现性能提示时再加 budget-retest |
+
+未提供双机日志时仍可做离线模型检查。传入 -RcEvidenceDirectory 后将同时重算补充证据。正式发行检查必须同时通过原有的公网矩阵和上述补充检查。缺少外部环境时保留 NOT_TESTED 或 INCONCLUSIVE，不能以手改 summary.json 补证。
 
 本机替换前使用[独立接收端实测](../tests/public/README.md)的完整命令并指定 `-RequirePublic`。遇到泄漏证据标记 `FAIL`，记录缺失或识别失败标记 `INCONCLUSIVE`，两者均以非零退出码结束。先看 `summary.json`，再看 `models/summary.json`、`links/summary.json`、`public.json` 与 `evidence-controls.json`。安装时再次核对同一个安装包的 SHA-256。日志、临时密钥和安装包均保存在仓库外。
 

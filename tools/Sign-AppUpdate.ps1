@@ -22,6 +22,14 @@ if ($review.channel -cne 'GitHub' -or $review.package -cne 'PASS' -or $review.pu
     $review.completed -isnot [bool] -or !$review.completed -or $review.releaseEligible -isnot [bool] -or !$review.releaseEligible -or
     $review.version -cne $version -or $setup.VersionInfo.ProductVersion -cne $version -or
     $review.installerSha256 -cne $hash -or $pin.installerSha256 -cne $hash) { throw 'The installer has not passed release verification.' }
+$receipt = Join-Path $ReportDirectory 'assurance\rc-evidence.json'
+if ($review.rcEvidence -cne 'PASS' -or $review.rcEvidenceSha256 -cne (Get-FileHash -LiteralPath $receipt).Hash) {
+    throw 'Missing or changed RC evidence receipt.'
+}
+$rcReport = Get-Content -LiteralPath $receipt -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($rcReport.imageSha256 -ine $hash -or $rcReport.evidenceVerdict -cne 'PASS') {
+    throw 'RC evidence does not cover this installer.'
+}
 $origin = $review.provenance
 $ref = "refs/tags/v$version"
 $sourceCommit = & git -C $root rev-parse --verify "$ref^{commit}"
