@@ -22,6 +22,14 @@ namespace MihomoAppGuard
         private DateTime validFrom, validUntil;
         private string strictReason = "VerificationRequired";
 
+        // Monotonic readback for the most recent strict isolation/recovery.
+        // Same clock as local traffic probes. No addresses or request bodies.
+        // Only the current service process retains these fields, under writeGate.
+        private long detectedAt, revokeStartedAt, revokedAt, stoppedAt;
+        private long firstMatchAt, secondMatchAt, grantedAt;
+        private string lastIsolation;
+
+
         private List<string> OwnershipConflicts(AppPolicy p)
         {
             if (!p.Enabled) return new List<string>();
@@ -106,12 +114,23 @@ namespace MihomoAppGuard
         private void IsolateLocked(string why)
         {
             bool wasOpen = leased || revokeFailed;
+            if (leased)
+            {
+                detectedAt = Stopwatch.GetTimestamp();
+                lastIsolation = why;
+                revokeStartedAt = revokedAt = stoppedAt = 0;
+            }
             long scheduled = nextProbe;
             ResetStrictLocked();
             nextProbe = scheduled;
             strictReason = why;
             if (!wasOpen) return;
-            try { ((IVerificationLease)executor).Revoke(); }
+            try
+            {
+                if (revokeStartedAt == 0) revokeStartedAt = Stopwatch.GetTimestamp();
+                ((IVerificationLease)executor).Revoke();
+                if (revokedAt == 0) revokedAt = Stopwatch.GetTimestamp();
+            }
             catch (Exception ex)
             {
                 revokeFailed = true;
@@ -125,6 +144,7 @@ namespace MihomoAppGuard
             {
                 supervisor.Configure(null);
                 if (supervisor.Pid != 0) throw new InvalidOperationException("The old proxy is still running.");
+                if (stoppedAt == 0) stoppedAt = Stopwatch.GetTimestamp();
             }
             catch (Exception ex)
             {
@@ -341,12 +361,19 @@ namespace MihomoAppGuard
                     validUntil = startUtc.AddSeconds(StrictValidity);
                     if (!Fresh()) { IsolateLocked("StaleProbe"); return; }
                     successfulChecks = Math.Min(successfulChecks + 1, StrictMatches);
+                    if (!leased && successfulChecks == 1)
+                    {
+                        firstMatchAt = Stopwatch.GetTimestamp();
+                        secondMatchAt = grantedAt = 0;
+                    }
                     if (!leased && successfulChecks >= StrictMatches)
                     {
+                        secondMatchAt = Stopwatch.GetTimestamp();
                         leased = true; // also revoke if commit succeeded but readback throws
                         ((IVerificationLease)executor).Grant(plan, effectiveAppIds);
                         problem = StrictProblem(plan, pid);
                         if (problem != null) { IsolateLocked(problem); return; }
+                        grantedAt = Stopwatch.GetTimestamp();
                         SetEvent("Strict exit verified. Temporary permits granted.");
                     }
                     strictReason = leased ? "Verified" : "RecoveryCheckRequired";
@@ -381,6 +408,15 @@ namespace MihomoAppGuard
                     strictChecking != 0 || (!leased && fresh && successfulChecks > 0) ? "Checking" :
                     ready ? "Ready" : "Isolated";
                 s["StrictState"] = state;
+                if (current)
+                {
+                    s["StrictTiming"] = new Dictionary<string, object> {
+                        { "Frequency", Stopwatch.Frequency }, { "LastIsolation", lastIsolation },
+                        { "Detected", detectedAt }, { "RevokeStart", revokeStartedAt },
+                        { "Revoked", revokedAt }, { "Stopped", stoppedAt },
+                        { "Match1", firstMatchAt }, { "Match2", secondMatchAt }, { "Granted", grantedAt }
+                    };
+                }
                 s["StrictIsolated"] = intact && !leased && !revokeFailed;
                 s["StrictReason"] = !strict ? "" : !intact ? "RulesUnverified" :
                     revokeFailed ? strictReason : supervisor.ConfigDrift ? "ProxyConfigChanged" :

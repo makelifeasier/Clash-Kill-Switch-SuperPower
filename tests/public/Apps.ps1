@@ -237,6 +237,10 @@ rules:
         $item=Get-Item -LiteralPath $file
         $perm=$item.GetAccessControl()
         $perm.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+        if($file -ceq $config){
+            # Use explicit copies of the existing administrator and SYSTEM rules in this transient fixture.
+            $perm.SetAccessRuleProtection($true,$true)
+        }
         $item.SetAccessControl($perm)
     }
     LogRow @{op='apps-start';identical=((Get-FileHash $selected).Hash -ceq (Get-FileHash $control).Hash);
@@ -292,10 +296,49 @@ rules:
         LogRow @{op='apps-restart';name='proxy';replaced=$true}
     }
     Invoke-LabWindow 15 'drift' {
-        try {
-            [IO.File]::AppendAllText($config,([Environment]::NewLine+'# inert change'+[Environment]::NewLine),$utf8)
-            $null=Wait-LabApp 'changed-config' $true
-        } finally { [IO.File]::WriteAllText($config,$text,$utf8) }
+        $file=Get-Item -LiteralPath $config
+        Require ($file.Directory.FullName -ieq $area -and $file.Name -ceq 'lab.yaml' -and !($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'drift-fixture'
+        $oldhash=(Get-FileHash $config).Hash
+        $blocked=$false
+        try{
+            $open=[IO.File]::Open($config,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::Read)
+            $open.Dispose()
+        }catch{
+            $code=$_.Exception.GetBaseException().HResult -band 0xffff
+            Require ($code -eq 32) 'sharing-reason'
+            $blocked=$true
+        }
+        if ($blocked) {
+            # The proxy inherits the read-only stdin file. Do not weaken its share mode.
+            # Restrict only new reads by LocalSystem on this disposable test file.
+            $sec=$file.GetAccessControl()
+            $scope=[Security.AccessControl.AccessControlSections]::Access
+            $originalDacl=$sec.GetSecurityDescriptorSddlForm($scope)
+            $rule=[Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new('S-1-5-18'),[Security.AccessControl.FileSystemRights]::ReadData,[Security.AccessControl.AccessControlType]::Deny)
+            $sec.AddAccessRule($rule)
+            try {
+                $file.SetAccessControl($sec)
+                $null=Wait-LabApp 'changed-config' $true
+            }finally{
+                $revert=$file.GetAccessControl()
+                $revert.RemoveAccessRuleSpecific($rule)
+                $file.SetAccessControl($revert)
+                if ($file.GetAccessControl().GetSecurityDescriptorSddlForm($scope) -cne $originalDacl) {
+                    $revert=$file.GetAccessControl()
+                    $revert.SetSecurityDescriptorSddlForm($originalDacl,$scope)
+                    $revert.SetAccessRuleProtection($true,$true)
+                    $file.SetAccessControl($revert)
+                }
+            }
+            Require ($file.GetAccessControl().GetSecurityDescriptorSddlForm($scope) -ceq $originalDacl) 'dacl-restore'
+        } else {
+            try {
+                [IO.File]::AppendAllText($config,([Environment]::NewLine+'# inert change'+[Environment]::NewLine),$utf8)
+                $null=Wait-LabApp 'changed-config' $true
+            } finally { [IO.File]::WriteAllText($config,$text,$utf8) }
+        }
+        Require ((Get-FileHash $config).Hash -ceq $oldhash) 'drift-bytes'
+        LogRow @{op='rc1-config';readLoss=$blocked;writeLocked=$blocked;hashSame=$true;aclRestored=$true}
         $null=Wait-LabApp 'repaired'
     }
     Invoke-LabProxy 'repaired'

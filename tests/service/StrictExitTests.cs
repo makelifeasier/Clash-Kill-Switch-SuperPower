@@ -330,6 +330,14 @@ namespace MihomoAppGuard.Tests
                 f.Observer.ExpectedIndex = -1;
                 f.Guard.RunEgressCheck();
                 f.AssertState("Isolated", false);
+                var trace = (Dictionary<string, object>)f.Guard.BuildStatus()["StrictTiming"];
+                long previous = 0;
+                foreach (string item in new [] { "Match1", "Match2", "Granted", "Detected", "RevokeStart", "Revoked", "Stopped" })
+                {
+                    long tick = (long)trace[item];
+                    True(tick > 0 && tick >= previous, "ordered strict timing " + item);
+                    previous = tick;
+                }
                 f.Observer.ExpectedIndex = 0;
                 foreach (EgressVerdict failure in new[] { EgressVerdict.Timeout, EgressVerdict.HttpError,
                     EgressVerdict.Malformed, EgressVerdict.Mismatch, EgressVerdict.TlsFailure, EgressVerdict.Error })

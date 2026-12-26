@@ -194,6 +194,14 @@ Read `Status.StrictExit`, `StrictState` (`Off`, `Isolated`, `Checking`, `Ready`,
 active dynamic lease. `IsolationFailed` means the service could not confirm the expected restrictions.
 Treat any state other than `Ready` as unavailable for strict safe launch.
 
+For a current strict policy, `Status.StrictTiming` provides diagnostic ticks on the local monotonic clock.
+Divide differences by `Frequency` to get elapsed seconds. `Detected` records the decision to isolate an open lease.
+`RevokeStart`, `Revoked` and `Stopped` record the first attempt, confirmed removal and confirmed proxy stop.
+`LastIsolation` identifies the trigger. `Match1`, `Match2` and `Granted` track verification and permission readback.
+Zero means no recorded observation. A failed attempt can leave earlier values in place. Correlate each
+event with the current service instance, policy, state and test interval. These values stay in memory
+and cannot establish delivery time at a remote receiver.
+
 Polling leaves a detection window. Status and local rule checks cannot prove when a remote peer saw its
 last packet. Measure fresh and established traffic separately in an isolated guest with independent receivers.
 
