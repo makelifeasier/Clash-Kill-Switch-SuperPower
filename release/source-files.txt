@@ -119,6 +119,7 @@ tests/Test-GuestEvidence.ps1
 tests/Test-HotConnections.ps1
 tests/Test-HotHandoff.ps1
 tests/Test-LegacyEntry.ps1
+tests/Test-LocalDiagnostics.ps1
 tests/Test-MaintenanceTray.ps1
 tests/Test-ManagedCore.ps1
 tests/Test-ModeReadback.ps1
