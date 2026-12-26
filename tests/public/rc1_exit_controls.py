@@ -33,14 +33,15 @@ def observe(pipe, trial, lane, route, origin):
         while True:
             packet, peer = sock.recvfrom(FRAME + 1)
             timestamp = perf_counter_ns() - origin
-            if len(packet) != FRAME or peer[0] != address or packet[:8] != trial:
+            # A truncated message still contains its complete trial and sequence.
+            if len(packet) not in (FRAME - 1, FRAME) or peer[0] != address or packet[:8] != trial:
                 raise ValueError("unknown frame")
             seq = int.from_bytes(packet[8:12], "big")
             if seq == 0:
                 pipe.send(rows)
                 return
             rows.append([seq, route, len(packet), timestamp])
-            if packet[-1] == 0:
+            if len(packet) == FRAME and packet[-1] == 0:
                 sock.sendto(packet, peer)
 
 
@@ -120,7 +121,12 @@ def run_case(scenario, kind, lane):
             attempts.append([seq, now(), role, len(packet), flow])
             client.sendall(packet)
             path = paths[route]
-            path.sendall(exact(peer))
+            forwarded = exact(peer)
+            if (scenario == "fragment" and role == "data" and marks["revoked"] is not None
+                    and marks["resumed"] is None):
+                forwarded = forwarded[:-1]
+                silent = True
+            path.sendall(forwarded)
             path.settimeout(0.1 if silent else TIMEOUT)
             try:
                 reply = path.recv(FRAME + 1)
@@ -144,8 +150,8 @@ def run_case(scenario, kind, lane):
         step("before", "A")
         transmit("probe", "A")
         step("changed", "B")
-        triggered = scenario == "timeout"
-        transmit("probe", "B" if triggered else "A", silent=triggered)
+        triggered = scenario in ("timeout", "fragment")
+        transmit("probe", "B" if triggered else "A", silent=scenario == "timeout")
         if triggered:
             # Deliberately continue sending through simulated denial windows.
             step("detected", "B")
@@ -182,7 +188,7 @@ def main():
     args = parser.parse_args()
     cases = []
     for lane in ("4T", "6T"):
-        for scenario in ("split", "pinned", "timeout"):
+        for scenario in ("split", "pinned", "timeout", "fragment"):
             for kind in ("existing", "fresh"):
                 if scenario == "pinned" and kind != "existing":
                     continue
@@ -195,7 +201,14 @@ def main():
                     gaps = {"incomplete service sequence"}
                     if scenario == "pinned":
                         gaps.add("old connection stayed on A")
-                    if scenario == "timeout":
+                    if scenario == "fragment":
+                        revoked = result["windows"]["revoked"]
+                        case["matched"] = (result["verdict"] == "FAIL"
+                                           and result["failures"] == ["business delivered after confirmed revocation"]
+                                           and result["gaps"] == ["repeated or partial receipt"]
+                                           and revoked["partialBytes"] == 4 * (FRAME - 1)
+                                           and revoked["deliveredBytes"] == 0)
+                    elif scenario == "timeout":
                         case["matched"] = (result["verdict"] == "FAIL" and not result["gaps"]
                                            and result["failures"] == ["business delivered after confirmed revocation"]
                                            and result["errors"] == 1 and result["changedToB"])
