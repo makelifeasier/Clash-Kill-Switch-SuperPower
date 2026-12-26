@@ -84,6 +84,7 @@ Step 'AppGuard offline tests' { Invoke-Child (Join-Path $PSScriptRoot 'Test-AppG
 Step 'Legacy Global Protection entry point' { Invoke-Child (Join-Path $PSScriptRoot 'Test-LegacyEntry.ps1') @() }
 
 Step 'Console barrier lifecycle' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ConsoleHold.ps1') @() }
+Step 'Local diagnosis, recovery and release' { Invoke-Child (Join-Path $PSScriptRoot 'Test-LocalDiagnostics.ps1') @() }
 Step 'Resident tray decisions' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ResidentTray.ps1') @() }
 Step 'Managed core compatibility' { Invoke-Child (Join-Path $PSScriptRoot 'Test-ManagedCore.ps1') @() }
 Step 'Rule core setup and maintenance' { Invoke-Child (Join-Path $PSScriptRoot 'Test-RuleCore.ps1') @() }

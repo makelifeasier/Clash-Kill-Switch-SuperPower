@@ -193,7 +193,7 @@ function Test-VergeTunRequested {
     return ($keys.Count -eq 1 -and $text -cmatch '(?m)^enable_tun_mode:[ \t]*true[ \t]*(?:#[^\r\n]*)?\r?$')
 }
 
-function Restore-ManagedTun([ValidateSet('rule','global')][string]$target) {
+function Restore-ManagedTun([ValidateSet('rule','global')][string]$target, [string]$confirmedSelection = '') {
     Assert-HotSwitchHold
     $lock = Enter-NamedMutex 'Global\MihomoKillSwitch.ManagedCore' 'Another core operation is in progress.'
     $staged = $false
@@ -214,6 +214,12 @@ function Restore-ManagedTun([ValidateSet('rule','global')][string]$target) {
         $ticket = @{ Base=$base; Paths=$paths; Selection=(Get-HotSwitchSelection $controller) }
         $selectors = Get-HotSwitchSelection $controller -AcrossRestart
         if (!$ticket.Selection -or !$selectors) { throw 'Cannot verify the current proxy selection.' }
+        if ($confirmedSelection -and ($confirmedSelection -cne $ticket.Selection -or $policy.Requested -or
+            $policy.Ok -isnot [bool] -or !$policy.Ok -or $policy.Held -isnot [bool] -or
+            $policy.Resident -isnot [bool] -or $policy.LegacySpecializedPolicy -isnot [bool] -or
+            ($policy.Resident -and (!$policy.ResidentVerified -or !$policy.ResidentActive)))) {
+            throw 'Recovery preflight changed. Check protection and the selected proxy again.'
+        }
         Assert-HotSwitchOwner $ticket $controller
         Assert-HotSwitchSelection $ticket $controller
         if (!(Test-VergeTunRequested) -or (Get-VergeModePreference).Mode -cne $target) { throw 'Saved mode or TUN changed.' }

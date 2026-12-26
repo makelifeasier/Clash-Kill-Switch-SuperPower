@@ -168,7 +168,7 @@ function Get-SublayerAuditSummary([switch]$Chinese,$PendingAudit) {
 }
 function Invoke-ModeProtectionBroker($what) {
     if ($what -ne 'status') { throw 'unexpected broker call' }
-    @{Mode=$f.Current;ProtectionReady=$true;Held=$false;Ok=$true;RuleBoundary=($f.Current -eq 'rule')}
+    @{Mode=$f.Current;ProtectionReady=$true;Held=$false;Ok=$true;RuleBoundary=($f.Current -eq 'rule');Resident=$false;LegacySpecializedPolicy=$false}
 }
 function Save-KillSwitchSettings {}
 function Enter-NamedMutex { 'fake' }
@@ -236,7 +236,7 @@ function Start-Protection($validate,$settings,$slot) {
 }
 function Get-ValidatedTunAdapter { @{ifIndex=100} }
 foreach($target in 'rule','global') {
-    $faults=@('ok','already-up','unpaired','saved-off','restart','not-ready','lost-outer','selector-after','controller-pipe')
+    $faults=@('ok','already-up','manual','stale-manual','unpaired','saved-off','restart','not-ready','lost-outer','selector-after','controller-pipe')
     if ($target -eq 'global') { $faults+=@('pin-drift','tun-index') }
     foreach($fault in $faults) {
         New-Fixture $target $fault
@@ -249,14 +249,17 @@ foreach($target in 'rule','global') {
         $TrayWorkerState.ActivationId='current'
         $answer=$null
         $err=$null
-        try { $answer=& $action RecoverTun @{AllowLan=$true} $target } catch { $err=$_.Exception.Message }
-        if ($fault -in 'ok','already-up') {
+        $opts=@{AllowLan=$true}
+        if ($fault -eq 'manual') { $opts.ConfirmedSelection='session-0' }
+        if ($fault -eq 'stale-manual') { $opts.ConfirmedSelection='previous-session' }
+        try { $answer=& $action RecoverTun $opts $target } catch { $err=$_.Exception.Message }
+        if ($fault -in 'ok','already-up','manual') {
             Check (!$err -and $answer.ActivationId -ceq 'current' -and $answer.RecoveredTun -and
                 $answer.ClientMode.Mode -eq $target -and $answer.ModeProtection.ProtectionReady -and !$f.Held -and
-                $f.Restarts -eq [int]($fault -eq 'ok')) "TUN recovery $target $fault ($err)"
+                $f.Restarts -eq [int]($fault -in 'ok','manual')) "TUN recovery $target $fault ($err)"
         } else {
             Check ($err -and !$answer -and (!$f.Stops -or $f.Held) -and $f.Restarts -le 1) "TUN recovery safe failure $target $fault"
-            if ($fault -in 'unpaired','saved-off','controller-pipe') { Check (!$f.Stops) "no restart $fault" }
+            if ($fault -in 'unpaired','saved-off','controller-pipe','stale-manual') { Check (!$f.Stops) "no restart $fault" }
         }
     }
 }

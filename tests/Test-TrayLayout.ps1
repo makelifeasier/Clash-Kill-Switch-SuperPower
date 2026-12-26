@@ -36,6 +36,8 @@ $source=$source.Substring(0,$source.IndexOf(". (Join-Path `$PSScriptRoot 'TrayVi
     $view.Substring(0,$view.IndexOf('$appearanceCard = [Windows.Forms.Panel]'))
 $source=$source.Replace('$systemIsZh =', '$appearance.Language = if($English){"en-US"}else{"zh-CN"}; $appearance.Font=$Face; $appearance.Size=$Points; $systemIsZh =').Replace('$PSScriptRoot','$root')
 . ([scriptblock]::Create($source))
+$buttons=$view.Substring($view.IndexOf('$diagnoseBtn = [Windows.Forms.Button]'),$view.IndexOf('$eventsBtn.Add_Click')-$view.IndexOf('$diagnoseBtn = [Windows.Forms.Button]'))
+. ([scriptblock]::Create($buttons))
 . (Join-Path $root 'DesktopIntegration.ps1')
 function Get-DesktopPreference { $false }
 function Save-DesktopPreference([bool]$enabled) {}
@@ -66,6 +68,10 @@ try{
     foreach($group in $optsGroup,$startupCard,$coreOptsCard){ Test-GroupLayout $group }
     Assert-Layout ($optsGroup.Bottom -le $optionsPage.ClientSize.Height) 'all options visible'
 
+    $tabs.SelectedTab=$diagnosticsPage
+    $diagnosticsPage.PerformLayout()
+    Test-GroupLayout $diagnosticsPage
+    Assert-Layout ($diagnoseBtn.Visible -and $recoverBtn.Visible -and $validateBtn.Visible) 'local diagnosis separate from repair and WFP validation'
     $tabs.SelectedTab=$appProtectionPage
     $appPanel.PerformLayout()
     $pinned=$appActions.Bounds

@@ -518,6 +518,17 @@ $saveAppearanceBtn.Add_Click({
     }
 })
 
+$diagnoseBtn = [Windows.Forms.Button]::new()
+$diagnoseBtn.Text = T '一键诊断' 'Local Diagnosis'
+Set-SecondaryButtonStyle $diagnoseBtn
+$diagnoseBtn.SetBounds(14, 148, 264, 38)
+$diagnosticsPage.Controls.Add($diagnoseBtn)
+$recoverBtn = [Windows.Forms.Button]::new()
+$recoverBtn.Text = T '安全恢复 TUN…' 'Safe TUN Recovery...'
+Set-SecondaryButtonStyle $recoverBtn
+$recoverBtn.SetBounds(294, 148, 264, 38)
+$diagnosticsPage.Controls.Add($recoverBtn)
+
 $auditGroup = [Windows.Forms.Panel]::new()
 $auditGroup.SetBounds(14, 14, 544, 126)
 Set-CardChrome $auditGroup
@@ -540,32 +551,32 @@ foreach ($label in @($statusLabel, $statusHint, $upstreamLabel, $auditLabel)) {
 $validateBtn = [Windows.Forms.Button]::new()
 $validateBtn.Text = T '校验规则' 'Validate'
 Set-SecondaryButtonStyle $validateBtn
-$validateBtn.SetBounds(14, 158, 170, 38)
+$validateBtn.SetBounds(14, 200, 170, 38)
 $diagnosticsPage.Controls.Add($validateBtn)
 $probeBtn = [Windows.Forms.Button]::new()
 Set-SecondaryButtonStyle $probeBtn
-$probeBtn.SetBounds(201, 158, 170, 38)
+$probeBtn.SetBounds(201, 200, 170, 38)
 $diagnosticsPage.Controls.Add($probeBtn)
 $auditBtn = [Windows.Forms.Button]::new()
 $auditBtn.Text = T '刷新规则巡检' 'Refresh Audit'
 Set-SecondaryButtonStyle $auditBtn
-$auditBtn.SetBounds(388, 158, 170, 38)
+$auditBtn.SetBounds(388, 200, 170, 38)
 $diagnosticsPage.Controls.Add($auditBtn)
 $copyBtn = [Windows.Forms.Button]::new()
 $copyBtn.Text = T '复制诊断信息' 'Copy Diagnostics'
 Set-SecondaryButtonStyle $copyBtn
-$copyBtn.SetBounds(14, 210, 170, 34)
+$copyBtn.SetBounds(14, 250, 170, 34)
 $diagnosticsPage.Controls.Add($copyBtn)
 
 $checkUpdateBtn = [Windows.Forms.Button]::new()
 $checkUpdateBtn.Text = T '检查更新' 'Check Updates'
 Set-SecondaryButtonStyle $checkUpdateBtn
-$checkUpdateBtn.SetBounds(201, 210, 170, 34)
+$checkUpdateBtn.SetBounds(201, 250, 170, 34)
 $diagnosticsPage.Controls.Add($checkUpdateBtn)
 $eventsBtn = [Windows.Forms.Button]::new()
 $eventsBtn.Text = T '保护记录' 'Protection History'
 Set-SecondaryButtonStyle $eventsBtn
-$eventsBtn.SetBounds(388, 210, 170, 34)
+$eventsBtn.SetBounds(388, 250, 170, 34)
 $diagnosticsPage.Controls.Add($eventsBtn)
 $eventsBtn.Add_Click({
     $names = @{
@@ -754,6 +765,9 @@ function Update-TrayState {
         $optionsApplyBtn.FlatAppearance.BorderSize = 1
         $optionsApplyBtn.FlatAppearance.BorderColor = $cardBorder
     }
+    $diagnoseBtn.Enabled = !$busy -and !$localRead.Pipeline -and !$localRead.Prompt
+    $recoverBtn.Enabled = $diagnoseBtn.Enabled -and $managedModeInstalled -and !$MihomoConfig
+    $copyBtn.Enabled = $diagnoseBtn.Enabled
     $validateBtn.Enabled = !$busy
     $probeBtn.Enabled = !$busy
     $probeItem.Enabled = !$busy

@@ -128,7 +128,9 @@ function Show-ActionStage([string]$message) {
 $detailsTip.SetToolTip($hideBtn, (T '收起后，已开启的保护继续运行。' 'Protection continues when you hide the window.'))
 $detailsTip.SetToolTip($validateBtn, (T '让 Windows 校验规则并回滚验证事务。' 'Ask Windows to validate the rules and roll back the test transaction.'))
 $detailsTip.SetToolTip($probeBtn, (T '请求 Cloudflare 测试页，检查当前连接。' 'Request a Cloudflare test page to check the current connection.'))
-$detailsTip.SetToolTip($copyBtn, (T '复制状态摘要和最近一次操作结果到剪贴板。' 'Copy the status summary and last result to the clipboard.'))
+$detailsTip.SetToolTip($diagnoseBtn, (T '只读检查本机，不测试公网或写入规则。' 'Read local status without public probes or filter changes.'))
+$detailsTip.SetToolTip($recoverBtn, (T '先检查恢复条件。仅在确认后尝试恢复原有 TUN。' 'Check eligibility first. Restore the existing TUN only after confirmation.'))
+$detailsTip.SetToolTip($copyBtn, (T '重新读取并复制脱敏状态，不含节点、地址和原始报错。' 'Read and copy a redacted report without nodes, addresses or raw errors.'))
 
 # --- Tray icon & context menu ---
 $menu = [Windows.Forms.ContextMenuStrip]::new()
@@ -765,7 +767,7 @@ $runWorkerAction = {
             Assert-VergeMode (Get-ModeProtectionController) $target
         }
         switch ($kind) {
-        'RecoverTun' { return (Restore-ManagedTun $expectedOriginal) }
+        'RecoverTun' { return (Restore-ManagedTun $expectedOriginal $settings.ConfirmedSelection) }
         'CheckRuleCore' {
             $result.RulePlan = Get-RuleCorePlan -InspectOnly
             return $result
@@ -976,6 +978,10 @@ $runWorkerAction = {
         }
         'DisableManagedProtection' {
             $currentMode = Invoke-ModeProtectionBroker status
+            if ($expectedOriginal -cnotin 'global','rule' -or $currentMode.Mode -cne $expectedOriginal -or
+                $currentMode.Requested -or ($expectedOriginal -ceq 'rule' -and $TrayWorkerState.Session)) {
+                throw (T '保护状态已变化，请核对后重新确认。' 'Protection changed. Check status and confirm again.')
+            }
             $result.ModeProtection = Invoke-ModeProtectionBroker off
             if ($currentMode.Claude) {
                 try {
@@ -1033,6 +1039,16 @@ $runWorkerAction = {
     if ($kind -in 'Disable','DisableManagedProtection' -and
         ($result.ModeProtection.Resident -or [ClashKillSwitch]::ResidentHasObjects())) {
         $result.ModeProtection = Invoke-ModeProtectionBroker status
+    }
+    if ($kind -eq 'DisableManagedProtection') {
+        if ($result.ModeProtection.Mode -cne 'off' -or $result.ModeProtection.Held) {
+            $result.Warning = $true
+            $result.Message = T '未确认解除，请检查当前阻断和常驻状态。' 'Release not confirmed. Check the current block and always-on status.'
+        } elseif (!$result.Warning) {
+            $result.Message = if ($result.ModeProtection.Resident) {
+                T '模式保护已关闭，常驻限制仍在。请单独核对应用及外部限制。' 'Mode off. Always-on remains. Check app and external restrictions separately.'
+            } else { T '模式保护已关闭。应用保护及外部限制未更改。' 'Mode off. App and external restrictions unchanged.' }
+        }
     }
     if ($kind -ne 'Disable' -and !$hotTarget) { & $readAudit }
     $result
@@ -1155,13 +1171,14 @@ function Complete-ActivationHold([string]$kind, $result) {
         Exit-ActivationHold
     }
 }
-function Queue-UiAction([string]$kind, [string]$caption, [string]$expectedOriginal = '', [switch]$SwitchVergeMode, [switch]$FollowMode) {
+function Queue-UiAction([string]$kind, [string]$caption, [string]$expectedOriginal = '', [switch]$SwitchVergeMode, [switch]$FollowMode, [string]$ConfirmedSelection = '') {
     if ($null -ne $pendingAction.Pipeline) { return }
     $pipeline = $null
     try {
         if ($kind -in 'Enable','Disable','DisableManagedProtection','SelectGlobalProtection','SelectRuleProtection','ResidentOn','ResidentOff') { $state.SignInWait = $null }
         Start-ActivationGuard $kind
         $settings = if ($FollowMode) { Get-KillSwitchSettings } else { Get-UiSelectedSettings }
+        if ($kind -eq 'RecoverTun' -and $ConfirmedSelection) { $settings.ConfirmedSelection = $ConfirmedSelection }
         if ($FollowMode) { $settings.FollowMode = $true }
         if ($SwitchVergeMode) { $settings.SwitchVergeMode = $true }
         if ($state.ModeProtection.Resident -and $kind -in 'Enable','SelectGlobalProtection','Refresh' -and !(Test-ResidentSettings $settings)) {
@@ -1241,7 +1258,8 @@ function Get-ResidentHandoff($snapshot) {
         $client.Interlock -isnot [bool] -or !$client.Interlock -or $client.TunUnverified) { return }
     return $policy.Requested
 }
-function Test-TunRecoveryDue($snapshot) {
+function Test-TunRecoveryDue($snapshot, [switch]$Manual) {
+    if (!$Manual -and $localRead.Kind -eq 'Repair' -and ($localRead.Pipeline -or $localRead.Prompt)) { return $false }
     $policy = $snapshot.Policy
     $client = $snapshot.Client
     $now = [datetime]::UtcNow
@@ -1256,12 +1274,14 @@ function Test-TunRecoveryDue($snapshot) {
         ($policy.Mode -eq 'rule' -and (!$policy.RuleBoundary -or $workerState.Session -or ($policy.Resident -and (!$policy.ResidentVerified -or !$policy.ResidentActive)))) -or
         ($policy.Mode -eq 'global' -and !$globalOwner) -or !$client.Interlock -or !$client.TunUnverified -or
         $client.Tun -or $snapshot.TunRecoveryRequested -isnot [bool] -or !$snapshot.TunRecoveryRequested) {
+        if ($Manual) { return $false }
         $state.TunFailureMode = $null
         if (!$snapshot.Unavailable -and !$policy.Held -and ($client.Tun -or $policy.Mode -eq 'off')) {
             $state.TunFailureAttempted = $false
         }
         return $false
     }
+    if ($Manual) { return $true }
     if ($state.TunFailureMode -cne $policy.Mode -or ($now - $state.TunFailureSince).TotalSeconds -gt 30) {
         $state.TunFailureMode = $policy.Mode
         $state.TunFailureSince = $now
@@ -1363,7 +1383,7 @@ $actionTimer.Add_Tick({
                     if ($result.Message) { $result.Message }
                     else { T '已开启保护。' 'Protection enabled.' }
                 }
-                'Disable' { if ($state.ModeProtection.Resident) { T '已关闭全局保护，常驻阻断仍在。' 'Global off. Always-on protection remains.' } else { T '已关闭保护。' 'Protection disabled.' } }
+                'Disable' { if ($state.ModeProtection.Resident) { T '已关闭全局保护，常驻阻断仍在。' 'Global off. Always-on protection remains.' } else { T '托盘全局会话已关闭。应用保护及外部限制未更改。' 'Tray Global session closed. App and external restrictions unchanged.' } }
                 'Refresh' { T '已应用设置并刷新节点。' 'Settings applied and node refreshed.' }
                 'Audit' { T '已更新子层巡检。' 'WFP sublayer audit updated.' }
                 default { ($result.Message -replace '\r?\n', '  ') }
@@ -1412,9 +1432,31 @@ $residentSwitch.Add_Click({
     else { Queue-UiAction 'ResidentOff' (T '正在解除常驻阻断…' 'Releasing always-on filters...') }
 })
 
+function Request-ProtectionRelease([ValidateSet('global','rule','session')][string]$target) {
+    if ($pendingAction.Pipeline -or $state.Exiting -or $state.CorePromptOpen -or $localRead.Prompt) { return }
+    $scope = switch ($target) {
+        'rule' { T '规则模式保护' 'Rule protection' }
+        'global' { T '全局模式保护及对应托盘会话' 'Global protection and its tray session' }
+        'session' { T '本次托盘全局会话' 'this tray Global session' }
+    }
+    $text = T "将解除$scope。直连可能立即暴露真实 IP。常驻、应用保护和其他软件的限制仍需分别核对，可能仍无法联网。确定解除吗？" "Release $scope? Direct traffic may immediately expose your real IP. Always-on, app protection and other software can still restrict access. Verify them separately."
+    $generation = $modeRead.Generation
+    $state.CorePromptOpen = $true
+    try { $yes = Confirm-ProtectionChange $text (T '解除保护' 'Release protection') }
+    finally { $state.CorePromptOpen = $false }
+    if (!$yes -or $state.Exiting -or $pendingAction.Pipeline -or $generation -ne $modeRead.Generation) { return }
+    if ($target -eq 'session') {
+        if ($state.Session -and $state.ModeProtection.Mode -notin 'global','rule') {
+            Queue-UiAction 'Disable' (T '正在关闭托盘全局会话…' 'Closing the tray Global session...')
+        }
+    } elseif (!$state.ModeUnavailable -and $state.ModeProtection.Mode -ceq $target) {
+        Queue-UiAction 'DisableManagedProtection' (T '正在关闭模式保护…' 'Turning off mode protection...') $target
+    }
+}
+
 $toggleAction = {
     if ($state.ModeProtection -and $state.ModeProtection.Mode -in 'global','rule') {
-        Queue-UiAction 'DisableManagedProtection' (T '正在关闭模式保护…' 'Turning off mode protection...')
+        Request-ProtectionRelease $state.ModeProtection.Mode
         return
     }
     if (!$state.Session -and $state.ClientMode.Mode -eq 'rule' -and $state.CoreCompatibility -eq 'Ready') {
@@ -1422,7 +1464,7 @@ $toggleAction = {
         return
     }
     if ($null -eq $state.Session) { Queue-UiAction 'Enable' (T '正在检查 TUN、解析节点并安装规则…' 'Checking TUN, resolving node & installing WFP filters...') }
-    else { Queue-UiAction 'Disable' (T '正在撤销防护规则…' 'Removing WFP protection filters...') }
+    else { Request-ProtectionRelease 'session' }
 }
 $refreshAction = {
     if ($null -ne $state.Session) { Queue-UiAction 'Refresh' (T '正在解析节点并更新规则…' 'Resolving node & refreshing WFP filters...') }
@@ -1566,15 +1608,123 @@ $form.Add_KeyDown({
         $form.Hide()
     }
 })
-$copyBtn.Add_Click({
+# Keep diagnostics outside the action pipeline. Its normal completion handles
+# activation holds and resumes transitions, both inappropriate for a read.
+$localRead = @{ Pipeline=$null; Runspace=$null; Async=$null; Kind=$null; Prompt=$false }
+$localTimer = [Windows.Forms.Timer]::new()
+$localTimer.Interval = 80
+
+function Close-LocalRead {
+    $localTimer.Stop()
+    if ($localRead.Pipeline) { $localRead.Pipeline.Dispose(); $localRead.Pipeline = $null }
+    if ($localRead.Runspace) { $localRead.Runspace.Dispose(); $localRead.Runspace = $null }
+    $localRead.Async = $null
+}
+
+function Start-LocalRead([ValidateSet('Report','Copy','Repair')][string]$kind) {
+    if ($localRead.Pipeline -or $localRead.Prompt -or $pendingAction.Pipeline -or $state.Exiting) { return }
     try {
-        [Windows.Forms.Clipboard]::SetText((Get-TrayDiagnosticSummary $state $appVersion))
-        $progressLabel.ForeColor = [Drawing.SystemColors]::ControlText
-        Show-ActionStage (T '诊断摘要已复制。' 'Diagnostics copied.')
+        $localRead.Kind = $kind
+        $localRead.Generation = $modeRead.Generation
+        $localRead.Runspace = New-CoreHelperRunspace $false
+        $pipe = [PowerShell]::Create()
+        $localRead.Pipeline = $pipe
+        $pipe.Runspace = $localRead.Runspace
+        $read = {
+            param($repair, $session)
+            if (!$repair) {
+                return Format-LocalReport (Get-ProtectionDiagnosis $IsZh $session) $IsZh
+            }
+            $view = Get-ModeReadback $true $true
+            $selection = $null
+            if ($view.TunRecoveryRequested -and $view.CoreCompatibility -ceq 'Ready') {
+                $selection = Get-HotSwitchSelection (Get-ModeProtectionController)
+            }
+            return @{ Snapshot=$view; Selection=$selection }
+        }
+        [void]$pipe.AddScript($read.ToString(), $true).AddArgument($kind -eq 'Repair').AddArgument($appState.LastSource -eq 'session')
+        $localRead.Async = $pipe.BeginInvoke()
+        $localTimer.Start()
+        Update-TrayState
+        Show-ActionStage (T '正在读取本机状态…' 'Reading local status...')
     } catch {
-        [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, $appName, 'OK', 'Warning')
+        Close-LocalRead
+        Update-TrayState
+        Show-ActionStage (T '无法启动本机检查。' 'Local check could not start.')
+    }
+}
+
+function Test-ManualTunRecovery($reading) {
+    $snapshot = $reading.Snapshot
+    $policy = $snapshot.Policy
+    $client = $snapshot.Client
+    if (!$managedModeInstalled -or $state.SignInWait -or $state.ModeUnavailable -or
+        $state.ModeProtection.Mode -cne $policy.Mode -or $localRead.Generation -ne $modeRead.Generation -or
+        $reading.Selection -isnot [string] -or $reading.Selection -cnotmatch '\A[A-F0-9]{64}\z' -or
+        $policy.Resident -isnot [bool] -or $policy.Requested -or $policy.Claude -or
+        $policy.LegacySpecializedPolicy -isnot [bool] -or $policy.RuleBoundary -isnot [bool] -or
+        ($policy.Resident -and ($policy.ResidentActive -isnot [bool] -or !$policy.ResidentActive -or
+            $policy.ResidentVerified -isnot [bool] -or !$policy.ResidentVerified)) -or
+        $snapshot.Unavailable -isnot [bool] -or $client.Tun -isnot [bool] -or
+        $client.TunUnverified -isnot [bool] -or $client.Interlock -isnot [bool]) { return $false }
+    return Test-TunRecoveryDue $snapshot -Manual
+}
+
+function Request-ManualTunRecovery($reading) {
+    if (!(Test-ManualTunRecovery $reading)) {
+        Show-ActionStage (T '未执行恢复。仅在原设置要求 TUN、规则就绪且系统路由异常时可用。' 'No recovery. Requires saved TUN on, verified protection and an unavailable TUN route.')
+        return
+    }
+    $text = T '已开启的 TUN 路由不可用。将先阻断外网，再尝试恢复原 TUN。可能重启 Clash Verge 并中断连接。不会切换节点或关闭保护。若核验失败，可能保持断网。继续吗？' 'The configured TUN route is unavailable. Block external traffic first, then restore TUN? This may restart Clash Verge and interrupt connections. The node and protection will be kept. Failed verification can leave traffic blocked.'
+    $state.CorePromptOpen = $true
+    try { $confirmed = Confirm-ProtectionChange $text (T '安全恢复' 'Safe Recovery') }
+    finally { $state.CorePromptOpen = $false }
+    if (!$confirmed -or !(Test-ManualTunRecovery $reading)) {
+        if (!$confirmed) { $state.TunFailureAttempted = $true }
+        Show-ActionStage (T '已取消或状态发生变化，未启动恢复。' 'Cancelled or status changed. Recovery did not start.')
+        return
+    }
+    Queue-UiAction 'RecoverTun' (T '正在保护下恢复 TUN…' 'Restoring TUN under protection...') $reading.Snapshot.Policy.Mode -ConfirmedSelection $reading.Selection
+}
+
+function Confirm-ProtectionChange([string]$message, [string]$title) {
+    return [Windows.Forms.MessageBox]::Show($form,$message,$title,'YesNo','Warning','Button2') -eq 'Yes'
+}
+
+$localTimer.Add_Tick({
+    if (!$localRead.Pipeline -or !$localRead.Async.IsCompleted) { return }
+    $kind = $localRead.Kind
+    $localRead.Prompt = $true
+    try {
+        try {
+            $items = $localRead.Pipeline.EndInvoke($localRead.Async)
+            if ($localRead.Pipeline.Streams.Error.Count -or $items.Count -ne 1) { throw 'Incomplete local read.' }
+            $report = $items[0]
+        } finally { Close-LocalRead }
+        if ($state.Exiting -or $pendingAction.Pipeline -or $modeRead.Generation -ne $localRead.Generation) {
+            Show-ActionStage (T '防护状态已变化，请重新检查。' 'Protection changed. Check again.')
+            return
+        }
+        if ($kind -eq 'Repair') { Request-ManualTunRecovery $report; return }
+        if ($report -isnot [string] -or !$report) { throw 'Missing diagnosis.' }
+        if ($kind -eq 'Copy') {
+            [Windows.Forms.Clipboard]::SetText($report + [Environment]::NewLine + [Environment]::NewLine + (Get-TrayDiagnosticSummary $state $appVersion))
+            Show-ActionStage (T '已复制脱敏诊断和托盘快照。' 'Redacted report and tray snapshot copied.')
+        } else {
+            Show-ActionStage (T '本机诊断完成，未发起公网请求。' 'Local diagnosis complete. No public requests.')
+            [void][Windows.Forms.MessageBox]::Show($form,$report,(T '一键诊断 · 本机只读' 'Local Diagnosis · Read Only'),'OK','Information')
+        }
+    } catch {
+        Show-ActionStage (T '本机检查未完成。请核对客户端、服务和权限。' 'Local check incomplete. Check client, service and permissions.')
+    } finally {
+        $localRead.Prompt = $false
+        Update-TrayState
     }
 })
+$diagnoseBtn.Add_Click({ Start-LocalRead 'Report' })
+$copyBtn.Add_Click({ Start-LocalRead 'Copy' })
+$recoverBtn.Add_Click({ Start-LocalRead 'Repair' })
+
 $repoReleasesUrl = 'https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/latest'
 $releaseQuery = {
     param($version, $root, $target, $package, $pathCheck, $transfer)
@@ -2236,6 +2386,8 @@ try {
     if (Get-Command Stop-AppProtectionUi -ErrorAction SilentlyContinue) { Stop-AppProtectionUi }
     $modeTimer.Stop()
     $modeTimer.Dispose()
+    Close-LocalRead
+    $localTimer.Dispose()
     $privacyTimer.Stop()
     $privacyTimer.Dispose()
     if ($null -ne $privacyWatch.Worker) { $privacyWatch.Worker.Dispose() }

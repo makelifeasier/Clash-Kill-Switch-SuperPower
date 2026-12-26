@@ -91,6 +91,14 @@ Whole-PC rules stay in force. Avoid managing the same app or port twice. If Glob
 
 ## Operating details
 
+### Local diagnosis and safe recovery in the development build
+
+In Diagnostics, select **Local Diagnosis** for a read-only report of mode protection, always-on, core, TUN, upstream policy, app scope, DNS, IPv6 routes and browser management records. Pause sensitive traffic when a required check is unknown. A route cannot establish public connectivity. Check effective browser policies separately. **Copy Diagnostics** refreshes the local report and adds the tray snapshot, omitting proxy names, addresses, credentials and raw errors. WFP validation and the public probe remain separate actions.
+
+If the tray is unavailable, run `.\Clash-Kill-Switch.ps1 -Diagnose` in ordinary Windows PowerShell from this build. Add `-Json` for structured output. The command reads the app service only. It looks in the default installation directory when the local service executable is absent. Custom client status may be unknown.
+
+**Safe TUN Recovery** requires TUN to be configured on, an unconfirmed Windows route, verified mode protection and a managed core. After confirmation it blocks external traffic first, may restart Clash Verge, and rechecks proxy selection, mode, adapter and protection. Failed verification can leave traffic blocked. To release a protection layer, stop sensitive traffic first and confirm its separate switch. Direct traffic may expose your real IP. Always-on, app protection and other software can still limit connectivity.
+
 **Language.** Setup and the tray default to English on non-Chinese Windows installations. To switch manually, open **Appearance** (界面设置), select **English** under **Display language** (界面语言), then **Save appearance** (保存界面设置). The change takes effect on the next launch. There is no need to interrupt a protection session.
 
 **TUN recovery in v1.9.0.** If Verge still requests TUN but the adapter or route remains unavailable, the tray can try to restore it under a traffic block. This requires an active, verified Rule or Global session with a compatible managed core. Global also requires a pinned upstream and packet filtering. Verge may restart during recovery. The tray checks the original mode, proxy selection and filters before lifting the block. It leaves a deliberately disabled TUN alone and limits automatic attempts to one per incident with a five-minute cooldown.

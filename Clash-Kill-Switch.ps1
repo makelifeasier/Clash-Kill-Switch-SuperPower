@@ -5,6 +5,7 @@ param(
     [string]$CageExe = '',
     [string]$MihomoConfig,
     [switch]$Validate,
+    [switch]$Diagnose,
     [switch]$Status,
     [switch]$Tray,
     [switch]$CheckInstallation,
@@ -23,11 +24,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Diagnose -and @($PSBoundParameters.Keys | Where-Object { $_ -notin 'Diagnose','Json' }).Count) {
+    throw 'Use -Diagnose alone or with -Json.'
+}
 if ($CheckInstallation -and (!$Tray -or $PSBoundParameters.Count -ne 2)) {
     throw 'Use -CheckInstallation only with -Tray.'
 }
 $localClientFile = Join-Path $PSScriptRoot 'client.local.json'
-if (Test-Path -LiteralPath $localClientFile -PathType Leaf) {
+if (!$Diagnose -and (Test-Path -LiteralPath $localClientFile -PathType Leaf)) {
     $localClient = Get-Content -LiteralPath $localClientFile -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($key in @('MihomoConfig', 'TunAlias', 'ClashExe', 'CageExe')) {
         $entry = $localClient.PSObject.Properties[$key]
@@ -52,13 +56,13 @@ $script:SettingsPath = Join-Path $PSScriptRoot 'settings.json'
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
-if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+if (!$Diagnose -and !$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Run this script in an administrator PowerShell.'
 }
 
 # TrayEntry can supply the already verified, compiled implementation.
 # Standalone and portable invocations keep their original source build.
-if (!$Tray -or !$verifiedTrayAssembly -or [ClashKillSwitch].Assembly -ne $verifiedTrayAssembly) {
+if (!$Diagnose -and (!$Tray -or !$verifiedTrayAssembly -or [ClashKillSwitch].Assembly -ne $verifiedTrayAssembly)) {
     Add-Type -Path (Join-Path $PSScriptRoot 'KillSwitch.cs')
 }
 
@@ -573,6 +577,166 @@ function Test-ModeCoreOffline {
         if ($names -match '^(?:verge-mihomo|mihomo|clash-meta|clash-nyanpasu|flclash)') { return $false }
         return !@(Get-Process -ErrorAction Stop | Where-Object { $_.ProcessName -match '^(?:verge-mihomo|mihomo|clash-meta)(?:$|-)' }).Count
     } catch { return $false }
+}
+
+# Only local status and configuration reads. No policy, address, node name, path,
+# connection identifier or free-form exception is part of the returned report.
+function Get-ProtectionDiagnosis([bool]$Chinese, [bool]$SessionApp = $false, [bool]$ConsoleOnly = $false) {
+    $root = Split-Path -Parent $script:SettingsPath
+    if ($ConsoleOnly -and !(Test-Path -LiteralPath (Join-Path $root 'MihomoAppGuard.exe'))) {
+        $root = Join-Path $env:ProgramFiles 'Mihomo-Kill-Switch'
+    }
+    $exe = Join-Path $root 'MihomoAppGuard.exe'
+    $policy = $app = $client = $v6 = $null
+    $browser = 'Unknown'
+    try {
+        if (Test-ProtectedExecutablePath $exe) {
+            try {
+                $reply = (& $exe --mode-interlock-status 2>$null) | ConvertFrom-Json
+                if ($LASTEXITCODE -eq 0 -and $reply.Ok -is [bool] -and $reply.Ok) { $policy = $reply }
+            } catch {}
+            $argsForStatus = @('--status')
+            if ($SessionApp) { $argsForStatus += '--session' }
+            $reply = (& $exe @argsForStatus 2>$null) | ConvertFrom-Json
+            if ($LASTEXITCODE -eq 0 -and $reply.Ok -is [bool] -and $reply.Ok) { $app = $reply.Status }
+        }
+    } catch {}
+    try {
+        # Do not open a user-specified HTTP controller or read its credentials.
+        if (!$MihomoConfig -and !(Test-Path -LiteralPath (Join-Path $root 'client.local.json'))) {
+            $client = Get-ClientModeSnapshot
+        }
+        if ($client.Tun -is [bool] -and $client.Tun) {
+            $client.TunUnverified = $true
+            $adapter = Get-ValidatedTunAdapter
+            $client.TunUnverified = $false
+            $prefixes = @(Get-NetRoute -InterfaceIndex $adapter.ifIndex -AddressFamily IPv6 -ErrorAction Stop |
+                ForEach-Object DestinationPrefix)
+            $v6 = '::/0' -in $prefixes -or ('::/1' -in $prefixes -and '8000::/1' -in $prefixes)
+        }
+    } catch {}
+    try {
+        $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\ClashKillSwitch\Privacy')
+        $names = @()
+        if ($key) {
+            try { $names = @($key.GetValueNames() | Where-Object { $_ -match '^Browser[0-3](Pending)?$' }) }
+            finally { $key.Dispose() }
+        }
+        $browser = if ($names -match 'Pending$') { 'Pending' } elseif ($names.Count) { 'Recorded' } else { 'Absent' }
+    } catch {}
+    $fixed = $null
+    if (!$ConsoleOnly -and $client.Mode -ceq 'global' -and $client.Interlock -and $policy.Mode -ceq 'global') {
+        try {
+            $controller = Get-ModeProtectionController
+            $fixed = $false
+            $fingerprint = Get-HotSwitchSelection $controller
+            $fixed = $fingerprint -is [string] -and $fingerprint -cmatch '\A[A-F0-9]{64}\z'
+        } catch {
+            if ($null -eq $fixed) { $fixed = 'CoreUnverified' }
+        }
+    }
+    # Only the installed elevated tray may invoke the existing read-only audit.
+    # Never request elevation from the ordinary-user diagnostic command.
+    if (!$ConsoleOnly -and $browser -ceq 'Recorded') {
+        try {
+            $tool = Join-Path $root 'MihomoPrivacy.exe'
+            $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+            if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and
+                (Test-ProtectedExecutablePath $tool -RequireTrustedAncestors)) {
+                $audit = Start-Process -FilePath $tool -ArgumentList '--audit' -WindowStyle Hidden -WorkingDirectory $root -PassThru -ErrorAction Stop
+                try {
+                    if ($audit.WaitForExit(5000) -and $audit.ExitCode -ge 0 -and $audit.ExitCode -lt 256) {
+                        $browser = if ($audit.ExitCode) { 'Review' } else { 'NoAlert' }
+                    }
+                } finally { $audit.Dispose() }
+            }
+        } catch { $browser = 'Recorded' }
+    }
+    return Format-ProtectionDiagnosis $Chinese $policy $client $app $v6 $browser $SessionApp $fixed
+}
+
+function Format-ProtectionDiagnosis([bool]$Chinese, $policy, $client, $app, $v6, $browser, [bool]$SessionApp, $fixed = $null) {
+    function LocalText([string]$zh, [string]$en) { if ($Chinese) { $zh } else { $en } }
+    $unknown = LocalText '未知，请核实后再使用敏感应用。' 'Unknown. Verify before using sensitive apps.'
+    $result = [ordered]@{}
+    $valid = $policy.Ok -is [bool] -and $policy.Ok -and $policy.Mode -is [string] -and
+        $policy.Mode -cin 'global','rule','off' -and $policy.Held -is [bool] -and $policy.ProtectionReady -is [bool]
+    $result.Machine = if (!$valid) { LocalText '服务状态未知，请检查服务和权限。' 'Service status unknown. Check service and permissions.' }
+        elseif ($policy.Held -and !$policy.ProtectionReady) { LocalText '服务保持阻断。检查模式交接。' 'Service block held. Check the mode transition.' }
+        elseif ($policy.Held -or $policy.Requested -or $policy.LegacySpecializedPolicy) { $unknown }
+        elseif ($policy.Mode -ceq 'off') { LocalText '模式保护关闭。请另查常驻和托盘会话。' 'Mode off. Check always-on and any tray session separately.' }
+        elseif (!$policy.ProtectionReady) { LocalText '模式保护未就绪。检查防护规则。' 'Mode protection unready. Check filters.' }
+        elseif ($policy.Mode -ceq 'rule' -and $policy.RuleBoundary -is [bool] -and $policy.RuleBoundary) {
+            LocalText '规则边界已核验。DIRECT 规则允许直连。' 'Rule boundary verified. DIRECT rules allow direct traffic.'
+        } elseif ($policy.Mode -ceq 'global') { LocalText '全局规则已核验。' 'Global filters verified.' } else { $unknown }
+    $result.Resident = if (!$valid -or $policy.Resident -isnot [bool]) { $unknown }
+        elseif (!$policy.Resident) { LocalText '常驻关闭。' 'Always-on off.' }
+        elseif ($policy.ResidentVerified -isnot [bool] -or !$policy.ResidentVerified -or $policy.ResidentActive -isnot [bool]) { $unknown }
+        elseif ($policy.ResidentActive) { LocalText '常驻已核验，运行中。' 'Always-on verified and active.' }
+        else { LocalText '常驻规则存在，尚未接管。请检查待命状态。' 'Always-on filters present but inactive. Check standby.' }
+    $known = $client.Mode -is [string] -and $client.Mode -cin 'global','rule','direct'
+    $result.Core = if (!$known) { LocalText '无法读取本地核心。检查客户端和控制管道。' 'Core unavailable. Check the client and local pipe.' }
+        elseif ($client.Mode -ceq 'direct') { LocalText '客户端处于直连模式。' 'Client is in Direct mode.' }
+        elseif ($valid -and $policy.Mode -cne 'off' -and $client.Mode -cne $policy.Mode) {
+            LocalText '客户端与保护模式不一致。请先核对模式。' 'Client and protection modes differ. Check both modes.'
+        } elseif ($client.Interlock -is [bool] -and $client.Interlock) {
+            LocalText '本地核心报告支持模式联动。' 'Local core reports mode interlock support.'
+        } else { LocalText '未确认模式联动。检查配套核心。' 'Interlock unverified. Check the managed core.' }
+    $result.Tun = if (!$known -or $client.Tun -isnot [bool]) { $unknown }
+        elseif (!$client.Tun) { LocalText '客户端未开启 TUN。请检查原设置。' 'TUN off in client. Check saved preferences.' }
+        elseif ($client.TunUnverified -isnot [bool] -or $client.TunUnverified) {
+            LocalText '系统未确认 TUN 路由。检查网卡，符合条件时可尝试安全恢复。' 'TUN route unverified. Check adapter or try Safe Recovery if eligible.'
+        } else { LocalText '已读到 TUN 网卡及路由。' 'TUN adapter and route observed.' }
+    $result.Upstream = if ($valid -and $policy.Mode -ceq 'global' -and $policy.ProtectionReady -and !$policy.Held -and
+            !$policy.Requested -and !$policy.LegacySpecializedPolicy) {
+            if ($fixed -is [string] -and $fixed -ceq 'CoreUnverified') {
+                LocalText '未能核验控制管道和核心身份。请检查权限及配套核心，节点状态未知。' 'Control pipe and core identity unverified. Check permissions and the managed core. Selection unknown.'
+            } elseif ($fixed -isnot [bool]) { LocalText '未复核固定节点。上游连通性和最终出口未测。' 'Selection unchecked. Upstream connectivity and final exit untested.' }
+            elseif ($fixed) { LocalText '已核对固定节点选择。最终公网出口未测。' 'Fixed proxy selection checked. Public exit untested.' }
+            else { LocalText '未确认固定节点。请核对全局选择及核心。' 'Fixed proxy unconfirmed. Check the Global selector and core.' }
+        } else { LocalText '未确认上游锁定。未发起公网请求。' 'Upstream lock unconfirmed. No public request sent.' }
+    $result.ApplicationScope = if ($SessionApp) { LocalText '托盘应用会话' 'Tray app session' } else { LocalText '应用服务' 'Application service' }
+    $result.Application = if ($app.PolicyEnabled -isnot [bool] -or $app.Inconsistent -isnot [bool] -or $app.Inconsistent) { $unknown }
+        elseif (!$app.PolicyEnabled -and $app.RulesState -is [string] -and $app.RulesState -ceq 'Off') { LocalText '此层未启用。' 'Off in this scope.' }
+        elseif (!$app.PolicyEnabled -or $app.RulesActive -isnot [bool] -or !$app.RulesActive) {
+            LocalText '应用规则未核实。请检查应用保护。' 'App filters unverified. Check App Protection.'
+        } elseif ($app.StrictExit -isnot [bool]) { $unknown }
+        elseif ($app.StrictExit) {
+            if ($app.StrictState -isnot [string]) { $unknown }
+            elseif ($app.StrictState -ceq 'Ready' -and $app.ProxyPathVerified -is [bool] -and $app.ProxyPathVerified) {
+                LocalText '严格核验就绪，仅证明核验站本次请求。' 'Strict check ready for the observer request only.'
+            } elseif ($app.StrictState -ceq 'Isolated' -and $app.StrictIsolated -is [bool] -and $app.StrictIsolated) {
+                LocalText '严格核验已隔离。请等待连续两次新匹配。' 'Strict policy isolated. Wait for two fresh matches.'
+            } elseif ($app.StrictState -ceq 'Checking') { LocalText '严格核验进行中。等待结果。' 'Strict check in progress. Wait for a result.' }
+            else { LocalText '严格核验或隔离未确认。暂停敏感应用。' 'Strict check or isolation unconfirmed. Pause sensitive apps.' }
+        } else { LocalText '应用规则生效，未开启严格出口核验。' 'App filters active. Strict exit check off.' }
+    $result.Dns = if ($app.Dns -is [string] -and $app.Dns.StartsWith('NOT_PROTECTED:')) {
+            LocalText '未启用独立系统 DNS 保护。' 'Separate system DNS protection off.'
+        } elseif ($app.Dns -is [string] -and $app.Dns.StartsWith('SYSTEM_DNS_RESTRICTED:') -and
+            $app.SystemDnsRouteVerified -is [bool] -and $app.SystemDnsRouteVerified -and
+            $app.DnsListenerVerified -is [bool] -and $app.DnsListenerVerified) {
+            LocalText '已核验本地 DNS 路由和监听。' 'Local DNS route and listener verified.'
+        } else { LocalText '未确认系统 DNS 可用性。检查解析器和应用状态。' 'System DNS availability unknown. Check resolver and app status.' }
+    $result.IPv6 = if ($v6 -isnot [bool]) { LocalText 'TUN IPv6 路由未知，公网未测。' 'TUN IPv6 route unknown. Public path untested.' }
+        elseif ($v6) { LocalText '读到 TUN IPv6 路由，公网未测。' 'TUN IPv6 route present. Public path untested.' }
+        else { LocalText '未读到完整 TUN IPv6 默认路由，公网未测。' 'Full TUN IPv6 default route absent. Public path untested.' }
+    $result.Browser = switch -CaseSensitive ($browser) {
+        'NoAlert' { LocalText '自动复查未报警。手动复核项请另查。' 'No automatic audit alerts. Check manual items separately.' }
+        'Review' { LocalText '浏览器版本或策略需复核。请检查防护选项。' 'Review browser version or policy in Options.' }
+        'Pending' { LocalText '浏览器策略有待处理项。请在防护选项复核。' 'Browser policy pending. Review in Options.' }
+        'Recorded' { LocalText '存在浏览器管理记录。请另行核验实际策略。' 'Browser settings recorded. Check effective policies separately.' }
+        'Absent' { LocalText '未找到本产品的浏览器管理记录。' 'No product browser records found.' }
+        default { $unknown }
+    }
+    return [pscustomobject]$result
+}
+
+function Format-LocalReport($report, [bool]$Chinese) {
+    $labels = if ($Chinese) { '整机','常驻','核心','TUN','上游','应用范围','应用','DNS','IPv6','浏览器' }
+        else { 'Machine','Always-on','Core','TUN','Upstream','App scope','Apps','DNS','IPv6','Browser' }
+    $fields = 'Machine','Resident','Core','Tun','Upstream','ApplicationScope','Application','Dns','IPv6','Browser'
+    $lines = for ($i=0; $i -lt $fields.Count; $i++) { $labels[$i] + '  ·  ' + $report.($fields[$i]) }
+    return ($lines -join [Environment]::NewLine)
 }
 
 function Get-ModeReadback([bool]$Managed, [bool]$RefreshCore = $false, [bool]$AtSignIn = $false) {
@@ -1259,6 +1423,13 @@ function Invoke-ProtectionProbe([hashtable]$Settings = $null, [switch]$Chinese) 
     } finally {
         Exit-NamedMutex $lock
     }
+}
+
+if ($Diagnose) {
+    $chinese = [Globalization.CultureInfo]::CurrentUICulture.Name -like 'zh*'
+    $summary = Get-ProtectionDiagnosis -Chinese $chinese -ConsoleOnly $true
+    if ($Json) { $summary | ConvertTo-Json } else { Format-LocalReport $summary $chinese }
+    return
 }
 
 if ($Validate) {

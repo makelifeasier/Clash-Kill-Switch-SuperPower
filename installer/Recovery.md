@@ -30,6 +30,14 @@ Auto-start launches the tray. If you also choose **Try protection at sign-in**, 
 
 Traffic may leave the PC before the task starts or while the first block is being established. Wait for confirmation of the selected protection mode before starting sensitive transfers.
 
+## Local diagnosis and safe recovery in the development build
+
+In Diagnostics, select **Local Diagnosis** for a read-only report of mode protection, always-on, core, TUN, upstream policy, app scope, DNS, IPv6 routes and browser management records. Pause sensitive traffic when a required check is unknown. A route cannot establish public connectivity. Check effective browser policies separately. **Copy Diagnostics** refreshes the local report and adds the tray snapshot, omitting proxy names, addresses, credentials and raw errors. WFP validation and the public probe remain separate actions.
+
+If the tray is unavailable, run `.\Clash-Kill-Switch.ps1 -Diagnose` in ordinary Windows PowerShell from this build. Add `-Json` for structured output. The command reads the app service only. It looks in the default installation directory when the local service executable is absent. Custom client status may be unknown.
+
+**Safe TUN Recovery** requires TUN to be configured on, an unconfirmed Windows route, verified mode protection and a managed core. After confirmation it blocks external traffic first, may restart Clash Verge, and rechecks proxy selection, mode, adapter and protection. Failed verification can leave traffic blocked. To release a protection layer, stop sensitive traffic first and confirm its separate switch. Direct traffic may expose your real IP. Always-on, app protection and other software can still limit connectivity.
+
 ## Advanced installer verification
 
 Work locally and save your edits. Changing cores or switching modes can disconnect remote sessions. Back up your existing settings and keep a known installer. Close sensitive apps and their background processes. The official Windows installer is unsigned. Compare the SHA-256 for the exact filename with the published checksum before running it.
