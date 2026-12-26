@@ -317,9 +317,13 @@ of the LocalSystem service; running it under a less privileged account is a foll
    (otherwise its self-heal would reinstall the rules), marks the policy disabled, and deletes product filters, the product sublayer and provider, and leftover prototype filters.
    Session-hosted rules end when their tray exits.
 3. Check: `MihomoAppGuard.exe --uninstall-check` exits 0; `netsh wfp show filters` lists no product key.
-4. Uninstall removes the service only if its registered command is the exact installed service binary, plus
-   `app-policy.json`, `pending\` and `protected-run\` under `%ProgramData%\MihomoKillSwitch`. The user's
-   protected proxy config is kept.
+4. Uninstall removes the service only if its registered command matches the installed service binary.
+   Under `%ProgramData%\MihomoKillSwitch`, it removes the application and mode policies, recognized
+   pending policy files, the dedicated interlock marker and proxy caches identified by matching
+   `.owned` receipts. It removes directories only when empty. The user's protected proxy config is kept.
+   After upgrading from v1.9.0, check for `protected-run\cache.db` directly under the work directory.
+   This older cache has no ownership receipt and can survive uninstall. Treat it as private data.
+   Verify its origin before removal. Do not delete unknown files or purge the directory recursively.
 5. In a guest, revert to the snapshot if anything above fails.
 
 
