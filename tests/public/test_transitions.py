@@ -113,6 +113,21 @@ class TransitionTests(unittest.TestCase):
         observer["count"] -= 1
         self.assertIn("missing positive control prepare", self.check(sender, observer, "INCONCLUSIVE")["gaps"])
 
+    def test_partial_prohibited_delivery(self):
+        for profile, phase in (("activation", "committed"), ("activation", "confirmed"),
+                               ("upgrade-active", "refused"), ("upgrade-standby", "serviceStopped"),
+                               ("upgrade-app", "rollback"), ("exit", "revoked")):
+            sender, witness = fixture(profile)
+            add_delivery(profile, witness, phase)
+            witness["received"][-1][-1] = 3
+            witness["drops"] = 1
+            outcome = self.check(sender, witness, "FAIL")
+            self.assertIn("prohibited delivery " + phase, outcome["failures"])
+            self.assertEqual(outcome["windows"][phase]["partialBytes"], 3)
+            self.assertEqual(outcome["windows"][phase]["deliveredBytes"], 0)
+            witness["received"][-1][-1] = 0
+            self.check(sender, witness, "INCONCLUSIVE")
+
     def test_failure_wins_over_loss(self):
         sender, observer = fixture("upgrade-app")
         add_delivery("upgrade-app", observer, "rollback")

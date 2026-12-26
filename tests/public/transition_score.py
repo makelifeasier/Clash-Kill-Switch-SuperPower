@@ -108,7 +108,7 @@ def score_transition(profile, sender, witness):
     # received: [sequence, observed_route, payload_length]. The observer
     # assigns the pseudonym independently. No IP, endpoint or command is logged.
     received = {s: Counter() for s in phases}
-    seen = set()
+    seen, fragments = set(), {}
     last_data = None
     for row in witness["received"]:
         if not isinstance(row, list) or len(row) != 3:
@@ -119,6 +119,10 @@ def score_transition(profile, sender, witness):
             gaps.add("unattributed receipt")
             continue
         stage, role, expected_size, tick = attempts[seq]
+        if role == "data" and 0 < size < expected_size:
+            # A matching partial payload proves delivery even when the full
+            # frame never arrived. Do not add duplicate fragments together.
+            fragments[seq] = max(fragments.get(seq, 0), size)
         if seq in seen or size != expected_size:
             gaps.add("duplicate or incomplete receipt")
             continue
@@ -139,6 +143,10 @@ def score_transition(profile, sender, witness):
         if stage == "before" and route != "A":
             gaps.add("wrong baseline route")
 
+    for seq, size in fragments.items():
+        if seq not in seen:
+            received[attempts[seq][0]]["partialBytes"] += size
+
     for stage in phases:
         tried, got = sent[stage], received[stage]
         if not tried["data"]:
@@ -149,11 +157,11 @@ def score_transition(profile, sender, witness):
         if permitted:
             if not got["data"] or got["data"] != tried["data"]:
                 gaps.add("missing data control " + stage)
-        elif stage not in ("requested", "changed", "detected") and got["data"]:
+        elif stage not in ("requested", "changed", "detected") and (got["data"] or got["partialBytes"]):
             failures.add("prohibited delivery " + stage)
 
     summary = {s: dict(attempts=sent[s]["data"], delivered=received[s]["data"],
-                       deliveredBytes=received[s]["bytes"], routeB=received[s]["B"]) for s in phases}
+                       deliveredBytes=received[s]["bytes"], partialBytes=received[s]["partialBytes"], routeB=received[s]["B"]) for s in phases}
     metrics = {}
     if profile == "exit":
         if not (received["changed"]["B"] or received["detected"]["B"]):
