@@ -647,9 +647,12 @@ namespace MihomoKillSwitchSetup
             }
         }
 
-        internal static void CleanMachineDirectory(string dir)
+        // v1.9.0 could leave a flat cache without an ownership receipt.
+        // Report the name found during enumeration without reading or deleting it.
+        internal static bool CleanMachineDirectory(string dir)
         {
-            if (!Directory.Exists(dir)) return;
+            if (!Directory.Exists(dir)) return false;
+            bool legacyCache = false;
             if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) throw new IOException("Redirected machine state.");
             foreach (string sub in new[] { "pending", "protected-run", "protected" })
             {
@@ -661,6 +664,8 @@ namespace MihomoKillSwitchSetup
                 {
                     string name = Path.GetFileName(file);
                     bool owned = sub == "pending" && Regex.IsMatch(name, @"^policy-[0-9a-f]{32}\.json\z");
+                    if (sub == "protected-run" && String.Equals(name, "cache.db", StringComparison.OrdinalIgnoreCase))
+                        legacyCache = true;
                     if (sub == "protected-run" && name == "dedicated-interlock.json") owned = true;
                     if (owned && (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0) File.Delete(file);
                 }
@@ -672,6 +677,7 @@ namespace MihomoKillSwitchSetup
                 if (File.Exists(file) && (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0) File.Delete(file);
             }
             if (Directory.GetFileSystemEntries(dir).Length == 0) Directory.Delete(dir, false);
+            return legacyCache;
         }
 
         internal static IDisposable LockCoreForRemoval()

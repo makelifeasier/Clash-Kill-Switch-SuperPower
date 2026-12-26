@@ -128,7 +128,7 @@ namespace MihomoKillSwitchSetup
                 // v1.9.0 used this shared path without an ownership receipt.
                 string legacyCache = Path.Combine(work, "cache.db");
                 File.WriteAllText(legacyCache, "unknown owner");
-                Program.CleanMachineDirectory(dir);
+                Need(Program.CleanMachineDirectory(dir), "Retained flat cache was not reported");
                 Need(!Directory.Exists(orphan) && !File.Exists(orphan+".owned"),"Orphaned proxy cache");
                 Need(File.ReadAllText(Path.Combine(mine,"test"))=="personal","Unowned cache removed");
                 Need(File.ReadAllText(legacyCache) == "unknown owner", "Unmarked legacy cache removed");
@@ -139,7 +139,8 @@ namespace MihomoKillSwitchSetup
                 Need(File.ReadAllText(personal) == "personal" && File.ReadAllText(unknown) == "unknown", "Personal data lost");
                 File.Delete(unknown);
                 File.Delete(personal);
-                Program.CleanMachineDirectory(dir);
+                Need(!Program.CleanMachineDirectory(dir), "Empty work directory reported a legacy cache");
+                Need(!Program.CleanMachineDirectory(dir), "Missing work directory reported a legacy cache");
                 Need(!Directory.Exists(shared) && !Directory.Exists(pending), "Empty product folders left behind");
                 Need(!Directory.Exists(work), "Empty proxy work directory left behind");
             }

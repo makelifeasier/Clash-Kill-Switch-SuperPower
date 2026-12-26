@@ -1553,11 +1553,11 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
         }
 
         /// <summary>Removes machine state the service wrote. User-provided protected proxy files are kept.</summary>
-        internal static void RemoveAppGuardMachineState(List<string> failures)
+        internal static bool RemoveAppGuardMachineState(List<string> failures)
         {
             string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MihomoKillSwitch");
-            try { CleanMachineDirectory(dir); }
-            catch (Exception ex) { failures.Add(dir + " (" + ex.Message + ")"); }
+            try { return CleanMachineDirectory(dir); }
+            catch (Exception ex) { failures.Add(dir + " (" + ex.Message + ")"); return false; }
         }
 
         private static InvalidOperationException ProtectionStatusUnavailable(uint errorCode)
@@ -1845,13 +1845,21 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
                 try { if (Directory.GetFileSystemEntries(smDir).Length == 0) Directory.Delete(smDir, false); } catch { }
             }
 
-            if (failures.Count == 0) RemoveAppGuardMachineState(failures);
+            bool keptCache = failures.Count == 0 && RemoveAppGuardMachineState(failures);
             if (failures.Count != 0) throw new IOException(String.Join("\n", failures.ToArray()));
             RemoveCoreCache(installDir);
             RemovePayload(installDir, ownedNames);
             CommitRemoval(installDir, () => Registry.LocalMachine.DeleteSubKeyTree(UninstallRegPath, true));
 
             string message = L10n.UninstallDone;
+            if (keptCache)
+            {
+                string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                    "MihomoKillSwitch", "protected-run", "cache.db");
+                message += (L10n.IsZh
+                    ? "\n\n下列文件可能是旧版代理缓存。因无法确认归属，已保留。请核实来源后再处理，勿公开文件内容。\n"
+                    : "\n\nThis file may be a legacy proxy cache. Setup kept it because ownership is unknown. Check its origin before removal and keep its contents private.\n") + path;
+            }
             try
             {
                 if (Directory.GetFileSystemEntries(installDir).Length == 0) Directory.Delete(installDir, false);
