@@ -505,6 +505,9 @@ function Get-HotSwitchSelection($controller, [switch]$AcrossRestart) {
         # Mihomo assigns a new random outbound id on process creation. Keep
         # that id mandatory for hot switches and within each live session.
         $id = if (!$AcrossRestart) { $node.id }
+        if (!$AcrossRestart -and ($id -isnot [string] -or [string]::IsNullOrWhiteSpace($id))) {
+            throw 'Missing live proxy identity.'
+        }
         foreach ($field in $name,$node.type,$id,$node.'dialer-proxy') {
             if ($null -ne $field -and $field -isnot [string]) { throw 'Invalid live proxy identity.' }
             $rows.Add(('{0}:{1}' -f ([string]$field).Length,$field))
@@ -655,21 +658,42 @@ function Get-ProtectionDiagnosis([bool]$Chinese, [bool]$SessionApp = $false, [bo
     return Format-ProtectionDiagnosis $Chinese $policy $client $app $v6 $browser $SessionApp $fixed
 }
 
+# A ready receipt must agree with the service's mode, boundary and resident state.
+# Use the same test for diagnosis, recovery preflight and the final handoff.
+function Test-ActiveModeReceipt($policy, [string]$target) {
+    if ($target -cnotin 'global','rule' -or $policy.Mode -isnot [string] -or $policy.Mode -cne $target -or
+        $null -ne $policy.Requested -or $policy.Claude) { return $false }
+    if ($policy -is [Collections.IDictionary]) {
+        if (!$policy.Contains('Requested')) { return $false }
+    } elseif (!$policy.PSObject.Properties['Requested']) { return $false }
+    foreach ($name in 'Ok','Held','LegacySpecializedPolicy','AwaitingGlobal','ProtectionReady','RuleBoundary',
+        'Resident','ResidentActive','ResidentVerified') {
+        if ($policy.$name -isnot [bool]) { return $false }
+    }
+    return ($policy.Ok -and !$policy.Held -and !$policy.LegacySpecializedPolicy -and !$policy.AwaitingGlobal -and
+        $policy.ProtectionReady -and $policy.RuleBoundary -eq ($target -ceq 'rule') -and
+        $policy.Resident -eq $policy.ResidentVerified -and $policy.Resident -eq $policy.ResidentActive)
+}
+
 function Format-ProtectionDiagnosis([bool]$Chinese, $policy, $client, $app, $v6, $browser, [bool]$SessionApp, $fixed = $null) {
     function LocalText([string]$zh, [string]$en) { if ($Chinese) { $zh } else { $en } }
     $unknown = LocalText '未知，请核实后再使用敏感应用。' 'Unknown. Verify before using sensitive apps.'
     $result = [ordered]@{}
     $valid = $policy.Ok -is [bool] -and $policy.Ok -and $policy.Mode -is [string] -and
         $policy.Mode -cin 'global','rule','off' -and $policy.Held -is [bool] -and $policy.ProtectionReady -is [bool]
+    $ready = $valid -and (Test-ActiveModeReceipt $policy $policy.Mode)
     $result.Machine = if (!$valid) { LocalText '服务状态未知，请检查服务和权限。' 'Service status unknown. Check service and permissions.' }
         elseif ($policy.Held -and !$policy.ProtectionReady) { LocalText '服务保持阻断。检查模式交接。' 'Service block held. Check the mode transition.' }
-        elseif ($policy.Held -or $policy.Requested -or $policy.LegacySpecializedPolicy) { $unknown }
+        elseif ($policy.Held -or $null -ne $policy.Requested -or $policy.LegacySpecializedPolicy -or
+            $policy.AwaitingGlobal -or ($policy.ProtectionReady -and !$ready) -or
+            ($policy.Mode -ceq 'off' -and $policy.RuleBoundary)) { $unknown }
         elseif ($policy.Mode -ceq 'off') { LocalText '模式保护关闭。请另查常驻和托盘会话。' 'Mode off. Check always-on and any tray session separately.' }
         elseif (!$policy.ProtectionReady) { LocalText '模式保护未就绪。检查防护规则。' 'Mode protection unready. Check filters.' }
         elseif ($policy.Mode -ceq 'rule' -and $policy.RuleBoundary -is [bool] -and $policy.RuleBoundary) {
             LocalText '规则边界已核验。DIRECT 规则允许直连。' 'Rule boundary verified. DIRECT rules allow direct traffic.'
         } elseif ($policy.Mode -ceq 'global') { LocalText '全局规则已核验。' 'Global filters verified.' } else { $unknown }
-    $result.Resident = if (!$valid -or $policy.Resident -isnot [bool]) { $unknown }
+    $result.Resident = if (!$valid -or $policy.Resident -isnot [bool] -or $policy.ResidentActive -isnot [bool] -or
+        $policy.ResidentVerified -isnot [bool] -or (!$policy.Resident -and ($policy.ResidentActive -or $policy.ResidentVerified))) { $unknown }
         elseif (!$policy.Resident) { LocalText '常驻关闭。' 'Always-on off.' }
         elseif ($policy.ResidentVerified -isnot [bool] -or !$policy.ResidentVerified -or $policy.ResidentActive -isnot [bool]) { $unknown }
         elseif ($policy.ResidentActive) { LocalText '常驻已核验，运行中。' 'Always-on verified and active.' }
@@ -687,8 +711,7 @@ function Format-ProtectionDiagnosis([bool]$Chinese, $policy, $client, $app, $v6,
         elseif ($client.TunUnverified -isnot [bool] -or $client.TunUnverified) {
             LocalText '系统未确认 TUN 路由。检查网卡，符合条件时可尝试安全恢复。' 'TUN route unverified. Check adapter or try Safe Recovery if eligible.'
         } else { LocalText '已读到 TUN 网卡及路由。' 'TUN adapter and route observed.' }
-    $result.Upstream = if ($valid -and $policy.Mode -ceq 'global' -and $policy.ProtectionReady -and !$policy.Held -and
-            !$policy.Requested -and !$policy.LegacySpecializedPolicy) {
+    $result.Upstream = if ($ready -and $policy.Mode -ceq 'global') {
             if ($fixed -is [string] -and $fixed -ceq 'CoreUnverified') {
                 LocalText '未能核验控制管道和核心身份。请检查权限及配套核心，节点状态未知。' 'Control pipe and core identity unverified. Check permissions and the managed core. Selection unknown.'
             } elseif ($fixed -isnot [bool]) { LocalText '未复核固定节点。上游连通性和最终出口未测。' 'Selection unchecked. Upstream connectivity and final exit untested.' }
@@ -696,16 +719,26 @@ function Format-ProtectionDiagnosis([bool]$Chinese, $policy, $client, $app, $v6,
             else { LocalText '未确认固定节点。请核对全局选择及核心。' 'Fixed proxy unconfirmed. Check the Global selector and core.' }
         } else { LocalText '未确认上游锁定。未发起公网请求。' 'Upstream lock unconfirmed. No public request sent.' }
     $result.ApplicationScope = if ($SessionApp) { LocalText '托盘应用会话' 'Tray app session' } else { LocalText '应用服务' 'Application service' }
-    $result.Application = if ($app.PolicyEnabled -isnot [bool] -or $app.Inconsistent -isnot [bool] -or $app.Inconsistent) { $unknown }
+    $hosting = if ($SessionApp) { 'Session' } else { 'Persistent' }
+    $result.Application = if ($app.PolicyEnabled -isnot [bool] -or $app.Inconsistent -isnot [bool] -or $app.Inconsistent -or
+        $app.Hosting -isnot [string] -or $app.Hosting -cne $hosting -or $app.RulesActive -isnot [bool] -or
+        $app.RulesState -isnot [string] -or $app.RulesActive -ne ($app.RulesState -ceq 'Active')) { $unknown }
         elseif (!$app.PolicyEnabled -and $app.RulesState -is [string] -and $app.RulesState -ceq 'Off') { LocalText '此层未启用。' 'Off in this scope.' }
         elseif (!$app.PolicyEnabled -or $app.RulesActive -isnot [bool] -or !$app.RulesActive) {
             LocalText '应用规则未核实。请检查应用保护。' 'App filters unverified. Check App Protection.'
         } elseif ($app.StrictExit -isnot [bool]) { $unknown }
         elseif ($app.StrictExit) {
             if ($app.StrictState -isnot [string]) { $unknown }
-            elseif ($app.StrictState -ceq 'Ready' -and $app.ProxyPathVerified -is [bool] -and $app.ProxyPathVerified) {
+            elseif ($app.StrictState -ceq 'Ready' -and $app.ProxyPathVerified -is [bool] -and $app.ProxyPathVerified -and
+                $app.LaunchPathVerified -is [bool] -and $app.LaunchPathVerified -and
+                $app.ProxyListenerVerified -is [bool] -and $app.ProxyListenerVerified -and
+                $app.StrictIsolated -is [bool] -and !$app.StrictIsolated -and
+                ($app.StrictSuccesses -is [int] -or $app.StrictSuccesses -is [long]) -and $app.StrictSuccesses -eq 2 -and
+                $app.ExitVerificationScope -is [string] -and $app.ExitVerificationScope -ceq 'ObserverRequestOnly') {
                 LocalText '严格核验就绪，仅证明核验站本次请求。' 'Strict check ready for the observer request only.'
-            } elseif ($app.StrictState -ceq 'Isolated' -and $app.StrictIsolated -is [bool] -and $app.StrictIsolated) {
+            } elseif ($app.StrictState -ceq 'Isolated' -and $app.StrictIsolated -is [bool] -and $app.StrictIsolated -and
+                $app.ProxyPathVerified -is [bool] -and !$app.ProxyPathVerified -and
+                $app.LaunchPathVerified -is [bool] -and !$app.LaunchPathVerified) {
                 LocalText '严格核验已隔离。请等待连续两次新匹配。' 'Strict policy isolated. Wait for two fresh matches.'
             } elseif ($app.StrictState -ceq 'Checking') { LocalText '严格核验进行中。等待结果。' 'Strict check in progress. Wait for a result.' }
             else { LocalText '严格核验或隔离未确认。暂停敏感应用。' 'Strict check or isolation unconfirmed. Pause sensitive apps.' }
@@ -753,11 +786,16 @@ function Get-ModeReadback([bool]$Managed, [bool]$RefreshCore = $false, [bool]$At
     # A controller can keep tun.enable=true while Windows has disconnected
     # the adapter. A live filter receipt alone cannot confirm the route.
     $requested = $false
-    if (($AtSignIn -or ($policy -and $policy.Mode -in 'rule','global')) -and $client.Tun -and !(Test-TunReady)) {
-        $client.TunUnverified = $true
-        $client.Tun = $false
-        if ($client.Interlock -and !$MihomoConfig -and (Get-Command Test-VergeTunRequested -ErrorAction SilentlyContinue)) {
-            try { $requested = Test-VergeTunRequested } catch { $requested = $false }
+    if (($AtSignIn -or ($policy -and $policy.Mode -in 'rule','global')) -and $client.Tun) {
+        # An unreadable adapter is not evidence that restarting Verge will repair it.
+        try { $ready = Test-TunReady -RequireReading } catch { $ready = $null }
+        if (!$ready) {
+            $client.TunUnverified = $true
+            $client.Tun = $false
+            if ($ready -is [bool] -and $client.Interlock -and !$MihomoConfig -and
+                (Get-Command Test-VergeTunRequested -ErrorAction SilentlyContinue)) {
+                try { $requested = Test-VergeTunRequested } catch { $requested = $false }
+            }
         }
     }
     $compatibility = $null
@@ -1290,28 +1328,33 @@ function Get-DiscoveredProxyExecutables {
     return $executables
 }
 
-function Get-ValidatedTunAdapter {
-    $adapter = Get-NetAdapter -Name $TunAlias -ErrorAction Stop
-    if ($adapter.Status -ne 'Up' -or $adapter.InterfaceDescription -notmatch '^(Meta|Mihomo|Clash|Wintun)') {
+function Get-ValidatedTunAdapter([switch]$AllowDisconnected) {
+    if ($AllowDisconnected) {
+        # A successful inventory can prove absence. A failed query cannot.
+        $adapter = Get-NetAdapter -ErrorAction Stop | Where-Object Name -Like $TunAlias
+        if ($null -eq $adapter) { return $null }
+    } else { $adapter = Get-NetAdapter -Name $TunAlias -ErrorAction Stop }
+    if (@($adapter).Count -ne 1 -or $adapter.InterfaceDescription -notmatch '^(Meta|Mihomo|Clash|Wintun)') {
+        throw 'Cannot identify a unique Clash TUN adapter.'
+    }
+    if ($adapter.Status -ne 'Up') {
+        if ($AllowDisconnected -and $adapter.Status -eq 'Disconnected') { return $null }
         throw 'Start Clash TUN first and verify the TUN adapter name.'
     }
-    if (!(Get-NetRoute -InterfaceIndex $adapter.ifIndex -ErrorAction Stop |
-            Where-Object {
-                ($_.AddressFamily -eq 'IPv4' -and $_.DestinationPrefix -in @('0.0.0.0/0', '0.0.0.0/1')) -or
-                ($_.AddressFamily -eq 'IPv6' -and $_.DestinationPrefix -in @('::/0', '::/1'))
-            })) {
+    $routes = @(Get-NetRoute -InterfaceIndex $adapter.ifIndex -ErrorAction Stop)
+    $v4 = @($routes | Where-Object AddressFamily -eq 'IPv4' | ForEach-Object DestinationPrefix)
+    $v6 = @($routes | Where-Object AddressFamily -eq 'IPv6' | ForEach-Object DestinationPrefix)
+    if (!('0.0.0.0/0' -in $v4 -or ('0.0.0.0/1' -in $v4 -and '128.0.0.0/1' -in $v4) -or
+        '::/0' -in $v6 -or ('::/1' -in $v6 -and '8000::/1' -in $v6))) {
+        if ($AllowDisconnected) { return $null }
         throw 'The selected TUN does not have a default or split default route.'
     }
     return $adapter
 }
 
-function Test-TunReady {
-    try {
-        [void](Get-ValidatedTunAdapter)
-        return $true
-    } catch {
-        return $false
-    }
+function Test-TunReady([switch]$RequireReading) {
+    if ($RequireReading) { return ($null -ne (Get-ValidatedTunAdapter -AllowDisconnected)) }
+    try { return ($null -ne (Get-ValidatedTunAdapter)) } catch { return $false }
 }
 
 function New-KillSwitchOptionsFromSettings([hashtable]$Settings, [uint32]$TunIfIndex) {

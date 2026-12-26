@@ -767,7 +767,7 @@ $runWorkerAction = {
             Assert-VergeMode (Get-ModeProtectionController) $target
         }
         switch ($kind) {
-        'RecoverTun' { return (Restore-ManagedTun $expectedOriginal $settings.ConfirmedSelection) }
+        'RecoverTun' { return (Restore-ManagedTun $expectedOriginal $settings.ConfirmedRecovery) }
         'CheckRuleCore' {
             $result.RulePlan = Get-RuleCorePlan -InspectOnly
             return $result
@@ -859,6 +859,12 @@ $runWorkerAction = {
             }
         }
         'Disable' {
+            if ($expectedOriginal -ceq 'off') {
+                $owner = Invoke-ModeProtectionBroker status
+                if ($owner.Mode -isnot [string] -or $owner.Mode -cne 'off' -or $null -ne $owner.Requested) {
+                    throw (T '保护模式已变化，未解除托盘会话。' 'Protection mode changed. Tray session kept.')
+                }
+            }
             try {
                 if ($null -ne $TrayWorkerState.Session) { $TrayWorkerState.Session.Dispose() }
             } finally {
@@ -979,7 +985,7 @@ $runWorkerAction = {
         'DisableManagedProtection' {
             $currentMode = Invoke-ModeProtectionBroker status
             if ($expectedOriginal -cnotin 'global','rule' -or $currentMode.Mode -cne $expectedOriginal -or
-                $currentMode.Requested -or ($expectedOriginal -ceq 'rule' -and $TrayWorkerState.Session)) {
+                $null -ne $currentMode.Requested -or ($expectedOriginal -ceq 'rule' -and $TrayWorkerState.Session)) {
                 throw (T '保护状态已变化，请核对后重新确认。' 'Protection changed. Check status and confirm again.')
             }
             $result.ModeProtection = Invoke-ModeProtectionBroker off
@@ -1171,14 +1177,14 @@ function Complete-ActivationHold([string]$kind, $result) {
         Exit-ActivationHold
     }
 }
-function Queue-UiAction([string]$kind, [string]$caption, [string]$expectedOriginal = '', [switch]$SwitchVergeMode, [switch]$FollowMode, [string]$ConfirmedSelection = '') {
+function Queue-UiAction([string]$kind, [string]$caption, [string]$expectedOriginal = '', [switch]$SwitchVergeMode, [switch]$FollowMode, $ConfirmedRecovery = $null) {
     if ($null -ne $pendingAction.Pipeline) { return }
     $pipeline = $null
     try {
         if ($kind -in 'Enable','Disable','DisableManagedProtection','SelectGlobalProtection','SelectRuleProtection','ResidentOn','ResidentOff') { $state.SignInWait = $null }
         Start-ActivationGuard $kind
         $settings = if ($FollowMode) { Get-KillSwitchSettings } else { Get-UiSelectedSettings }
-        if ($kind -eq 'RecoverTun' -and $ConfirmedSelection) { $settings.ConfirmedSelection = $ConfirmedSelection }
+        if ($kind -eq 'RecoverTun' -and $null -ne $ConfirmedRecovery) { $settings.ConfirmedRecovery = $ConfirmedRecovery }
         if ($FollowMode) { $settings.FollowMode = $true }
         if ($SwitchVergeMode) { $settings.SwitchVergeMode = $true }
         if ($state.ModeProtection.Resident -and $kind -in 'Enable','SelectGlobalProtection','Refresh' -and !(Test-ResidentSettings $settings)) {
@@ -1268,10 +1274,8 @@ function Test-TunRecoveryDue($snapshot, [switch]$Manual) {
     if ($state.Exiting -or $pendingAction.Pipeline -or $state.CorePromptOpen -or $state.ActivationHold -or
         $state.CoreRecoveryHold -or $state.ModeTransitionHold -or $state.Standby -or $MihomoConfig -or
         $snapshot.Unavailable -or $snapshot.CoreCompatibility -cne 'Ready' -or
-        $policy.Ok -isnot [bool] -or !$policy.Ok -or $policy.LegacySpecializedPolicy -or
-        $policy.Held -isnot [bool] -or $policy.Held -or $policy.ProtectionReady -isnot [bool] -or !$policy.ProtectionReady -or
-        $policy.Mode -cnotin 'global','rule' -or $policy.Mode -cne $client.Mode -or
-        ($policy.Mode -eq 'rule' -and (!$policy.RuleBoundary -or $workerState.Session -or ($policy.Resident -and (!$policy.ResidentVerified -or !$policy.ResidentActive)))) -or
+        !(Test-ActiveModeReceipt $policy $client.Mode) -or $client.Mode -isnot [string] -or
+        ($policy.Mode -eq 'rule' -and $workerState.Session) -or
         ($policy.Mode -eq 'global' -and !$globalOwner) -or !$client.Interlock -or !$client.TunUnverified -or
         $client.Tun -or $snapshot.TunRecoveryRequested -isnot [bool] -or !$snapshot.TunRecoveryRequested) {
         if ($Manual) { return $false }
@@ -1434,6 +1438,12 @@ $residentSwitch.Add_Click({
 
 function Request-ProtectionRelease([ValidateSet('global','rule','session')][string]$target) {
     if ($pendingAction.Pipeline -or $state.Exiting -or $state.CorePromptOpen -or $localRead.Prompt) { return }
+    $session = $state.Session
+    if ($target -eq 'session' -and $managedModeInstalled -and ($state.ModeUnavailable -or
+        $state.ModeProtection.Mode -cne 'off' -or $null -ne $state.ModeProtection.Requested)) {
+        Show-ActionStage (T '请先核对服务和模式，未解除托盘会话。' 'Check service and mode first. Tray session kept.')
+        return
+    }
     $scope = switch ($target) {
         'rule' { T '规则模式保护' 'Rule protection' }
         'global' { T '全局模式保护及对应托盘会话' 'Global protection and its tray session' }
@@ -1444,10 +1454,13 @@ function Request-ProtectionRelease([ValidateSet('global','rule','session')][stri
     $state.CorePromptOpen = $true
     try { $yes = Confirm-ProtectionChange $text (T '解除保护' 'Release protection') }
     finally { $state.CorePromptOpen = $false }
-    if (!$yes -or $state.Exiting -or $pendingAction.Pipeline -or $generation -ne $modeRead.Generation) { return }
+    if (!$yes -or $state.Exiting -or $pendingAction.Pipeline -or $generation -ne $modeRead.Generation -or
+        ![object]::ReferenceEquals($session,$state.Session)) { return }
     if ($target -eq 'session') {
-        if ($state.Session -and $state.ModeProtection.Mode -notin 'global','rule') {
-            Queue-UiAction 'Disable' (T '正在关闭托盘全局会话…' 'Closing the tray Global session...')
+        if ($session -and !$state.ModeUnavailable -and $state.ModeProtection.Mode -notin 'global','rule' -and
+            (!$managedModeInstalled -or ($state.ModeProtection.Mode -ceq 'off' -and $null -eq $state.ModeProtection.Requested))) {
+            $expected = if ($managedModeInstalled) { 'off' } else { '' }
+            Queue-UiAction 'Disable' (T '正在关闭托盘全局会话…' 'Closing the tray Global session...') $expected
         }
     } elseif (!$state.ModeUnavailable -and $state.ModeProtection.Mode -ceq $target) {
         Queue-UiAction 'DisableManagedProtection' (T '正在关闭模式保护…' 'Turning off mode protection...') $target
@@ -1636,11 +1649,12 @@ function Start-LocalRead([ValidateSet('Report','Copy','Repair')][string]$kind) {
                 return Format-LocalReport (Get-ProtectionDiagnosis $IsZh $session) $IsZh
             }
             $view = Get-ModeReadback $true $true
-            $selection = $null
+            $selection = $controller = $null
             if ($view.TunRecoveryRequested -and $view.CoreCompatibility -ceq 'Ready') {
-                $selection = Get-HotSwitchSelection (Get-ModeProtectionController)
+                $controller = Get-ModeProtectionController
+                $selection = Get-HotSwitchSelection $controller
             }
-            return @{ Snapshot=$view; Selection=$selection }
+            return @{ Snapshot=$view; Selection=$selection; CoreHash=$controller.Hash }
         }
         [void]$pipe.AddScript($read.ToString(), $true).AddArgument($kind -eq 'Repair').AddArgument($appState.LastSource -eq 'session')
         $localRead.Async = $pipe.BeginInvoke()
@@ -1659,12 +1673,10 @@ function Test-ManualTunRecovery($reading) {
     $policy = $snapshot.Policy
     $client = $snapshot.Client
     if (!$managedModeInstalled -or $state.SignInWait -or $state.ModeUnavailable -or
-        $state.ModeProtection.Mode -cne $policy.Mode -or $localRead.Generation -ne $modeRead.Generation -or
+        $localRead.Generation -ne $modeRead.Generation -or !(Test-ActiveModeReceipt $state.ModeProtection $policy.Mode) -or
+        $state.ModeProtection.Resident -ne $policy.Resident -or
+        $reading.CoreHash -isnot [string] -or $reading.CoreHash -notmatch '\A[A-F0-9]{64}\z' -or
         $reading.Selection -isnot [string] -or $reading.Selection -cnotmatch '\A[A-F0-9]{64}\z' -or
-        $policy.Resident -isnot [bool] -or $policy.Requested -or $policy.Claude -or
-        $policy.LegacySpecializedPolicy -isnot [bool] -or $policy.RuleBoundary -isnot [bool] -or
-        ($policy.Resident -and ($policy.ResidentActive -isnot [bool] -or !$policy.ResidentActive -or
-            $policy.ResidentVerified -isnot [bool] -or !$policy.ResidentVerified)) -or
         $snapshot.Unavailable -isnot [bool] -or $client.Tun -isnot [bool] -or
         $client.TunUnverified -isnot [bool] -or $client.Interlock -isnot [bool]) { return $false }
     return Test-TunRecoveryDue $snapshot -Manual
@@ -1684,7 +1696,8 @@ function Request-ManualTunRecovery($reading) {
         Show-ActionStage (T '已取消或状态发生变化，未启动恢复。' 'Cancelled or status changed. Recovery did not start.')
         return
     }
-    Queue-UiAction 'RecoverTun' (T '正在保护下恢复 TUN…' 'Restoring TUN under protection...') $reading.Snapshot.Policy.Mode -ConfirmedSelection $reading.Selection
+    $receipt = @{ Selection=$reading.Selection; CoreHash=$reading.CoreHash; Resident=$reading.Snapshot.Policy.Resident }
+    Queue-UiAction 'RecoverTun' (T '正在保护下恢复 TUN…' 'Restoring TUN under protection...') $reading.Snapshot.Policy.Mode -ConfirmedRecovery $receipt
 }
 
 function Confirm-ProtectionChange([string]$message, [string]$title) {

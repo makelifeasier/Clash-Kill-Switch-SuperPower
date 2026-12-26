@@ -19,6 +19,12 @@ foreach($fn in $ast.EndBlock.Statements) {
     }
     . ([scriptblock]::Create($text))
 }
+$main=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'Clash-Kill-Switch.ps1'),[ref]$null,[ref]$null)
+foreach ($fn in $main.EndBlock.Statements) {
+    if ($fn -is [Management.Automation.Language.FunctionDefinitionAst] -and $fn.Name -eq 'Test-ActiveModeReceipt') {
+        . ([scriptblock]::Create($fn.Extent.Text))
+    }
+}
 $script:checks=0
 function Check($ok,$label) { if (!$ok) { throw "Failed: $label" }; $script:checks++ }
 function T($zh,$en) { $en }
@@ -33,7 +39,7 @@ function New-Fixture($from,$fault='') {
         Service=@{Id=22;StartTime=$time;HasExited=$false}
         Core=@{Id=33;Started=$time.Ticks;Pipe='test';Hash=('AB'*32)}
         Controller=@{Pipe='test';Hash=('AB'*32);Interlock=$true}
-        Stages=@(); Events=@(); Samples=0; Gaps=@(); Held=$false; Fingerprints=0
+        Stages=@(); Events=@(); Reads=0; Samples=0; Gaps=@(); Held=$false; Fingerprints=0
     }
 }
 function Get-ManagedCorePaths { @{Gui='gui';Installer='setup';ServiceImage='svc';Live='live';Original='stock';Package='pkg'} }
@@ -168,7 +174,20 @@ function Get-SublayerAuditSummary([switch]$Chinese,$PendingAudit) {
 }
 function Invoke-ModeProtectionBroker($what) {
     if ($what -ne 'status') { throw 'unexpected broker call' }
-    @{Mode=$f.Current;ProtectionReady=$true;Held=$false;Ok=$true;RuleBoundary=($f.Current -eq 'rule');Resident=$false;LegacySpecializedPolicy=$false}
+    $f.Reads++
+    $resident=$f.Fault -eq 'manual-resident'
+    $policy=@{Mode=$f.Current;ProtectionReady=(!$f.Held);Held=$f.Held;Ok=$true;RuleBoundary=($f.Current -eq 'rule')
+        Resident=$resident;ResidentVerified=$resident;ResidentActive=($resident -and !$f.Held);LegacySpecializedPolicy=$false
+        Requested=$null;AwaitingGlobal=$false}
+    switch ($f.Fault) {
+        'pending-preflight' { if ($f.Reads -eq 2) { $policy.Requested='rule' } }
+        'hold-lost' { if ($f.Held -and !$f.Stops) { $policy.Held=$false } }
+        'pending-restart' { if ($f.Restarts) { $policy.Requested='global' } }
+        'post-resident' { if ($f.Restarts -and !$f.Held) { $policy.Resident='false' } }
+        'post-boundary' { if ($f.Restarts -and !$f.Held) { $policy.RuleBoundary=!$policy.RuleBoundary } }
+        'post-unknown' { if ($f.Restarts -and !$f.Held) { $policy.Held=$null } }
+    }
+    return $policy
 }
 function Save-KillSwitchSettings {}
 function Enter-NamedMutex { 'fake' }
@@ -201,11 +220,14 @@ function Get-HotSwitchSelection($controller,[switch]$AcrossRestart) {
         if ($f.Restarts -and $f.Fault -eq 'selector-after') { return 'changed' }
         return 'selectors'
     }
-    return 'session-'+$f.Restarts
+    return ('{0:X64}' -f $f.Restarts)
 }
 function Save-KillSwitchSettings { throw 'no settings writes' }
 function Test-VergeTunRequested { $f.Fault -ne 'saved-off' }
-function Test-TunReady { return ($f.Restarts -or $f.Fault -eq 'already-up') }
+function Test-TunReady([switch]$RequireReading) {
+    if ($RequireReading -and $f.Fault -eq 'read-failed') { throw 'adapter status unavailable' }
+    return ($f.Restarts -or $f.Fault -eq 'already-up')
+}
 function Stop-ManagedVerge($paths,[switch]$ModeSwitch,$ExpectedOwner) {
     if (!$f.Held -or !$ModeSwitch -or $ExpectedOwner.Gui.Id -ne 11 -or !$TrayWorkerState.ActivationHold.Verified) { throw 'unprotected stop' }
     $f.Stops++
@@ -236,7 +258,8 @@ function Start-Protection($validate,$settings,$slot) {
 }
 function Get-ValidatedTunAdapter { @{ifIndex=100} }
 foreach($target in 'rule','global') {
-    $faults=@('ok','already-up','manual','stale-manual','unpaired','saved-off','restart','not-ready','lost-outer','selector-after','controller-pipe')
+    $faults=@('ok','already-up','manual','manual-resident','stale-manual','stale-core','stale-resident','pending-preflight',
+        'hold-lost','read-failed','pending-restart','post-resident','post-boundary','post-unknown','unpaired','saved-off','restart','not-ready','lost-outer','selector-after','controller-pipe')
     if ($target -eq 'global') { $faults+=@('pin-drift','tun-index') }
     foreach($fault in $faults) {
         New-Fixture $target $fault
@@ -250,17 +273,37 @@ foreach($target in 'rule','global') {
         $answer=$null
         $err=$null
         $opts=@{AllowLan=$true}
-        if ($fault -eq 'manual') { $opts.ConfirmedSelection='session-0' }
-        if ($fault -eq 'stale-manual') { $opts.ConfirmedSelection='previous-session' }
+        if ($fault -in 'manual','manual-resident','stale-manual','stale-core','stale-resident') {
+            $opts.ConfirmedRecovery=@{Selection='0'*64;CoreHash=$f.Core.Hash;Resident=($fault -eq 'manual-resident')}
+            if ($fault -eq 'stale-manual') { $opts.ConfirmedRecovery.Selection='1'*64 }
+            if ($fault -eq 'stale-core') { $opts.ConfirmedRecovery.CoreHash='2'*64 }
+            if ($fault -eq 'stale-resident') { $opts.ConfirmedRecovery.Resident=$true }
+        }
         try { $answer=& $action RecoverTun $opts $target } catch { $err=$_.Exception.Message }
-        if ($fault -in 'ok','already-up','manual') {
+        if ($fault -in 'ok','already-up','manual','manual-resident') {
             Check (!$err -and $answer.ActivationId -ceq 'current' -and $answer.RecoveredTun -and
                 $answer.ClientMode.Mode -eq $target -and $answer.ModeProtection.ProtectionReady -and !$f.Held -and
-                $f.Restarts -eq [int]($fault -in 'ok','manual')) "TUN recovery $target $fault ($err)"
+                $f.Restarts -eq [int]($fault -in 'ok','manual','manual-resident')) "TUN recovery $target $fault ($err)"
         } else {
             Check ($err -and !$answer -and (!$f.Stops -or $f.Held) -and $f.Restarts -le 1) "TUN recovery safe failure $target $fault"
-            if ($fault -in 'unpaired','saved-off','controller-pipe','stale-manual') { Check (!$f.Stops) "no restart $fault" }
+            if ($fault -in 'unpaired','saved-off','controller-pipe','stale-manual','stale-core','stale-resident','pending-preflight','hold-lost') {
+                Check (!$f.Stops) "no restart $fault"
+                if ($fault -ne 'hold-lost') { Check (!$f.Stages.Count) "no staging $fault" }
+            }
+            if ($fault -eq 'read-failed') { Check (!$f.Stops -and $f.Held) 'unreadable TUN never triggers restart' }
+            if ($fault -in 'pending-restart','post-resident','post-boundary','post-unknown') {
+                Check ($f.Restarts -eq 1 -and $f.Held -and $TrayWorkerState.ActivationHold.Verified) "both holds kept after $fault"
+            }
         }
     }
+}
+# A managed mode may take over after the standalone release prompt.
+foreach ($mode in 'global','rule') {
+    New-Fixture $mode
+    $owner=New-TestPolicy
+    $TrayWorkerState.Session=$owner.Session
+    $failed=$false
+    try { $null=& $action Disable @{} 'off' } catch { $failed=$true }
+    Check ($failed -and $f.Reads -eq 1 -and !$owner.Session.Disposed -and $TrayWorkerState.Session) "service took over $mode before release"
 }
 "PASS $checks offline hot handoff checks"

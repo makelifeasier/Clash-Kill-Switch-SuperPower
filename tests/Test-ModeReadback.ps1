@@ -6,7 +6,7 @@ foreach($path in 'Clash-Kill-Switch.ps1','Tray.ps1'){
     $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root $path),[ref]$null,[ref]$null)
     foreach($def in $ast.EndBlock.Statements){
         if($def -is [Management.Automation.Language.FunctionDefinitionAst] -and $def.Name -in
-            'Read-MihomoConfigHeader','Get-ClientModeSnapshot','Get-ModeReadback','Test-ModeReadDue','Test-TunRecoveryDue','Get-ClientModeText','Get-TrayDiagnosticSummary','Get-RuleDisplay','Sync-GlobalSession','Get-CompletedTrayAction','Close-IdleTrayWorker','Get-TrayWorker','Start-TrayWorkerWarmup','Complete-TrayWorkerWarmup'){
+            'Read-MihomoConfigHeader','Get-ClientModeSnapshot','Get-ModeReadback','Test-ActiveModeReceipt','Test-ModeReadDue','Test-TunRecoveryDue','Get-ClientModeText','Get-TrayDiagnosticSummary','Get-RuleDisplay','Sync-GlobalSession','Get-CompletedTrayAction','Close-IdleTrayWorker','Get-TrayWorker','Start-TrayWorkerWarmup','Complete-TrayWorkerWarmup'){
             . ([scriptblock]::Create($def.Extent.Text))
         }
     }
@@ -46,7 +46,10 @@ try {
 } finally { [IO.File]::Delete($hint) }
 $fixture=@{config='{"mode":"Rule","tun":{"enable":true}}';stock=$true;service='ready'}
 $fixture.tunUp=$true
-function Test-TunReady { return $fixture.tunUp }
+function Test-TunReady([switch]$RequireReading) {
+    if ($fixture.unknown -and $RequireReading) { throw 'no adapter access' }
+    return $fixture.tunUp
+}
 function Get-MihomoClientContext { @{Pipe='test'} }
 function Invoke-LocalMihomoGet($client,$api) {
     if($api -ne '/configs'){throw 'unexpected API'}
@@ -266,7 +269,8 @@ try {
 function Test-VergeTunRequested { $fixture.savedTun }
 function Invoke-ModeProtectionBroker($action) {
     if($action -ne 'status'){throw 'unexpected mutation'}
-    return @{Ok=$true;Mode=$fixture.mode;Held=$false;RuleBoundary=($fixture.mode -eq 'rule');ProtectionReady=$true}
+    return @{Ok=$true;Mode=$fixture.mode;Held=$false;RuleBoundary=($fixture.mode -eq 'rule');ProtectionReady=$true
+        Resident=$false;ResidentActive=$false;ResidentVerified=$false;LegacySpecializedPolicy=$false;AwaitingGlobal=$false;Requested=$null}
 }
 $fixture.stock=$false
 $fixture.tunUp=$false
@@ -277,6 +281,10 @@ foreach ($target in 'rule','global') {
     $fixture.config='{"mode":"'+$target+'","tun":{"enable":true}}'
     $workerState=@{}
     if ($target -eq 'global') { $workerState=@{Session=@{};Started=@{Effective=@{PinUpstreamIps=$true;PacketLayerLock=$true};UpstreamFingerprint='fixture'}} }
+    $fixture.unknown=$true
+    $unreadable=Get-ModeReadback $true
+    Assert-Status (!$unreadable.TunRecoveryRequested -and $unreadable.Client.TunUnverified) "unknown adapter $target"
+    $fixture.unknown=$false
     $s=Get-ModeReadback $true
     $s.CoreCompatibility='Ready'
     Assert-Status ($s.Client.TunUnverified -and $s.TunRecoveryRequested) "saved and live TUN $target"

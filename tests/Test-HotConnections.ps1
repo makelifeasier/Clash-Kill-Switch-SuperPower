@@ -69,6 +69,7 @@ foreach($other in $base.Replace('Node:A','Node:a'),$base.Replace('"id":"a"','"id
 }
 foreach ($invalid in '{}','{private-marker',$base.Replace('GLOBAL','global'),$base.Replace('"now":"Fixed"','"now":"GLOBAL"'),
     $base.Replace('"now":"Fixed"','"now":"REJECT"'),$base.Replace('"now":"Fixed"','"now":"DIRECT"'),
+    $base.Replace(',"id":"a"',''),$base.Replace('"id":"a"','"id":null'),$base.Replace('"id":"a"','"id":"  "'),
     $base.Replace('"Http"','"Direct"'),$base.Replace('"Http"','"Fallback"'),$base.Replace('"Http"','"Selector"'),
     $base.Replace('"now":"Fixed"','"now":"missing"'),$base.Replace('"now":"Fixed"','"now":null')) {
     $fixture.selection=$invalid

@@ -193,7 +193,7 @@ function Test-VergeTunRequested {
     return ($keys.Count -eq 1 -and $text -cmatch '(?m)^enable_tun_mode:[ \t]*true[ \t]*(?:#[^\r\n]*)?\r?$')
 }
 
-function Restore-ManagedTun([ValidateSet('rule','global')][string]$target, [string]$confirmedSelection = '') {
+function Restore-ManagedTun([ValidateSet('rule','global')][string]$target, $confirmedRecovery = $null) {
     Assert-HotSwitchHold
     $lock = Enter-NamedMutex 'Global\MihomoKillSwitch.ManagedCore' 'Another core operation is in progress.'
     $staged = $false
@@ -204,37 +204,47 @@ function Restore-ManagedTun([ValidateSet('rule','global')][string]$target, [stri
         $policy = Invoke-ModeProtectionBroker status
         $old = $TrayWorkerState.Session
         $started = $TrayWorkerState.Started
-        if ($MihomoConfig -or !$base.Tun -or $base.Mode -ine $target -or $policy.Mode -cne $target -or
-            $policy.Held -or $policy.LegacySpecializedPolicy -or $policy.ProtectionReady -isnot [bool] -or !$policy.ProtectionReady -or
+        if ($MihomoConfig -or !$base.Tun -or $base.Mode -ine $target -or !(Test-ActiveModeReceipt $policy $target) -or
             !(Test-ManagedCorePair $paths (Get-ManagedCoreRecord $paths) $controller.Hash) -or
-            ($target -eq 'rule' -and ($old -or !$policy.RuleBoundary -or ($policy.Resident -and (!$policy.ResidentVerified -or !$policy.ResidentActive)))) -or
+            ($target -eq 'rule' -and $old) -or
             ($target -eq 'global' -and (!$old -or ![object]::ReferenceEquals($old,$started.Session) -or
                 !$started.Effective.PinUpstreamIps -or !$started.Effective.PacketLayerLock -or !$started.UpstreamFingerprint -or
                 !$old.OwnsGlobalPacketPolicy()))) { throw 'TUN recovery preconditions changed.' }
         $ticket = @{ Base=$base; Paths=$paths; Selection=(Get-HotSwitchSelection $controller) }
         $selectors = Get-HotSwitchSelection $controller -AcrossRestart
         if (!$ticket.Selection -or !$selectors) { throw 'Cannot verify the current proxy selection.' }
-        if ($confirmedSelection -and ($confirmedSelection -cne $ticket.Selection -or $policy.Requested -or
-            $policy.Ok -isnot [bool] -or !$policy.Ok -or $policy.Held -isnot [bool] -or
-            $policy.Resident -isnot [bool] -or $policy.LegacySpecializedPolicy -isnot [bool] -or
-            ($policy.Resident -and (!$policy.ResidentVerified -or !$policy.ResidentActive)))) {
+        if ($null -ne $confirmedRecovery -and (
+            $confirmedRecovery.Selection -isnot [string] -or $confirmedRecovery.Selection -cne $ticket.Selection -or
+            $confirmedRecovery.CoreHash -isnot [string] -or $confirmedRecovery.CoreHash -ine $controller.Hash -or
+            $confirmedRecovery.Resident -isnot [bool] -or $confirmedRecovery.Resident -ne $policy.Resident)) {
             throw 'Recovery preflight changed. Check protection and the selected proxy again.'
         }
         Assert-HotSwitchOwner $ticket $controller
         Assert-HotSwitchSelection $ticket $controller
         if (!(Test-VergeTunRequested) -or (Get-VergeModePreference).Mode -cne $target) { throw 'Saved mode or TUN changed.' }
+        $preflight = Invoke-ModeProtectionBroker status
+        if (!(Test-ActiveModeReceipt $preflight $target) -or $preflight.Resident -ne $policy.Resident) {
+            throw 'Protection changed before TUN recovery.'
+        }
+        Assert-HotSwitchHold
         Set-VerifiedModeHold $target
         $staged = $true
         Assert-HotSwitchHold
         # Skip a restart if Windows has already recovered. Rebind either
         # way because the restored adapter can have a different interface id.
-        if (!(Test-TunReady)) {
+        if (!(Test-TunReady -RequireReading)) {
             $cfg = (Invoke-MihomoPipeRequest $controller.Pipe '/configs' -ExpectedCoreHash $controller.Hash) | ConvertFrom-Json
             if ($cfg.mode -ine $target -or $cfg.tun.enable -isnot [bool] -or !$cfg.tun.enable -or !(Test-VergeTunRequested)) {
                 throw 'TUN or mode was changed before recovery.'
             }
             Assert-HotSwitchOwner $ticket $controller
             Assert-HotSwitchSelection $ticket $controller
+            $stage = Invoke-ModeProtectionBroker status
+            if ($stage.Mode -cne $target -or $stage.Held -isnot [bool] -or !$stage.Held -or
+                $null -ne $stage.Requested -or $stage.Resident -isnot [bool] -or $stage.Resident -ne $policy.Resident -or
+                $stage.ResidentVerified -isnot [bool] -or $stage.ResidentVerified -ne $policy.Resident) {
+                throw 'The service hold changed before restarting Verge.'
+            }
             Assert-HotSwitchHold
             Stop-ManagedVerge $paths -ModeSwitch -ExpectedOwner $base
             Assert-HotSwitchHold
@@ -254,7 +264,9 @@ function Restore-ManagedTun([ValidateSet('rule','global')][string]$target, [stri
         $controller.HotSwitch = $ticket
         Assert-VergeMode $controller $target -PassThru | Out-Null
         $live = Invoke-ModeProtectionBroker status
-        if ($live.Mode -cne $target -or $live.Resident -ne $policy.Resident) { throw 'Protection changed during recovery.' }
+        if ($live.Mode -cne $target -or $null -ne $live.Requested -or $live.Resident -isnot [bool] -or
+            $live.Resident -ne $policy.Resident -or $live.ResidentVerified -isnot [bool] -or
+            $live.ResidentVerified -ne $policy.Resident) { throw 'Protection changed during recovery.' }
         # Startup can already have acknowledged a hold. Use a fresh generation
         # to bind the restored adapter, without changing the selected mode.
         Set-VerifiedModeHold $target
@@ -273,8 +285,7 @@ function Restore-ManagedTun([ValidateSet('rule','global')][string]$target, [stri
         Assert-HotSwitchHold
         $null = Invoke-MihomoPipeRequest $controller.Pipe '/clashkill-interlock' -Method POST -ExpectedCoreHash $controller.Hash
         $status = Invoke-ModeProtectionBroker status
-        if ($status.Mode -cne $target -or $status.Held -or $status.ProtectionReady -isnot [bool] -or !$status.ProtectionReady -or
-            $status.Resident -ne $policy.Resident -or ($target -eq 'rule' -and !$status.RuleBoundary) -or
+        if (!(Test-ActiveModeReceipt $status $target) -or $status.Resident -ne $policy.Resident -or
             ($target -eq 'global' -and $new.TunIfIndex -ne (Get-ValidatedTunAdapter).ifIndex)) { throw 'TUN handoff not verified.' }
         $view = Assert-VergeMode $controller $target -PassThru
         return @{ ClientMode=$view; ModeProtection=$status; RecoveredTun=$true; Started=$TrayWorkerState.Started
