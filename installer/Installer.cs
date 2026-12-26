@@ -557,6 +557,7 @@ namespace MihomoKillSwitchSetup
 
             try
             {
+                bool preserveResident = Program.ReadResidentForUpgrade();
                 Directory.CreateDirectory(stagingDir);
                 ApplyProtectedAcl(stagingDir);
                 using (Stream zipStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
@@ -596,7 +597,7 @@ namespace MihomoKillSwitchSetup
 
                 // Resident standby is independent of Global and Rule sessions. Leave both boot and
                 // persistent filters in place throughout staging, service replacement and rollback.
-                bool preserveResident = Program.ReadResidentForUpgrade();
+                Program.RequireResidentState(preserveResident);
 
                 // Recheck after staging and immediately before any change to the existing tray.
                 Program.CheckProtectionOffBeforeInstall();
@@ -610,12 +611,14 @@ namespace MihomoKillSwitchSetup
                         Program.StopRunningTrayForInstallDir(targetDir, requireTrayReply);
                         trayClosed = requireTrayReply;
                         Program.CheckProtectionOffBeforeInstall();
+                        Program.RequireResidentState(preserveResident);
                     }
                     // Upgrade: stopping the service leaves persistent application rules in place (fail closed).
                     serviceWasOwned = Program.AppGuardServiceOwnedBy(targetDir);
                     serviceWasStopped = Program.StopAppGuardService(targetDir);
                     // Session hosts and protected proxies hold image files open; they exit with the tray but asynchronously.
                     Program.StopProductProcesses(targetDir);
+                    Program.RequireResidentState(preserveResident);
                     Directory.CreateDirectory(targetDir);
                     accessChanged = true;
                     ApplyProtectedAcl(targetDir);
@@ -650,10 +653,7 @@ namespace MihomoKillSwitchSetup
                         Program.RegisterAppGuardService(Path.Combine(targetDir, Program.AppGuardExeName));
                     }
 
-                    if (preserveResident && !Program.ReadResidentForUpgrade())
-                        throw new InvalidOperationException(L10n.IsZh
-                            ? "升级后未能确认常驻严格保护。请停止敏感传输并检查保护状态。"
-                            : "Resident strict protection was not confirmed after upgrade. Stop sensitive transfers and check protection.");
+                    Program.RequireResidentState(preserveResident);
 
                     string trayEntry = Path.Combine(targetDir, "TrayEntry.ps1");
                     string icoPath = Path.Combine(targetDir, "MihomoGuard.ico");
@@ -700,6 +700,7 @@ namespace MihomoKillSwitchSetup
                         key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
                         if (installedFiles.Contains(Program.AppGuardExeName)) key.SetValue("AppGuardService", Program.AppGuardServiceName);
                     }
+                    Program.RequireResidentState(preserveResident);
                 }
                 catch (Exception installEx)
                 {
@@ -755,6 +756,10 @@ namespace MihomoKillSwitchSetup
                         try { Program.StartAppGuardService(); }
                         catch (Exception ex) { rollbackFailures.Add(ex.Message); }
                     }
+                    // Never report a successful rollback or restart the tray
+                    // with a missing standby floor or a leftover temporary lease.
+                    try { Program.RequireResidentState(preserveResident); }
+                    catch (Exception ex) { rollbackFailures.Add(ex.Message); }
                     if (trayClosed && rollbackFailures.Count == 0)
                     {
                         try
@@ -1020,12 +1025,17 @@ namespace MihomoKillSwitchSetup
 
         internal static bool ReadResidentForUpgrade()
         {
-            if (!ClashKillSwitch.ResidentHasObjects()) return false;
-            if (!ClashKillSwitch.ResidentVerified())
+            bool present = ClashKillSwitch.ResidentHasObjects();
+            RequireResidentState(present);
+            return present;
+        }
+
+        internal static void RequireResidentState(bool expected)
+        {
+            if (!ClashKillSwitch.ResidentStandbyMatches(expected))
                 throw new InvalidOperationException(L10n.IsZh
-                    ? "常驻严格保护规则不完整。升级已暂停，请先修复常驻保护。"
-                    : "Resident strict protection is incomplete. Repair resident protection before upgrading.");
-            return true;
+                    ? "无法核实原有常驻状态。请暂停敏感传输，检查待命规则和临时许可。"
+                    : "Original always-on state unverified. Pause sensitive traffic and check standby filters and temporary permits.");
         }
 
         private static int RunResidentRecovery()

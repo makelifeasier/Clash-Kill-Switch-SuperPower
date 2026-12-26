@@ -595,6 +595,57 @@ public sealed partial class ClashKillSwitch : IDisposable
         finally { FwpmEngineClose0(engine); }
     }
 
+    // A valid persistent floor can coexist with a live Rule or Global lease.
+    // Global mirrors include random keys. Checking only the two named TUN
+    // exceptions, or looking for a complete active lease, misses partial sets.
+    private static HashSet<Guid> ResidentStandbyKeys(bool expected)
+    {
+        var keys = new HashSet<Guid>();
+        if (expected)
+        {
+            for (int i = 0; i < 2 * ModeHoldLayers.Length; ++i) keys.Add(ResidentKey(i));
+            for (int i = 0; i < 2 * ResidentBootLayers.Length; ++i) keys.Add(ResidentBootKey(i));
+        }
+        return keys;
+    }
+
+    internal static bool ResidentStandbyMatches(bool expected)
+    {
+        return ReadResident(delegate(IntPtr engine)
+        {
+            if (!SublayerExists(engine, ResidentLayer)) return !expected;
+            if (expected ? !ResidentVerified(engine) : ResidentHasObjects(engine)) return false;
+            var keys = ResidentStandbyKeys(expected);
+            IntPtr cursor;
+            Check(FwpmFilterCreateEnumHandle0(engine, IntPtr.Zero, out cursor), "Enumerate resident filters");
+            try
+            {
+                while (true)
+                {
+                    IntPtr entries = IntPtr.Zero;
+                    uint count;
+                    Check(FwpmFilterEnum0(engine, cursor, 256, out entries, out count), "Check resident standby");
+                    try
+                    {
+                        for (int i = 0; i < (int)count; ++i)
+                        {
+                            IntPtr ptr = Marshal.ReadIntPtr(entries, i * IntPtr.Size);
+                            if (ptr == IntPtr.Zero) return false;
+                            var filter = (Filter)Marshal.PtrToStructure(ptr, typeof(Filter));
+                            if (filter.Sublayer == ResidentLayer && !keys.Contains(filter.Key)) return false;
+                        }
+                    }
+                    finally { if (entries != IntPtr.Zero) FwpmFreeMemory0(ref entries); }
+                    if (count < 256) break;
+                }
+            }
+            finally { FwpmFilterDestroyEnumHandle0(engine, cursor); }
+            // Enumeration is for unexpected members only. Confirm the required
+            // persistent and boot filters by their exact definitions and keys.
+            return expected ? ResidentVerified(engine) : !ResidentHasObjects(engine);
+        });
+    }
+
     public static bool ResidentHasObjects() { return ReadResident(ResidentHasObjects); }
     public static bool ResidentVerified() { return ReadResident(ResidentVerified); }
     public static bool ResidentActive() { return ReadResident(ResidentActive); }

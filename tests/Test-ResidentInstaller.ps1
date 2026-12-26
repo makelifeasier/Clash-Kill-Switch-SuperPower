@@ -18,7 +18,12 @@ internal static class ClashKillSwitch
 {
     public sealed class Layer { public string Name { get; set; } }
     public static Layer[] AuditHighWeightSublayers(ushort weight) { throw new Exception("Unexpected live audit"); }
-    public static bool Present, Verified, KeepOnRelease, ReadFailed;
+    public static bool Present, Verified, KeepOnRelease, ReadFailed, ExtraFilters;
+    public static bool ResidentStandbyMatches(bool expected)
+    {
+        if (ReadFailed) throw new InvalidOperationException("Cannot read filters");
+        return expected == Present && !ExtraFilters && (!expected || Verified);
+    }
     public static int Releases, Prunes;
     public static bool ResidentHasObjects()
     {
@@ -57,12 +62,27 @@ namespace MihomoKillSwitchSetup
             MustReject(() => Program.RequireTrayCheck(1, "CLASHKILL_TRAY_OK", ""), "Nonzero exit accepted");
             MustReject(() => Program.RequireTrayCheck(0, "CLASHKILL_TRAY_OK", "error"), "Error stream ignored");
             Need(!Program.ReadResidentForUpgrade(), "Changed default");
+            Program.CheckProtectionOffBeforeInstall(() => false);
+            MustReject(() => Program.CheckProtectionOffBeforeInstall(() => true), "Active protection allowed");
+            MustReject(() => Program.CheckProtectionOffBeforeInstall(() => { throw new InvalidOperationException(); }),
+                "Unknown activity allowed");
+            ClashKillSwitch.ExtraFilters = true;
+            MustReject(() => Program.ReadResidentForUpgrade(), "Orphan exception allowed");
+            ClashKillSwitch.ExtraFilters = false;
             Program.CheckResidentBeforeUninstall();
             ClashKillSwitch.Present = true;
             MustReject(() => Program.ReadResidentForUpgrade(), "Incomplete protection ignored on upgrade");
             MustReject(Program.CheckResidentBeforeUninstall, "Partial protection ignored on uninstall");
             ClashKillSwitch.Verified = true;
             Need(Program.ReadResidentForUpgrade(), "Standby upgrade refused");
+            Program.RequireResidentState(true);
+            MustReject(() => Program.RequireResidentState(false), "New resident state ignored during update");
+            ClashKillSwitch.Present = false;
+            MustReject(() => Program.RequireResidentState(true), "Lost standby ignored during rollback");
+            ClashKillSwitch.Present = true;
+            ClashKillSwitch.ExtraFilters = true;
+            MustReject(() => Program.ReadResidentForUpgrade(), "Standby allowed with active mirror");
+            ClashKillSwitch.ExtraFilters = false;
             MustReject(Program.CheckResidentBeforeUninstall, "Resident uninstall accepted");
             ClashKillSwitch.ReadFailed = true;
             MustReject(Program.CheckResidentBeforeUninstall, "Unknown state accepted");

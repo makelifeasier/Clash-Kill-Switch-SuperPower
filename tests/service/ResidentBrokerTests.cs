@@ -2,6 +2,26 @@
 using System;
 using System.Collections.Generic;
 
+// Verify the installer's allow-list against the actual runtime key factories.
+// A named TUN key is only one member of the dynamic Global mirror.
+public sealed partial class ClashKillSwitch
+{
+    internal static void TestStandbyKeys()
+    {
+        var keys = ResidentStandbyKeys(true);
+        if (ResidentStandbyKeys(false).Count != 0 || keys.Count != 16 ||
+            keys.Contains(ResidentTunKey(0)) || keys.Contains(ResidentTunKey(1)) ||
+            keys.Contains(Guid.Empty) || keys.Contains(Guid.NewGuid()))
+            throw new Exception("Standby accepted a non-floor key");
+        for (int i = 0; i < 12; ++i)
+            if (!keys.Contains(ResidentKey(i))) throw new Exception("Missing persistent key");
+        for (int i = 0; i < 4; ++i)
+            if (!keys.Contains(ResidentBootKey(i))) throw new Exception("Missing boot key");
+        for (int i = 0; i < 12 + 48 * 3; ++i)
+            if (keys.Contains(ResidentRuleKey(i))) throw new Exception("Rule lease accepted as standby");
+    }
+}
+
 namespace MihomoAppGuard.Tests
 {
     internal static partial class TestProgram
