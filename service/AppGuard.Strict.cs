@@ -13,8 +13,10 @@ namespace MihomoAppGuard
     {
         private const int StrictInterval = 2, StrictValidity = 6, StrictMatches = 2;
         private readonly Stopwatch strictClock = Stopwatch.StartNew();
-        private Timer strictTimer;
-        private int strictWatching, strictChecking;
+        private Timer strictTimer, strictWake;
+        private int strictWatching;
+        private long checkingEpoch = -1, probeDeadline;
+        private DateTime probeUntilUtc;
         private bool stopping, leased, revokeFailed;
         private int successfulChecks, verifiedPid, verifiedRestart;
         private int verifiedExit = -1;
@@ -25,6 +27,8 @@ namespace MihomoAppGuard
         // Monotonic readback for the most recent strict isolation/recovery.
         // Same clock as local traffic probes. No addresses or request bodies.
         // Only the current service process retains these fields, under writeGate.
+        private long lastMatchStart, activeStart, activeReturn;
+        private long priorMatchAt, isolationProbeAt, isolationReturnAt;
         private long detectedAt, revokeStartedAt, revokedAt, stoppedAt;
         private long firstMatchAt, secondMatchAt, grantedAt;
         private string lastIsolation;
@@ -97,7 +101,7 @@ namespace MihomoAppGuard
             epoch++;
             successfulChecks = verifiedPid = verifiedRestart = 0;
             verifiedExit = -1;
-            validThrough = nextProbe = 0;
+            validThrough = nextProbe = probeDeadline = lastMatchStart = 0;
             validFrom = validUntil = DateTime.MinValue;
             strictReason = "VerificationRequired";
             leased = revokeFailed = false;
@@ -117,6 +121,10 @@ namespace MihomoAppGuard
             if (leased)
             {
                 detectedAt = Stopwatch.GetTimestamp();
+                // Freeze the local observation timeline before recovery can replace it.
+                priorMatchAt = lastMatchStart;
+                isolationProbeAt = activeStart;
+                isolationReturnAt = activeReturn;
                 lastIsolation = why;
                 revokeStartedAt = revokedAt = stoppedAt = 0;
             }
@@ -211,6 +219,28 @@ namespace MihomoAppGuard
             }
         }
 
+        private bool StrictEligibleLocked(RulePlan plan, int pid, bool manual)
+        {
+            string problem = StrictProblem(plan, pid);
+            if (problem == null) return true;
+            if (manual || leased || revokeFailed || successfulChecks != 0 || checkingEpoch == epoch)
+                IsolateLocked(problem);
+            else if (strictReason == "VerificationRequired") strictReason = problem;
+            return false;
+        }
+
+        // The periodic watchdog remains independent. Wake at the nearest deadline
+        // too, so starting just after a tick does not cost a whole extra second.
+        // All timer changes (including disposal) are serialized by writeGate.
+        private void ArmStrictLocked()
+        {
+            if (strictWake == null || stopping) return;
+            long due = checkingEpoch < 0 ? nextProbe : probeDeadline;
+            if (validThrough != 0 && (due == 0 || validThrough < due)) due = validThrough;
+            if (due != 0)
+                strictWake.Change((int)Math.Max(1L, due - strictClock.ElapsedMilliseconds), Timeout.Infinite);
+        }
+
         internal void StrictTick()
         {
             if (Interlocked.Exchange(ref strictWatching, 1) != 0) return;
@@ -224,26 +254,34 @@ namespace MihomoAppGuard
                     plan = effectivePlan;
                     generation = epoch;
                     if (!CurrentStrict(plan)) return;
-                    string problem = StrictProblem(plan, supervisor.Pid);
-                    if (problem != null)
+                    if (probeDeadline != 0 && (strictClock.ElapsedMilliseconds >= probeDeadline || options.UtcNow() >= probeUntilUtc))
                     {
-                        if (leased || revokeFailed || successfulChecks != 0 || strictChecking != 0)
-                            IsolateLocked(problem);
-                        else if (strictReason == "VerificationRequired") strictReason = problem;
+                        IsolateLocked("Timeout");
+                        lock (stateGate)
+                        {
+                            egressPid = 0;
+                            egress.Record("Timeout", false, "The observation deadline elapsed.", null);
+                        }
                         return;
                     }
-                    if (strictClock.ElapsedMilliseconds < nextProbe || strictChecking != 0) return;
-                    nextProbe = strictClock.ElapsedMilliseconds + StrictInterval * 1000L;
-                    ThreadPool.QueueUserWorkItem(delegate { StrictProbe(plan); });
+                    if (checkingEpoch >= 0 || strictClock.ElapsedMilliseconds < nextProbe)
+                    {
+                        if (StrictEligibleLocked(plan, supervisor.Pid, false)) ArmStrictLocked();
+                        return;
+                    }
                 }
             }
-            catch (Exception ex) { StrictFailure(plan, generation, ex); }
+            catch (Exception ex) { StrictFailure(plan, generation, ex); return; }
             finally { Interlocked.Exchange(ref strictWatching, 0); }
+            // Release the watchdog before entering the observer. The worker
+            // rechecks the plan and schedule in case another caller won the race.
+            StrictProbe(plan, true);
         }
 
-        private void StrictProbe(RulePlan plan)
+        private void StrictProbe(RulePlan plan, bool scheduled = false)
         {
-            if (Interlocked.Exchange(ref strictChecking, 1) != 0) return;
+            bool ownsProbe = false;
+            int timeout = Math.Min(3000, options.EgressTimeoutMs);
             long generation = 0;
             try
             {
@@ -254,22 +292,27 @@ namespace MihomoAppGuard
                 DateTime startUtc;
                 lock (writeGate)
                 {
-                    if (!CurrentStrict(plan)) return;
+                    if (!CurrentStrict(plan) || checkingEpoch >= 0 ||
+                        (scheduled && strictClock.ElapsedMilliseconds < nextProbe)) return;
                     generation = epoch;
                     p = effective;
                     ids = effectiveAppIds;
                     pid = supervisor.Pid;
                     restart = supervisor.RestartCount;
-                    string problem = StrictProblem(plan, pid);
-                    if (problem != null) { IsolateLocked(problem); return; }
+                    if (!StrictEligibleLocked(plan, pid, !scheduled)) return;
+                    checkingEpoch = generation;
+                    ownsProbe = true;
                     lock (stateGate) pairedHopMatch = false;
+                    activeStart = Stopwatch.GetTimestamp();
                     start = strictClock.ElapsedMilliseconds;
                     startUtc = options.UtcNow();
                     nextProbe = start + StrictInterval * 1000L;
+                    probeDeadline = start + timeout;
+                    probeUntilUtc = startUtc.AddMilliseconds(timeout);
+                    ArmStrictLocked();
                 }
 
                 FirstHopResult hop = null;
-                int timeout = Math.Min(3000, options.EgressTimeoutMs);
                 EgressObserver observer = options.ObserverFactory(p.ProtectedProxy.Port, timeout, new Uri(p.Verification.ObserverUrl));
                 EgressResult result = observer.Check(p.Verification.ExpectedExitIps, delegate(System.Net.IPEndPoint client)
                 {
@@ -299,6 +342,7 @@ namespace MihomoAppGuard
                 });
                 // A slow tag/NRPT query must not block the watchdog or extend the
                 // observation lifetime. Never delay isolation on a known mismatch.
+                long returnedAt = Stopwatch.GetTimestamp();
                 long observed = strictClock.ElapsedMilliseconds;
                 DateTime observedUtc = options.UtcNow();
                 // Even the first sample needs a clock guard. No previous lease
@@ -310,12 +354,25 @@ namespace MihomoAppGuard
                     else if (result.ExpectedIndex < 0 || result.ExpectedIndex >= p.Verification.ExpectedExitIps.Count)
                         result = new EgressResult { Verdict = EgressVerdict.Malformed, Detail = "No verified expected address." };
                 }
-                string evidence = result.Verdict == EgressVerdict.Match && hop != null && hop.Verdict == FirstHopVerdict.Match
-                    ? VerifyStrictEvidence(p, plan, ids) : null;
+                string evidence = null;
+                if (result.Verdict == EgressVerdict.Match && hop != null && hop.Verdict == FirstHopVerdict.Match)
+                {
+                    lock (writeGate)
+                    {
+                        if (!CurrentStrict(plan) || generation != epoch) return;
+                        // Network response received. The previous lease still
+                        // expires on time while slower local checks complete.
+                        activeReturn = returnedAt;
+                        probeDeadline = 0;
+                        ArmStrictLocked();
+                    }
+                    evidence = VerifyStrictEvidence(p, plan, ids);
+                }
 
                 lock (writeGate)
                 {
                     if (!CurrentStrict(plan) || generation != epoch) return;
+                    activeReturn = returnedAt;
                     bool matchedHop = hop != null && hop.Verdict == FirstHopVerdict.Match;
                     bool mismatch = result.Verdict == EgressVerdict.Mismatch;
                     if (mismatch) IsolateLocked("ExitMismatch");
@@ -376,12 +433,21 @@ namespace MihomoAppGuard
                         grantedAt = Stopwatch.GetTimestamp();
                         SetEvent("Strict exit verified. Temporary permits granted.");
                     }
+                    lastMatchStart = activeStart;
                     strictReason = leased ? "Verified" : "RecoveryCheckRequired";
                     lock (stateGate) pairedHopMatch = leased;
                 }
             }
             catch (Exception ex) { StrictFailure(plan, generation, ex); }
-            finally { Interlocked.Exchange(ref strictChecking, 0); }
+            finally
+            {
+                if (ownsProbe) lock (writeGate)
+                {
+                    checkingEpoch = -1;
+                    probeDeadline = activeStart = activeReturn = 0;
+                    if (CurrentStrict(plan) && generation == epoch) ArmStrictLocked();
+                }
+            }
         }
 
         private void AppendStrictStatus(Dictionary<string, object> s, AppPolicy p, RulePlan plan, int pid, InstalledState installed)
@@ -405,13 +471,14 @@ namespace MihomoAppGuard
                     (!p.ProtectSystemDns || (dnsRouteVerified && (bool)s["DnsListenerVerified"]));
                 string state = !strict ? "Off" : !intact || revokeFailed ? "IsolationFailed" :
                     leased && !ready ? "Pending" :
-                    strictChecking != 0 || (!leased && fresh && successfulChecks > 0) ? "Checking" :
+                    checkingEpoch == epoch || (!leased && fresh && successfulChecks > 0) ? "Checking" :
                     ready ? "Ready" : "Isolated";
                 s["StrictState"] = state;
                 if (current)
                 {
                     s["StrictTiming"] = new Dictionary<string, object> {
                         { "Frequency", Stopwatch.Frequency }, { "LastIsolation", lastIsolation },
+                        { "PriorMatchStart", priorMatchAt }, { "ProbeStart", isolationProbeAt }, { "ProbeReturn", isolationReturnAt },
                         { "Detected", detectedAt }, { "RevokeStart", revokeStartedAt },
                         { "Revoked", revokedAt }, { "Stopped", stoppedAt },
                         { "Match1", firstMatchAt }, { "Match2", secondMatchAt }, { "Granted", grantedAt }

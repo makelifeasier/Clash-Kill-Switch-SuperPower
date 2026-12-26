@@ -288,7 +288,7 @@ $chkStrictExit.Add_CheckedChanged({
 $strictHint = [Windows.Forms.Label]::new()
 $strictHint.SetBounds(14, 501, 490, 65)
 $strictHint.ForeColor = $textMuted
-$strictHint.Text = T '需 TCP 首跳、HTTPS 观测地址及预期 IP。每 2 秒检查，超时或 6 秒未确认即隔离，连续通过两次恢复。若同时保护系统 DNS，隔离期间整机解析将暂停。' 'Requires a TCP hop, HTTPS observer and expected IP. Checks every 2s. Timeout or 6s expiry isolates. Two matches restore access. Protected system DNS pauses during isolation.'
+$strictHint.Text = T '需 TCP 首跳、HTTPS 观测地址和预期 IP。目标每 2 秒核验，超时或 6 秒过期即隔离，两次匹配后恢复。分流时业务出口可能不同。受保护的系统 DNS 在隔离时暂停。' 'Needs a TCP hop, HTTPS observer and expected IP. Other sites may use different exits. Target 2s. Timeout or 6s expiry isolates. Two matches restore access. Protected system DNS pauses in isolation.'
 $appEditCard.Controls.Add($strictHint)
 
 $appApplyBtn = [Windows.Forms.Button]::new()
@@ -479,7 +479,7 @@ function Show-RunningWarning($apps) {
         $names = $open -join ', '
         Set-LaunchHint (T "检测到 $names 正在运行。新增应用须先退出，再申请保护。" "$names is running. Close newly selected apps before applying.") $true
     } else {
-        Set-LaunchHint (T '请等规则生效后再启动应用。安全启动会重新校验首跳和出口 IP。' 'Wait for active rules. Safe launch checks the first hop and exit IP again.') $false
+        Set-LaunchHint (T '请等规则生效后再启动应用。安全启动会复核首跳和观测站看到的出口 IP。' 'Wait for active rules. Safe launch rechecks the first hop and the IP seen by the observer.') $false
     }
 }
 
@@ -645,6 +645,7 @@ function Format-AppStatus($reply, [string]$fallback) {
                 default { T '状态未知' 'Unknown' }
             }
             $lines += (T '严格出口保护  ' 'Strict exit  ') + $title + '  ' + $s.StrictReason
+            $lines += T '仅核验观测站请求的出口。分流时，应用访问其他网站可能使用不同出口。' 'Only the observer request is checked. Other sites may use different exits.'
         }
         $lines += (T '规则生效：' 'Rules active: ') + $(if ($s.RulesActive) { $yes } else { $no }) + "  ($($s.RulesState), $($s.Hosting))"
         $verified = @($s.Identities | Where-Object { $_.Verified }).Count

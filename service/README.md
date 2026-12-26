@@ -169,9 +169,9 @@ A new service instance always starts with zero successful checks.
 
 | Setting | Strict behavior |
 | --- | --- |
-| Schedule | Target a probe every 2 seconds when the listener is available. The ordinary `IntervalSeconds` applies only outside strict mode. |
+| Schedule | Target a new probe 2 seconds after the previous start. A one-shot timer wakes the service at the next deadline. Probes never overlap. A slow successful check can leave the next one due immediately. The ordinary `IntervalSeconds` applies only outside strict mode. |
 | Validity | 6 seconds from the start of a successful check, using both elapsed time and UTC. A separate one-second watchdog checks the lease while the observer request is running. |
-| Timeout | Revoke on the first timeout and stop the supervised proxy. Network operations use a timeout of at most 3 seconds. |
+| Timeout | The observer has a 3-second budget at most. The watchdog can revoke and stop the proxy while the call is still blocked. A late return cannot authorize or count toward recovery. |
 | Confirmed failure | An exit mismatch, changed proxy process, first-hop mismatch, incomplete rules or invalid verification result triggers isolation. |
 | Recovery | Recheck the rules, identity, listener, live upstream and exit on two separate fresh probes matching the same expected exit. A failed probe resets the recovery count. |
 
@@ -195,15 +195,26 @@ active dynamic lease. `IsolationFailed` means the service could not confirm the 
 Treat any state other than `Ready` as unavailable for strict safe launch.
 
 For a current strict policy, `Status.StrictTiming` provides diagnostic ticks on the local monotonic clock.
-Divide differences by `Frequency` to get elapsed seconds. `Detected` records the decision to isolate an open lease.
+Divide differences by `Frequency` to get elapsed seconds. At isolation of an open lease, the service saves
+`PriorMatchStart` (start of the last accepted probe), `ProbeStart` (start of the probe in progress) and
+`ProbeReturn` (when the observer call returned, if recorded before isolation). A timeout can leave
+`ProbeReturn` at zero. These ticks describe local calls, including manual checks. They do not date an
+upstream switch. `Detected` records the decision to isolate an open lease.
 `RevokeStart`, `Revoked` and `Stopped` record the first attempt, confirmed removal and confirmed proxy stop.
 `LastIsolation` identifies the trigger. `Match1`, `Match2` and `Granted` track verification and permission readback.
 Zero means no recorded observation. A failed attempt can leave earlier values in place. Correlate each
 event with the current service instance, policy, state and test interval. These values stay in memory
 and cannot establish delivery time at a remote receiver.
 
-Polling leaves a detection window. Status and local rule checks cannot prove when a remote peer saw its
-last packet. Measure fresh and established traffic separately in an isolated guest with independent receivers.
+`Status.ExitVerificationScope` is `ObserverRequestOnly` for an enabled policy with an observer and `None`
+otherwise. `Ready` and `LaunchPathVerified` do not attest the exit used by another destination. An upstream
+that sends the observer through A and application traffic through B can keep returning matches indefinitely.
+Pinning the final exit for all destinations requires upstream enforcement. Verify business traffic with
+independent receiver logs for each request, separating new and established connections.
+
+The probe interval, response budget and validity period are not bounds on the time to confirmed isolation.
+Traffic may pass before detection. Scheduling, rule operations and proxy shutdown also take time. Local
+status cannot establish whether a remote peer received data from a write that failed or got no reply.
 
 ## Desktop protection migration
 

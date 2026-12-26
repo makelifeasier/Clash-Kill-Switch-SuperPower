@@ -249,6 +249,7 @@ namespace MihomoAppGuard.Tests
                 f.Guard.Apply(PolicyJson.Parse(original).Policy);
                 f.Now = f.Now.AddHours(1);
                 f.Guard.RunScheduledEgressCheck();
+                f.Guard.StrictTick();
                 Equal(0, calls, "saved observer alone does not schedule probes");
                 True(!(bool)f.Guard.BuildStatus()["PeriodicExit"], "off by default");
                 f.Guard.RunEgressCheck();
@@ -445,8 +446,116 @@ namespace MihomoAppGuard.Tests
             }
         }
 
+        private static void StrictBlockedObserver()
+        {
+            using (var f = new StrictFixture())
+            {
+                f.Guard.Apply(StrictPolicy());
+                f.Open();
+                int calls = 0;
+                bool openBefore = false, closedAtDeadline = false;
+                f.Observer.During = delegate {
+                    calls++;
+                    f.Now = f.Now.AddMilliseconds(2999);
+                    f.Guard.StrictTick();
+                    openBefore = f.Rules.LeaseActive && (string)f.Guard.BuildStatus()["StrictState"] == "Checking";
+                    f.Now = f.Now.AddMilliseconds(1);
+                    f.Guard.StrictTick();
+                    var blocked = f.Guard.BuildStatus();
+                    closedAtDeadline = !f.Rules.LeaseActive && (bool)blocked["StrictIsolated"] &&
+                        (string)blocked["StrictState"] == "Isolated" && (string)blocked["StrictReason"] == "Timeout";
+                    f.Guard.RunEgressCheck();
+                };
+                f.Guard.RunEgressCheck();
+                True(openBefore && closedAtDeadline, "watchdog deadline while observer is still blocked");
+                Equal(1, calls, "no competing probe");
+                f.AssertState("Isolated", false);
+                Equal(1, f.Proxy.Stops, "old streams closed before late match");
+                Equal("Timeout", (string)((Dictionary<string, object>)f.Guard.BuildStatus()["EgressCheck"])["Verdict"],
+                    "late match cannot overwrite timeout");
+                var trace = (Dictionary<string, object>)f.Guard.BuildStatus()["StrictTiming"];
+                True((long)trace["ProbeStart"] > 0 && (long)trace["ProbeReturn"] == 0, "no reply recorded before isolation");
+                f.Observer.During = null;
+                f.Open();
+            }
+        }
+
+        private static void StrictScheduledProbe()
+        {
+            using (var f = new StrictFixture())
+            {
+                f.Guard.Apply(StrictPolicy());
+                int calls = 0;
+                f.Observer.During = delegate { calls++; f.Guard.StrictTick(); };
+                f.Guard.StrictTick();
+                f.Guard.StrictTick();
+                Equal(1, calls, "scheduled requests do not overlap or run early");
+                f.AssertState("Checking", false);
+                f.Guard.RunEgressCheck();
+                f.AssertState("Ready", true);
+                f.Observer.Verdict = EgressVerdict.Mismatch;
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+                var trace = (Dictionary<string, object>)f.Guard.BuildStatus()["StrictTiming"];
+                long previous = 0;
+                string[] sequence = { "PriorMatchStart", "ProbeStart", "ProbeReturn", "Detected", "RevokeStart", "Revoked", "Stopped" };
+                foreach (string key in sequence)
+                {
+                    long tick = (long)trace[key];
+                    True(tick > 0 && tick >= previous, "ordered probe and isolation " + key);
+                    previous = tick;
+                }
+                f.Open();
+                var restored = (Dictionary<string, object>)f.Guard.BuildStatus()["StrictTiming"];
+                foreach (string key in sequence) Equal(trace[key], restored[key], "recovery preserves " + key);
+            }
+        }
+
+        private static void StrictDeadlineDuringRecovery()
+        {
+            using (var f = new StrictFixture())
+            {
+                f.Options.EgressTimeoutMs = 500;
+                f.Guard.Apply(StrictPolicy());
+                f.Guard.RunEgressCheck();
+                f.AssertState("Checking", false);
+                f.Observer.During = delegate { f.Now = f.Now.AddMilliseconds(500); f.Guard.StrictTick(); };
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+                Equal(0, (int)f.Guard.BuildStatus()["StrictSuccesses"], "late second match discarded");
+                f.Observer.During = null;
+                f.Open();
+                f.Rules.FailRevoke = true;
+                f.Observer.During = delegate { f.Now = f.Now.AddMilliseconds(500); f.Guard.StrictTick(); };
+                f.Guard.RunEgressCheck();
+                f.AssertState("IsolationFailed", true);
+                Equal(0, f.Proxy.Pid, "no restart after unconfirmed timeout revocation");
+                f.Rules.FailRevoke = false;
+                f.Guard.StrictTick();
+                f.AssertState("Isolated", false);
+                f.Observer.During = null;
+                f.Open();
+            }
+        }
+
+        private static void StrictObserverScope()
+        {
+            using (var f = new StrictFixture())
+            {
+                f.Guard.Apply(StrictPolicy());
+                f.Open();
+                var status = f.Guard.BuildStatus();
+                Equal("ObserverRequestOnly", (string)status["ExitVerificationScope"], "no claim about other destinations");
+                True((bool)status["LaunchPathVerified"], "paired check remains a launch prerequisite");
+            }
+        }
+
         private static void StrictLifecycle()
         {
+            Run("strict: watchdog revokes before a blocked observer returns", StrictBlockedObserver);
+            Run("strict: serialized schedule and retained observation timeline", StrictScheduledProbe);
+            Run("strict: deadline interrupts recovery and unconfirmed removal", StrictDeadlineDuringRecovery);
+            Run("strict: exit evidence is limited to the observer request", StrictObserverScope);
             Run("strict: ambiguous observer address rejected", StrictObserverAmbiguity);
             Run("strict: malformed HTTP and rate limiting", StrictHttpOutcomes);
             Run("strict: two fresh matching checks for one exit", StrictFreshPair);

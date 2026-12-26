@@ -127,6 +127,10 @@ try {
     }
     Assert-Tray ($activations -eq 2) 'strict non-ready launches denied'
     $reply.Status.StrictState='Ready'
+    Assert-Tray ((Format-AppStatus $reply '').Contains('Other sites may use different exits')) 'ready does not promise every destination'
+    $script:IsZh = $true
+    Assert-Tray ((Format-AppStatus $reply '').Contains('分流时')) 'ready explains split routing in Chinese'
+    $script:IsZh = $false
     Start-ChatGPTSafely
     Assert-Tray ($activations -eq 3) 'strict ready'
     Add-AppPackageSelection 'Claude_pzs8sxrjxfjjc'

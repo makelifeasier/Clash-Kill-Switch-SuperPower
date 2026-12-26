@@ -267,6 +267,7 @@ namespace MihomoAppGuard
         private void StartTimer()
         {
             timer = new Timer(delegate { Tick(); }, null, 1000, 5000);
+            strictWake = new Timer(delegate { StrictTick(); }, null, Timeout.Infinite, Timeout.Infinite);
             strictTimer = new Timer(delegate { StrictTick(); }, null, 1000, 1000);
         }
 
@@ -967,6 +968,7 @@ namespace MihomoAppGuard
                 s["FirstHopCheck"] = TrackerStatus(firstHop);
                 s["PeriodicExit"] = p.Enabled && (p.Verification.PeriodicExit || p.Verification.StrictExit);
                 s["ObserverConfigured"] = !String.IsNullOrEmpty(p.Verification.ObserverUrl);
+                s["ExitVerificationScope"] = p.Enabled && (bool)s["ObserverConfigured"] ? "ObserverRequestOnly" : "None";
                 s["EgressCheck"] = TrackerStatus(egress);
             }
 
@@ -1105,6 +1107,7 @@ namespace MihomoAppGuard
             lock (writeGate)
             {
                 stopping = true;
+                if (strictWake != null) strictWake.Dispose();
                 try
                 {
                     if (effectivePlan != null && effectivePlan.LeasePermits.Count != 0) IsolateLocked("Stopping");
