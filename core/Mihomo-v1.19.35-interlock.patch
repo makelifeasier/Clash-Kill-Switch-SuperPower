@@ -1,3 +1,355 @@
+diff --git a/common/net/relay_global.go b/common/net/relay_global.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..0754710c8117514728a52672357fd9cbaad0048c
+--- /dev/null
++++ b/common/net/relay_global.go
+@@ -0,0 +1,90 @@
++package net
++
++import (
++	"io"
++	"net"
++	"sync"
++
++	"github.com/metacubex/sing/common/bufio"
++	"github.com/metacubex/sing/common/network"
++)
++
++// RelayGlobal keeps the existing upload, close and half-close paths.
++func RelayGlobal(inbound, outbound net.Conn) {
++	relay(inbound, outbound, globalDownload)
++}
++
++const largeRead = 128 << 10
++
++var bulkReads = sync.Pool{New: func() any { return new([largeRead]byte) }}
++var initialReads = sync.Pool{New: func() any { return new([8 << 10]byte) }}
++var initialSlots = make(chan struct{}, 1024)
++var bulkSlots = make(chan struct{}, 64)
++
++func globalDownload(dst io.Writer, src io.Reader) (int64, error) {
++	// Only unwrap transparent connections. Buffered, encrypted and other
++	// protocol readers or writers keep the normal sing copy implementation.
++	reader, reads := network.UnwrapCountReader(src, nil)
++	writer, writes := network.UnwrapCountWriter(dst, nil)
++	in, rawIn := reader.(*net.TCPConn)
++	out, rawOut := writer.(*net.TCPConn)
++	if !rawIn || !rawOut {
++		return bufio.Copy(dst, src)
++	}
++	// Bound checked-out scratch space to 8 MiB per tier. Never queue a
++	// transfer behind another connection or reserve a large slot up front.
++	select {
++	case initialSlots <- struct{}{}:
++		defer func() { <-initialSlots }()
++	default:
++		return bufio.Copy(dst, src)
++	}
++	small := initialReads.Get().(*[8 << 10]byte)
++	defer initialReads.Put(small)
++	b := small[:]
++	var total int64
++	nextTry := int64(largeRead)
++	for {
++		n, er := in.Read(b)
++		if n > 0 {
++			m, ew := out.Write(b[:n])
++			if ew == nil && m != n {
++				ew = io.ErrShortWrite
++			}
++			if ew != nil {
++				if total == 0 {
++					ew = network.ReportHandshakeFailure(src, ew)
++				}
++				return total, ew
++			}
++			for _, count := range reads {
++				count(int64(n))
++			}
++			for _, count := range writes {
++				count(int64(n))
++			}
++			total += int64(n)
++			// Larger reads reduce per-write packet filtering work on bulk TCP.
++			// A Read never waits for a full buffer, including for small replies.
++			if len(b) < largeRead && total >= nextTry {
++				select {
++				case bulkSlots <- struct{}{}:
++					large := bulkReads.Get().(*[largeRead]byte)
++					defer func() {
++						bulkReads.Put(large)
++						<-bulkSlots
++					}()
++					b = large[:]
++				default:
++					nextTry = total + 1<<20
++				}
++			}
++		}
++		if er != nil {
++			if er == io.EOF {
++				er = nil
++			}
++			return total, er
++		}
++	}
++}
+diff --git a/common/net/relay_global_test.go b/common/net/relay_global_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..98db9aba1955b5d1f3b675e19cc8eec92b57ea2f
+--- /dev/null
++++ b/common/net/relay_global_test.go
+@@ -0,0 +1,226 @@
++package net
++
++import (
++	"bytes"
++	"io"
++	"net"
++	"testing"
++	"time"
++
++	"github.com/metacubex/sing/common/network"
++)
++
++type relayReader struct {
++	io.Reader
++	total int64
++}
++
++func (r *relayReader) UnwrapReader() (io.Reader, []network.CountFunc) {
++	return r.Reader, []network.CountFunc{func(n int64) { r.total += n }}
++}
++
++type relayWriter struct {
++	io.Writer
++	total int64
++}
++
++func (w *relayWriter) UnwrapWriter() (io.Writer, []network.CountFunc) {
++	return w.Writer, []network.CountFunc{func(n int64) { w.total += n }}
++}
++
++func relayPair(t *testing.T) (*net.TCPConn, *net.TCPConn) {
++	t.Helper()
++	addr := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)}
++	l, err := net.ListenTCP("tcp4", addr)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer l.Close()
++	deadline := time.Now().Add(8 * time.Second)
++	if err := l.SetDeadline(deadline); err != nil {
++		t.Fatal(err)
++	}
++	client, err := net.DialTCP("tcp4", nil, l.Addr().(*net.TCPAddr))
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { client.Close() })
++	server, err := l.AcceptTCP()
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { server.Close() })
++	for _, c := range []*net.TCPConn{client, server} {
++		if err := c.SetDeadline(deadline); err != nil {
++			t.Fatal(err)
++		}
++	}
++	return client, server
++}
++
++func TestClashKillGlobalDataAndCounters(t *testing.T) {
++	for _, slots := range []chan struct{}{nil, initialSlots, bulkSlots} {
++		func() {
++			if slots != nil {
++				for i := 0; i < cap(slots); i++ {
++					slots <- struct{}{}
++				}
++				defer func() {
++					for i := 0; i < cap(slots); i++ {
++						<-slots
++					}
++				}()
++			}
++			in, origin := relayPair(t)
++			client, out := relayPair(t)
++			r, w := &relayReader{Reader: in}, &relayWriter{Writer: out}
++			payload := bytes.Repeat([]byte("0123456789abcde"), 97831)
++			sent := make(chan error, 1)
++			go func() {
++				_, err := origin.Write(payload)
++				if err == nil {
++					err = origin.CloseWrite()
++				}
++				sent <- err
++			}()
++			copied := make(chan error, 1)
++			var n int64
++			go func() {
++				var err error
++				n, err = globalDownload(w, r)
++				out.CloseWrite()
++				copied <- err
++			}()
++			got, err := io.ReadAll(client)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if err := <-sent; err != nil {
++				t.Fatal(err)
++			}
++			if err := <-copied; err != nil {
++				t.Fatal(err)
++			}
++			if !bytes.Equal(got, payload) || n != int64(len(payload)) || r.total != n || w.total != n {
++				t.Fatalf("capacity=%d sent=%d received=%d copied=%d read=%d wrote=%d", cap(slots), len(payload), len(got), n, r.total, w.total)
++			}
++		}()
++		if len(bulkSlots) != 0 || len(initialSlots) != 0 {
++			t.Fatal("slot leaked")
++		}
++	}
++}
++
++func TestClashKillGlobalHalfClose(t *testing.T) {
++	client, in := relayPair(t)
++	out, origin := relayPair(t)
++	done := make(chan struct{})
++	go func() { RelayGlobal(in, out); close(done) }()
++	if _, err := client.Write([]byte("request")); err != nil {
++		t.Fatal(err)
++	}
++	if err := client.CloseWrite(); err != nil {
++		t.Fatal(err)
++	}
++	request, err := io.ReadAll(origin)
++	if err != nil || string(request) != "request" {
++		t.Fatalf("request %q %v", request, err)
++	}
++	if _, err = origin.Write([]byte("reply")); err != nil {
++		t.Fatal(err)
++	}
++	if err = origin.CloseWrite(); err != nil {
++		t.Fatal(err)
++	}
++	reply, err := io.ReadAll(client)
++	if err != nil || string(reply) != "reply" {
++		t.Fatalf("reply %q %v", reply, err)
++	}
++	select {
++	case <-done:
++	case <-time.After(8 * time.Second):
++		t.Fatal("relay did not terminate")
++	}
++}
++
++func TestClashKillGlobalBufferedFallback(t *testing.T) {
++	in, origin := relayPair(t)
++	client, out := relayPair(t)
++	buffered := NewBufferedConn(in)
++	if _, err := origin.Write([]byte("prefix")); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := buffered.Peek(6); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := origin.Write([]byte("tail")); err != nil {
++		t.Fatal(err)
++	}
++	if err := origin.CloseWrite(); err != nil {
++		t.Fatal(err)
++	}
++	// The fallback counts cached bytes separately. Check what the peer received.
++	_, err := globalDownload(out, buffered)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := out.CloseWrite(); err != nil {
++		t.Fatal(err)
++	}
++	data, err := io.ReadAll(client)
++	if err != nil || string(data) != "prefixtail" {
++		t.Fatalf("data %q %v", data, err)
++	}
++}
++
++func TestClashKillGlobalReadError(t *testing.T) {
++	in, _ := relayPair(t)
++	_, out := relayPair(t)
++	in.Close()
++	if n, err := globalDownload(out, in); n != 0 || err == nil || len(bulkSlots) != 0 {
++		t.Fatal("read failure or slot lost")
++	}
++}
++
++func TestClashKillGlobalReservation(t *testing.T) {
++	in, origin := relayPair(t)
++	client, out := relayPair(t)
++	done := make(chan error, 1)
++	go func() { _, err := globalDownload(out, in); done <- err }()
++	send := func(n int) {
++		t.Helper()
++		if _, err := origin.Write(make([]byte, n)); err != nil {
++			t.Fatal(err)
++		}
++		if _, err := io.ReadFull(client, make([]byte, n)); err != nil {
++			t.Fatal(err)
++		}
++	}
++	send(1)
++	if len(bulkSlots) != 0 || len(initialSlots) != 1 {
++		t.Fatal("short reply reserved bulk capacity")
++	}
++	send(largeRead)
++	send(1)
++	if len(bulkSlots) != 1 {
++		t.Fatal("bulk transfer failed to promote")
++	}
++	if err := origin.CloseWrite(); err != nil {
++		t.Fatal(err)
++	}
++	if err := <-done; err != nil || len(bulkSlots) != 0 || len(initialSlots) != 0 {
++		t.Fatal("reservation not released")
++	}
++}
++
++func TestClashKillGlobalWriteError(t *testing.T) {
++	in, origin := relayPair(t)
++	_, out := relayPair(t)
++	out.Close()
++	if _, err := origin.Write([]byte("x")); err != nil {
++		t.Fatal(err)
++	}
++	if n, err := globalDownload(out, in); n != 0 || err == nil || len(initialSlots) != 0 {
++		t.Fatal("write error lost")
++	}
++}
+diff --git a/common/net/sing.go b/common/net/sing.go
+index df07bf98df92c3e47254daffddd1624575987a60..9c1d993272c2a29f5186b8e871d617dba0a9b995 100644
+--- a/common/net/sing.go
++++ b/common/net/sing.go
+@@ -67,6 +67,10 @@ func closeWrite(writer io.Closer) error {
+ // Relay copies between left and right bidirectionally.
+ // like [bufio.CopyConn] but remove unneeded [context.Context] handle and the cost of [task.Group]
+ func Relay(leftConn, rightConn net.Conn) {
++	relay(leftConn, rightConn, bufio.Copy)
++}
++
++func relay(leftConn, rightConn net.Conn, download func(io.Writer, io.Reader) (int64, error)) {
+ 	defer func() {
+ 		_ = leftConn.Close()
+ 		_ = rightConn.Close()
+@@ -74,7 +78,7 @@ func Relay(leftConn, rightConn net.Conn) {
+ 
+ 	ch := make(chan struct{})
+ 	go func() {
+-		_, err := bufio.Copy(leftConn, rightConn)
++		_, err := download(leftConn, rightConn)
+ 		if err == nil {
+ 			_ = closeWrite(leftConn)
+ 		} else {
 diff --git a/hub/hub.go b/hub/hub.go
 index 29ddd2e61cf56fed59518b60b3d12641ec3016b7..ca3f6cac7d77f60a039eb4f04560e56bb10b8a46 100644
 --- a/hub/hub.go
@@ -590,7 +942,7 @@ index 6d37d4802bfe4e5caef8fc224479a1225c38ab8e..bda4d49938f0275ad90d4e984c6c28d5
  		r.Mount("/proxies", proxyRouter())
  		r.Mount("/group", groupRouter())
 diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
-index 9821fe56e1e54db3efee274440056f1e4e76ee26..f18eb7932db664d17eee9fecc072014be4781631 100644
+index 9821fe56e1e54db3efee274440056f1e4e76ee26..2d9ff0f412da79a1a366a504ee299d5ed8fff001 100644
 --- a/tunnel/tunnel.go
 +++ b/tunnel/tunnel.go
 @@ -215,6 +215,13 @@ func UpdateRules(newRules []C.Rule, newSubRule map[string][]C.Rule, newRuleProvi
@@ -607,3 +959,15 @@ index 9821fe56e1e54db3efee274440056f1e4e76ee26..f18eb7932db664d17eee9fecc072014b
  // Proxies return all proxies
  func Proxies() map[string]C.Proxy {
  	return proxies
+@@ -628,6 +635,11 @@ func handleTCPConn(connCtx C.ConnContext) {
+ 	peekMutex.Lock()
+ 	defer peekMutex.Unlock()
+ 	_ = conn.SetReadDeadline(time.Time{}) // reset
++	// Use the route already selected for this stream, without re-reading the current mode.
++	if runtime.GOOS == "windows" && rule == nil && metadata.SpecialProxy == "" && proxy.Name() == "GLOBAL" {
++		N.RelayGlobal(conn, remoteConn)
++		return
++	}
+ 	handleSocket(conn, remoteConn)
+ }
+ 

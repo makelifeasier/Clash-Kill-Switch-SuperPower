@@ -47,7 +47,7 @@ if ($LASTEXITCODE) { throw 'Could not export the pinned Mihomo sources.' }
 if ($LASTEXITCODE) { throw 'Could not unpack the pinned Mihomo sources.' }
 # The Windows git archive may materialize CRLF. Normalize only the files
 # touched by the patch before requiring context to match exactly.
-foreach ($relative in 'hub\hub.go','hub\route\configs.go','hub\route\rules.go','hub\route\server.go','tunnel\tunnel.go') {
+foreach ($relative in 'hub\hub.go','hub\route\configs.go','hub\route\rules.go','hub\route\server.go','tunnel\tunnel.go','common\net\sing.go') {
     $name = Join-Path $stage $relative
     $source = [IO.File]::ReadAllText($name).Replace([string][char]13 + [char]10, [string][char]10)
     [IO.File]::WriteAllText($name, $source, [Text.UTF8Encoding]::new($false))
@@ -77,6 +77,10 @@ try {
     [void](New-Item -ItemType Directory -Path $env:TEMP)
     & $go test -mod=readonly -tags with_gvisor ./hub/route -run '^TestClashKill' -count=1
     if ($LASTEXITCODE) { throw 'The mode interlock tests failed.' }
+    # Run just our relay tests with the pinned offline module set. The
+    # upstream network test suite has additional test-only dependencies.
+    & $go test -mod=readonly -tags with_gvisor -run '^TestClashKillGlobal' -count=1 ./common/net/sing.go ./common/net/bufconn.go ./common/net/relay_global.go ./common/net/relay_global_test.go
+    if ($LASTEXITCODE) { throw 'The Windows Global TCP relay tests failed.' }
     $binary = Join-Path $stage 'verge-mihomo.exe'
     & $go build -mod=readonly -tags with_gvisor -trimpath -ldflags "-X github.com/metacubex/mihomo/constant.Version=$schema" -o $binary .
     if ($LASTEXITCODE) { throw 'The managed Mihomo x64 build failed.' }

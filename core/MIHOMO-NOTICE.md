@@ -2,7 +2,8 @@
 
 The Windows installer includes a modified MetaCubeX Mihomo core based on
 upstream commit af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0. The modifications
-implement the Global and Rule protection interlock. The patch and Windows
+implement the Global and Rule protection interlock and adaptive TCP download
+buffers for eligible Windows Global connections. The patch and Windows
 build script are included in the project source.
 
 This executable is distributed under the GNU General Public License,
