@@ -673,6 +673,8 @@ namespace MihomoAppGuard
                     case "--disable": return Client("disable", null, Has(args, "--session"));
                     case "--verify-now": return Client("verify-now", null, Has(args, "--session"));
                     case "--get-policy": return Client("get-policy", null, Has(args, "--session"));
+                    case "--launch-isolated":
+                        return LaunchIsolated(args);
                     case "--launch-protected-package":
                         return LaunchProtectedPackage(args);
                     case "--apply":
@@ -740,6 +742,7 @@ namespace MihomoAppGuard
         {
             Console.Error.WriteLine("MihomoAppGuard.exe [--status|--disable|--verify-now|--get-policy] [--session]");
             Console.Error.WriteLine("MihomoAppGuard.exe --apply POLICY.json [--session]");
+            Console.Error.WriteLine("MihomoAppGuard.exe --launch-isolated  (dedicated standard account, installed service)");
             Console.Error.WriteLine("MihomoAppGuard.exe --launch-protected-package PACKAGE_FAMILY [--session] [--interactive] [--lang zh|en]  (ordinary desktop user)");
             Console.Error.WriteLine("MihomoAppGuard.exe --session --parent PID   (tray-bound host; rules end when PID exits)");
             Console.Error.WriteLine("MihomoAppGuard.exe --mode-interlock-resident-on | --mode-interlock-resident-off (elevated)");
@@ -798,6 +801,59 @@ namespace MihomoAppGuard
         {
             internal readonly string Chinese;
             internal LaunchDenied(string english, string chinese) : base(english) { Chinese = chinese; }
+        }
+
+        private static Dictionary<string, object> ReadIsolation(string fingerprint)
+        {
+            // A scheduled probe can overlap either of the two launch checks.
+            // Never accept Checking as Ready, and never retry a revoked decision.
+            var wait = Stopwatch.StartNew();
+            Dictionary<string, object> state, reply;
+            while (true)
+            {
+                string response = AppGuardClient.Send(AppGuardConstants.PipeName, "{\"Command\":\"status\"}", ExePath, 5000, true,
+                    responseTimeoutMs: ReadResponseTimeoutMs);
+                reply = PolicyJson.ParseValue(response) as Dictionary<string, object>;
+                state = LaunchField(reply, "Status") as Dictionary<string, object>;
+                if (!Object.Equals(LaunchField(reply, "Ok"), true) ||
+                    !Object.Equals(LaunchField(state, "StrictState"), "Checking") ||
+                    !Object.Equals(LaunchField(state, "IsolationImageVerified"), true) ||
+                    !Object.Equals(LaunchField(state, "RulesActive"), true) ||
+                    !Object.Equals(LaunchField(state, "Inconsistent"), false) ||
+                    (fingerprint != null && !Object.Equals(fingerprint, LaunchField(state, "PolicyFingerprint"))) ||
+                    wait.ElapsedMilliseconds >= 1500) break;
+                Thread.Sleep(60);
+            }
+            if (!Object.Equals(LaunchField(reply, "Ok"), true) ||
+                !Object.Equals(LaunchField(state, "Hosting"), "Persistent") ||
+                !Object.Equals(LaunchField(state, "StrictState"), "Ready") ||
+                !Object.Equals(LaunchField(state, "RulesState"), "Active") ||
+                !Object.Equals(LaunchField(state, "Inconsistent"), false) ||
+                String.IsNullOrEmpty(LaunchField(state, "PolicyFingerprint") as string) ||
+                (fingerprint != null && !Object.Equals(fingerprint, LaunchField(state, "PolicyFingerprint"))))
+                throw new PolicyException("Isolation is not ready or the policy has changed.");
+            foreach (string field in new[] { "PolicyEnabled", "StrictExit", "RulesActive", "IdentityVerified",
+                "LaunchPathVerified", "ProxyListenerVerified", "IsolationImageVerified" })
+                if (!Object.Equals(LaunchField(state, field), true))
+                    throw new PolicyException("Isolation check failed: " + field);
+            return state;
+        }
+
+        private static int LaunchIsolated(string[] args)
+        {
+            try
+            {
+                if (args.Length != 1) throw new PolicyException("The isolated launcher accepts no overrides.");
+                var s = ReadIsolation(null);
+                string fingerprint = (string)s["PolicyFingerprint"];
+                return IsolatedLaunch.Run((string)s["IsolationAccountSid"], (string)s["IsolationImagePath"],
+                    (string)s["IsolationImageSha256"], () => ReadIsolation(fingerprint) != null);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("Isolation denied. " + ex.GetType().Name + " " + ex.Message);
+                return 18;
+            }
         }
 
         private static int LaunchProtectedPackage(string[] args)

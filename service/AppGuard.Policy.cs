@@ -65,6 +65,7 @@ namespace MihomoAppGuard
         public bool ProtectSystemDns;
         public List<SelectedIdentity> Applications = new List<SelectedIdentity>();
         public ProtectedProxySettings ProtectedProxy;
+        public IsolationPolicy Isolation;
         public VerificationSettings Verification = new VerificationSettings();
 
         /// <summary>The state of a machine with no policy file: application mode off, global mode untouched.</summary>
@@ -147,9 +148,19 @@ namespace MihomoAppGuard
             if (schema != AppPolicy.CurrentSchema)
                 throw new PolicyException("Unsupported policy SchemaVersion " + schema.ToString(CultureInfo.InvariantCulture) + ".");
 
-            AllowKeys(root, "policy", "SchemaVersion", "Enabled", "ServiceHosting", "ProtectSystemDns", "Applications", "ProtectedProxy", "Verification");
+            AllowKeys(root, "policy", "SchemaVersion", "Enabled", "ServiceHosting", "ProtectSystemDns", "Applications", "ProtectedProxy", "Verification", "Isolation");
             var p = new AppPolicy();
             p.Enabled = ReadBool(Require(root, "Enabled"), "Enabled");
+            object isolation;
+            if (root.TryGetValue("Isolation", out isolation))
+            {
+                var o = ReadObject(isolation, "Isolation");
+                AllowKeys(o, "Isolation", "AccountSid", "ImageSha256");
+                p.Isolation = new IsolationPolicy {
+                    AccountSid = ReadString(Require(o, "AccountSid"), "AccountSid"),
+                    ImageSha256 = ReadString(Require(o, "ImageSha256"), "ImageSha256")
+                };
+            }
             object hosting;
             p.ServiceHosting = root.TryGetValue("ServiceHosting", out hosting) ? ReadBool(hosting, "ServiceHosting") : true;
             object dns;
@@ -254,6 +265,10 @@ namespace MihomoAppGuard
             var root = new Dictionary<string, object>();
             root["SchemaVersion"] = AppPolicy.CurrentSchema;
             root["Enabled"] = p.Enabled;
+            if (p.Isolation != null)
+                root["Isolation"] = new Dictionary<string, object> {
+                    { "AccountSid", p.Isolation.AccountSid }, { "ImageSha256", p.Isolation.ImageSha256 }
+                };
             root["ServiceHosting"] = p.ServiceHosting;
             if (p.ProtectSystemDns) root["ProtectSystemDns"] = true;
             var apps = new List<object>();
@@ -439,6 +454,7 @@ namespace MihomoAppGuard
             if (p.SchemaVersion != AppPolicy.CurrentSchema) throw new PolicyException("Unsupported schema.");
             var warnings = new List<string>();
             if (!p.Enabled) return warnings;
+            if (p.Isolation != null) p.Isolation.Validate(p);
             if (p.ProtectSystemDns && !p.ServiceHosting)
                 throw new PolicyException("System DNS protection requires service hosting.");
 

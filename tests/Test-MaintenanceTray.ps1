@@ -20,7 +20,7 @@ $updateItem = [Windows.Forms.ToolStripMenuItem]::new()
 $checkUpdateBtn = [Windows.Forms.Button]::new()
 $progressLabel = [Windows.Forms.Label]::new()
 $textPrimary = [Drawing.Color]::Black
-$appVersion = '1.10.0'
+$appVersion = '2.0.0'
 . Import-Block '$repoReleasesUrl = ' '$restartItem.Add_Click('
 . Import-Block 'function Complete-MaintenanceRequest' '$modeTimer = [Windows.Forms.Timer]::new()'
 $maintenanceRequest = Join-Path ([IO.Path]::GetTempPath()) ('cks-' + [guid]::NewGuid().ToString('N'))
@@ -76,7 +76,7 @@ function Test-Reply([bool]$expectExit, [string]$command = 'close', [bool]$expect
 }
 try {
     $releaseQuery = { param($version) Start-Sleep -Milliseconds 450; "v$version" }
-    foreach ($outcome in 'v1.10.0','failure') {
+    foreach ($outcome in 'v2.0.0','failure') {
         $elapsed = [Diagnostics.Stopwatch]::StartNew()
         & $checkUpdateAction
         $first = $updatePending.Pipeline

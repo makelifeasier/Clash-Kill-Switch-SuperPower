@@ -805,6 +805,7 @@ namespace MihomoAppGuard
         {
             uint flags = (temporary ? 0 : PersistentFlag) | (expected.Action == PlanAction.Block ? ClearActionRight : 0);
             if (filter.Sublayer != ProductKeys.PersistentSublayer || filter.Layer != LayerKey(expected.Layer) ||
+                filter.Weight.Type != TypeUint8 || filter.Weight.Data.ToInt64() != expected.Weight ||
                 filter.Action.Type != (expected.Action == PlanAction.Permit ? ActionPermit : ActionBlock) ||
                 (filter.Flags & (PersistentFlag | ClearActionRight | FilterFlagDisabled)) != flags ||
                 filter.ProviderKey == IntPtr.Zero || (Guid)Marshal.PtrToStructure(filter.ProviderKey, typeof(Guid)) != ProductKeys.PersistentProvider ||
@@ -818,6 +819,12 @@ namespace MihomoAppGuard
                     PlanCondition target = expected.Conditions[i];
                     var c = (Condition)Marshal.PtrToStructure(IntPtr.Add(filter.Conditions, i * size), typeof(Condition));
                     if (c.Field != FieldKey(target.Field) || c.Value.Data == IntPtr.Zero) return false;
+                    if (target.Field == PlanField.AccountSid)
+                    {
+                        if (c.Match != MatchEqual || c.Value.Type != TypeSecurityDescriptor ||
+                            !System.Linq.Enumerable.SequenceEqual(ReadBlob(c.Value.Data), IsolationPolicy.Descriptor(target.Tag))) return false;
+                        continue;
+                    }
                     // ReadInstalledFilter also checks the identity, tag and DNS blobs.
                     if (target.IdentitySlot >= 0 || target.Field == PlanField.DnsClient || target.Field == PlanField.PackageTag) continue;
                     Condition required = ToNative(target, null, native);
@@ -1044,6 +1051,8 @@ namespace MihomoAppGuard
         {
             switch (c.Field)
             {
+                case PlanField.AccountSid:
+                    return Cond(FieldUserId, MatchEqual, TypeSecurityDescriptor, AllocBlob(IsolationPolicy.Descriptor(c.Tag), native));
                 case PlanField.PackageTag:
                     return Cond(FieldUserId, MatchEqual, TypeSecurityDescriptor, AllocBlob(PackageTagDescriptor(c.Tag), native));
                 case PlanField.DnsClient:
@@ -1119,6 +1128,7 @@ namespace MihomoAppGuard
                 case PlanField.AppId: return FieldAppId;
                 case PlanField.PackageSid: return FieldPackageId;
                 case PlanField.PackageTag:
+                case PlanField.AccountSid:
                 case PlanField.DnsClient: return FieldUserId;
                 case PlanField.LoopbackFlag: return FieldFlags;
                 case PlanField.Protocol: return FieldProtocol;

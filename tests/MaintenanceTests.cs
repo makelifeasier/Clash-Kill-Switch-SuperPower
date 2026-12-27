@@ -315,15 +315,16 @@ namespace MihomoKillSwitchSetup
             Program.RequireAppUpgrade(old, old.Item1, old.Item2);
             Reject<InvalidOperationException>(() => Program.RequireAppUpgrade(old, old.Item1 + "2", old.Item2), "Different target");
             Reject<InvalidOperationException>(() => Program.RequireAppUpgrade(old, old.Item1, "1.6.9"), "Installation changed");
-            Reject<InvalidOperationException>(() => Program.RequireAppUpgrade(Tuple.Create(old.Item1, "1.10.0"), old.Item1, "1.10.0"), "Repair as upgrade");
+            Reject<InvalidOperationException>(() => Program.RequireAppUpgrade(Tuple.Create(old.Item1, "2.0.0"), old.Item1, "2.0.0"), "Repair as upgrade");
             Reject<InvalidOperationException>(() => Program.RequireAppUpgrade(Tuple.Create<string,string>(null, null), null, null), "Upgrade without install");
             Need(Program.IsUpgrade("1.7.0"), "Older version");
-            Need(Program.IsUpgrade("1.9.0"), "Previous version");
-            Need(!Program.IsUpgrade("1.10.0"), "Same version");
-            Reject<InvalidOperationException>(() => Program.IsUpgrade("2.0.0"), "Downgrade");
+            Need(Program.IsUpgrade("1.9.0"), "Earlier release");
+            Need(Program.IsUpgrade("1.10.0"), "Previous stable version");
+            Need(!Program.IsUpgrade("2.0.0"), "Same version");
+            Reject<InvalidOperationException>(() => Program.IsUpgrade("2.0.1"), "Downgrade");
             Reject<InvalidOperationException>(() => Program.IsUpgrade(null), "No registered version");
             Need(!Program.IsInstalledCopy(@"C:\temp\Uninstall.exe", @"C:\Program Files\Example"), "Name-only uninstall");
-            foreach (string version in new string[] { null, "1.7.0", "1.10.0" })
+            foreach (string version in new string[] { null, "1.7.0", "2.0.0" })
             using (var form = new SetupForm(Tuple.Create(version == null ? null : @"C:\Program Files\Example", version)))
             {
                 var controls = new List<Button>();

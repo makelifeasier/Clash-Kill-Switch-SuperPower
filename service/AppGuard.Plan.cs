@@ -10,7 +10,7 @@ namespace MihomoAppGuard
 {
     public enum PlanLayer { ConnectV4, ConnectV6, RecvAcceptV4, RecvAcceptV6, ListenV4, ListenV6, BindV4, BindV6 }
     public enum PlanAction { Permit, Block }
-    public enum PlanField { AppId, RemoteAddressV4, RemoteAddressV6, RemotePort, LocalPort, Protocol, LoopbackFlag, PackageSid, DnsClient, PackageTag }
+    public enum PlanField { AppId, RemoteAddressV4, RemoteAddressV6, RemotePort, LocalPort, Protocol, LoopbackFlag, PackageSid, DnsClient, PackageTag, AccountSid }
     public enum Hosting { Persistent, Session }
 
     public sealed class PlanCondition
@@ -239,6 +239,20 @@ namespace MihomoAppGuard
                 Add(plan, hosting, PlanIdentityKind.ProtectedProxy, 2, 8, PlanLayer.RecvAcceptV4, PlanAction.Permit, 15, "dedicated DNS loopback receive owner",
                     App(proxyId), Loop(), dnsPort);
             }
+            // Persistent SID fences cover all images using this token, including new helpers.
+            // A temporary loopback exception must match both the selected image and the SID.
+            if (policy.Isolation != null)
+            {
+                policy.Isolation.Validate(policy);
+                var user = new PlanCondition { Field = PlanField.AccountSid, Tag = policy.Isolation.AccountSid };
+                foreach (var f in plan.Filters)
+                    if (f.Action == PlanAction.Permit && f.Conditions.Exists(c => c.IdentitySlot == 0))
+                        f.Conditions.Add(user);
+                int slot = 0;
+                foreach (var layer in new[] { PlanLayer.ConnectV4, PlanLayer.ConnectV6, PlanLayer.RecvAcceptV4, PlanLayer.RecvAcceptV6 })
+                    Add(plan, hosting, PlanIdentityKind.Selected, ProductKeys.MaxSlots - 1, slot++, layer, PlanAction.Block,
+                        12, "isolated account default deny " + layer, user);
+            }
             if (policy.Verification.StrictExit)
             {
                 if (hosting != Hosting.Persistent) throw new PolicyException("Strict exit protection requires the service.");
@@ -324,6 +338,14 @@ namespace MihomoAppGuard
                             throw new InvalidOperationException("Unsafe package tag permit: " + f.Name);
                         hasApp = true;
                     }
+                    if (c.Field == PlanField.AccountSid)
+                    {
+                        if (plan.Hosting != Hosting.Persistent || !IsolationPolicy.ValidSid(c.Tag) ||
+                            (f.Action == PlanAction.Permit && (!plan.LeasePermits.Contains(f) ||
+                            !f.Conditions.Exists(x => x.Field == PlanField.AppId && x.IdentitySlot == 0))))
+                            throw new InvalidOperationException("Unsafe account filter.");
+                        hasApp = true;
+                    }
                     if (c.Field == PlanField.DnsClient)
                     {
                         if (!plan.ProtectSystemDns || (f.Layer != PlanLayer.ConnectV4 && f.Layer != PlanLayer.ConnectV6))
@@ -361,6 +383,7 @@ namespace MihomoAppGuard
         public bool Loopback;
         public bool DnsClient;
         public string PackageTag;
+        public string AccountSid;
     }
 
     public enum SimVerdict { NoMatch, Permit, Block }
@@ -391,6 +414,7 @@ namespace MihomoAppGuard
                 {
                     case PlanField.AppId:
                     case PlanField.PackageSid: if (req.IdentitySlot != c.IdentitySlot) return false; break;
+                    case PlanField.AccountSid: if (req.AccountSid != c.Tag) return false; break;
                     case PlanField.PackageTag: if (req.PackageTag != c.Tag) return false; break;
                     case PlanField.DnsClient: if (!req.DnsClient) return false; break;
                     case PlanField.LoopbackFlag: if (!req.Loopback) return false; break;

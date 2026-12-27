@@ -10,6 +10,7 @@ $appState = @{
     Steps         = [System.Collections.Generic.Queue[hashtable]]::new()
     SessionHost   = $null      # session host started by this tray
     AppliedForm   = $null
+    ActiveIsolationSid = $null
     PendingForm   = $null
     PendingFile   = $null
     WasSession    = $false
@@ -174,7 +175,7 @@ $appLaunchHint.Text = T '请先退出所选应用。规则确认前，已有连�
 $appStatusCard.Controls.Add($appLaunchHint)
 
 $appEditCard = [Windows.Forms.Panel]::new()
-$appEditCard.SetBounds(14, 303, 520, 612)
+$appEditCard.SetBounds(14, 303, 520, 650)
 Set-CardChrome $appEditCard
 $appPanel.Controls.Add($appEditCard)
 
@@ -294,6 +295,36 @@ $strictHint.ForeColor = $textMuted
 $strictHint.Text = T '需 TCP 首跳、预期 IP 和两个不同域名的 HTTPS 回显地址。业务 URL 必须由实际业务域名返回来源 IP。每秒尝试核验，许可 3 秒过期。分流时其他目标出口可能不同。隔离时暂停受保护的系统 DNS，两轮匹配后恢复。' 'TCP hop and expected IP required. Use HTTPS IP echoes on two hosts, one on the actual business domain. Other routes may differ. Checks target 1s, expiry 3s. Isolation pauses protected DNS until two matches.'
 $appEditCard.Controls.Add($strictHint)
 
+$chkShowIsolation = [Windows.Forms.CheckBox]::new()
+$chkShowIsolation.SetBounds(14, 612, 490, 26)
+$chkShowIsolation.Text = T '显示专用账户隔离设置（可选）' 'Show dedicated account isolation settings (optional)'
+$appEditCard.Controls.Add($chkShowIsolation)
+$appIsolationHint = [Windows.Forms.Label]::new()
+$appIsolationHint.SetBounds(14, 648, 490, 158)
+$appIsolationHint.ForeColor = $textMuted
+$appIsolationHint.Text = T '账户隔离（可选，留空不启用）。仅支持服务托管、严格双站和单个 Win32 主程序。请先准备专用普通本地账户，工具不会创建账户。该账户默认全部禁网，只有主程序可用受保护代理，其他账户的同一程序也将被阻断。请在专用账户下运行 MihomoAppGuard.exe --launch-isolated。授权时文件只读锁定，升级后须重新核对并填写 SHA-256。' 'Optional isolation. Leave both fields blank to skip. Requires service hosting, strict dual checks and one Win32 app. Supply an existing dedicated local standard account. All its traffic is blocked except this app via the protected proxy. Other users lose access from this app. Run MihomoAppGuard.exe --launch-isolated as that user. The image is locked read-only while authorized. Recheck SHA-256 manually after updates.'
+$appEditCard.Controls.Add($appIsolationHint)
+$appSidBox = New-AppField (T '专用账户 SID' 'Dedicated user SID') 812 24
+$appDigestBox = New-AppField (T '主程序 SHA-256' 'App SHA-256') 842 24
+$chkDedicatedAccount = [Windows.Forms.CheckBox]::new()
+$chkDedicatedAccount.SetBounds(14, 872, 490, 26)
+$chkDedicatedAccount.Text = T '我确认仅此程序使用该账户，已独立核对 SHA-256。' 'I verified SHA-256 and this account is not shared.'
+$appEditCard.Controls.Add($chkDedicatedAccount)
+
+$appIsolationFields = @($appEditCard.Controls | Where-Object { $_.Top -gt $chkShowIsolation.Bottom })
+function Update-IsolationFields {
+    $hasData = !!($appSidBox.Text -or $appDigestBox.Text)
+    if ($hasData) { $chkShowIsolation.Checked = $true }
+    $chkShowIsolation.Enabled = !$appState.Busy -and !$hasData
+    $last = if ($chkShowIsolation.Checked) { $chkDedicatedAccount } else { $chkShowIsolation }
+    $appEditCard.Height = $last.Bottom + [int](12 * $appEditCard.Width / 520.0)
+    foreach ($field in $appIsolationFields) { $field.Visible = $chkShowIsolation.Checked }
+}
+$chkShowIsolation.Add_CheckedChanged({ Update-IsolationFields })
+$appSidBox.Add_TextChanged({ $chkDedicatedAccount.Checked = $false; Update-IsolationFields })
+$appDigestBox.Add_TextChanged({ $chkDedicatedAccount.Checked = $false; Update-IsolationFields })
+Update-IsolationFields
+
 $appApplyBtn = [Windows.Forms.Button]::new()
 $appApplyBtn.SetBounds(14, 7, 128, 32)
 $appApplyBtn.Text = T '应用' 'Apply'
@@ -331,6 +362,12 @@ $chkAppHosting.Add_CheckedChanged({ Update-AppHostingHint })
 function Load-AppPolicyIntoUi {
     try {
         $p = Read-StoredAppPolicy
+        $appSidBox.Text = "$($p.Isolation.AccountSid)"
+        $appDigestBox.Text = "$($p.Isolation.ImageSha256)"
+        $chkDedicatedAccount.Checked = $false
+        $chkShowIsolation.Checked = !!$p.Isolation
+        $appState.ActiveIsolationSid = if ($p.Enabled) { $appSidBox.Text }
+        $appSidBox.ReadOnly = !!$appState.ActiveIsolationSid
         $appList.Items.Clear()
         $chkPeriodicExit.Checked = $false
         $appState.IntervalSeconds = 300
@@ -421,7 +458,7 @@ function Build-AppPolicyFromUi {
         throw (T '请先退出旧版受保护应用，按迁移说明关闭旧策略。Claude 由独立专项程序管理。' 'Quit protected apps and disable the legacy policy before migration. Use the separate Claude protection app.')
     }
     if ($appObserverBox.Text.Trim()) { $verification.ObserverUrl = $appObserverBox.Text.Trim() }
-    [ordered]@{
+    $policy = [ordered]@{
         SchemaVersion  = 1
         Enabled        = $chkAppEnable.Checked
         ServiceHosting = $chkAppHosting.Checked
@@ -435,6 +472,63 @@ function Build-AppPolicyFromUi {
         }
         Verification   = $verification
     }
+    $sid = $appSidBox.Text.Trim()
+    $digest = $appDigestBox.Text.Trim()
+    if ($appState.ActiveIsolationSid -and (!$policy.Enabled -or $sid -cne $appState.ActiveIsolationSid -or !$digest)) {
+        throw (T '请先使用“关闭应用保护”再移除或更换隔离账户。' 'Use Disable before removing or changing the isolation account.')
+    }
+    if ($sid -or $digest) {
+        if (!$policy.Enabled -or !$policy.ServiceHosting -or !$verification.StrictExit -or !$verification.BusinessHost -or
+            $apps.Count -ne 1 -or $apps[0].Role -ne 'Application' -or $apps[0].Path -notmatch '^[A-Za-z]:\\.+\.exe$') {
+            throw (T '账户隔离须开启应用保护、服务托管和严格双站核验，只选一个 Win32 主程序。' 'Enable protection, service hosting and strict dual checks. Select one Win32 application only.')
+        }
+        if ($sid -cnotmatch '^S-1-5-21-(?:[0-9]+-){3}[1-9][0-9]{3,9}$' -or
+            ([Security.Principal.SecurityIdentifier]::new($sid)).Value -cne $sid -or $digest -notmatch '^[A-Fa-f0-9]{64}$') {
+            throw (T '请填写专用本地用户 SID 和 64 位十六进制 SHA-256。' 'Enter a dedicated local user SID and a 64-digit hexadecimal SHA-256.')
+        }
+        $policy.Isolation = [ordered]@{ AccountSid = $sid; ImageSha256 = $digest }
+    }
+    return $policy
+}
+
+# Resolve the local account only on an explicit Apply. Form loading and comparisons stay side-effect free.
+function Get-IsolationAccountFacts([string]$sid) {
+    $user = Microsoft.PowerShell.LocalAccounts\Get-LocalUser -SID $sid -ErrorAction Stop
+    # UAC may have started the tray as a different administrator. Exclude the desktop owner too.
+    $sessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    $owners = @(Get-Process -Name explorer -IncludeUserName -ErrorAction Stop |
+        Where-Object { $_.SessionId -eq $sessionId } | ForEach-Object { $_.UserName })
+    if (!$owners.Count -or $owners -contains $null -or $owners -contains '') {
+        throw (T '无法确认当前桌面账户，已取消应用。' 'Cannot verify the desktop account. Apply canceled.')
+    }
+    $admins = @(Microsoft.PowerShell.LocalAccounts\Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop)
+    $current = [Security.Principal.WindowsIdentity]::GetCurrent()
+    try {
+        return @{ Name = $user.Name; Sid = $user.SID.Value; Enabled = $user.Enabled
+            Local = "$($user.PrincipalSource)" -eq 'Local'
+            Current = $current.User.Value -eq $sid -or $owners -contains "$([Environment]::MachineName)\$($user.Name)"
+            Admin = $sid -in @($admins | ForEach-Object { $_.SID.Value }) }
+    } finally { $current.Dispose() }
+}
+
+function Confirm-AppIsolation($policy) {
+    if (!$policy.Isolation) { return $true }
+    if (!$chkDedicatedAccount.Checked) {
+        throw (T '禁止使用共享账户。请先确认专用账户和主程序摘要。' 'Shared accounts are unsafe. Confirm exclusive use and verify the digest first.')
+    }
+    $sid = $policy.Isolation.AccountSid
+    $account = Get-IsolationAccountFacts $sid
+    if (!$account.Name -or $account.Sid -cne $sid -or !$account.Enabled -or !$account.Local -or
+        $account.Current -ne $false -or $account.Admin -ne $false) {
+        throw (T '只能使用已启用的其他本地普通账户。不能使用本人或管理员账户。' 'Choose a different enabled local standard user. Your account and administrators are not allowed.')
+    }
+    $msg = T '此账户默认全账户禁网，只有下列程序能通过受保护代理联网。其他用户运行同一程序也会被阻断。确认应用？' 'This blocks the entire account except the app below through the protected proxy. The same app is blocked for other users. Apply?'
+    $msg += [Environment]::NewLine + (@($account.Name, $sid, $policy.Applications[0].Path, $policy.Isolation.ImageSha256) -join [Environment]::NewLine)
+    return Show-AppIsolationPrompt $msg
+}
+
+function Show-AppIsolationPrompt([string]$message) {
+    return [Windows.Forms.MessageBox]::Show($message, $appName, 'YesNo', 'Warning', 'Button2') -eq 'Yes'
 }
 
 function Get-SelectedApps {
@@ -653,6 +747,13 @@ function Format-AppStatus($reply, [string]$fallback) {
     if (!$s.PolicyEnabled) {
         $lines += T '应用保护未开启。全局保护不受影响。' 'Application Protection is off. Global Protection is unaffected.'
     } else {
+        if ($appState.ActiveIsolationSid -and $s.IsolationAccountSid -cne $appState.ActiveIsolationSid) {
+            $lines += T '当前服务未确认已配置的隔离账户。' 'The service has not confirmed the configured isolation account.'
+        }
+        if ($s.IsolationAccountSid) {
+            $imageState = if ($s.IsolationImageVerified -is [bool] -and $s.IsolationImageVerified) { T '主程序已核验' 'image verified' } else { T '主程序未确认，请核对 SHA-256' 'image unconfirmed, check SHA-256' }
+            $lines += (T '隔离账户 ' 'Isolated user ') + "$($s.IsolationAccountSid)  $imageState"
+        }
         if ($s.LegacySpecializedPolicy) {
             $lines += T '发现旧版专项策略。请退出相关应用并按迁移说明操作。' 'Legacy policy detected. Close the apps and follow the migration guide.'
         }
@@ -712,7 +813,8 @@ function Format-AppStatus($reply, [string]$fallback) {
 function Update-AppButtons {
     $available = Get-AppGuardAvailable
     $busy = $appState.Busy
-    foreach ($field in @($chkAppEnable, $chkAppHosting, $chkSystemDns, $chkStrictExit, $appProxyExeBox, $appProxyCfgBox, $appPortBox, $appHopsBox, $appObserverBox, $appExitBox)) { $field.Enabled = !$busy }
+    Update-IsolationFields
+    foreach ($field in @($chkAppEnable, $chkAppHosting, $chkSystemDns, $chkStrictExit, $appProxyExeBox, $appProxyCfgBox, $appPortBox, $appHopsBox, $appObserverBox, $appExitBox, $appSidBox, $appDigestBox, $chkDedicatedAccount)) { $field.Enabled = !$busy }
     $chkPeriodicExit.Enabled = !$busy -and !$chkStrictExit.Checked
     $appCrossBox.Enabled = !$busy -and $chkStrictExit.Checked
     foreach ($b in @($appApplyBtn, $appVerifyBtn, $appLaunchBtn, $appDisableBtn, $appRefreshBtn, $appAddBtn, $appAddHelperBtn, $appRemoveBtn)) { $b.Enabled = $available -and !$busy }
@@ -775,7 +877,12 @@ $appAddHelperBtn.Add_Click({
     $dlg.Filter = 'Programs (*.exe)|*.exe'
     try { if ($dlg.ShowDialog($form) -eq 'OK') { [void]$appList.Items.Add("Helper|$($dlg.FileName)") } } finally { $dlg.Dispose() }
 })
-$appRemoveBtn.Add_Click({ if ($appList.SelectedIndex -ge 0) { $appList.Items.RemoveAt($appList.SelectedIndex) } })
+$appRemoveBtn.Add_Click({
+    if ($appList.SelectedIndex -ge 0) {
+        $chkDedicatedAccount.Checked = $false
+        $appList.Items.RemoveAt($appList.SelectedIndex)
+    }
+})
 $appRefreshBtn.Add_Click({ Request-AppStatus })
 $chkAppEnable.Add_Click({ if ($chkAppEnable.Checked) { Show-RunningWarning @(Get-SelectedApps) } })
 $appLaunchBtn.Add_Click({ Start-ChatGPTSafely })
@@ -785,7 +892,7 @@ $appVerifyBtn.Add_Click({
 })
 
 $appDisableBtn.Add_Click({
-    $msg = T '关闭应用保护会移除所选程序的出站限制，它们将可以直接联网。确定关闭吗？' 'Disabling Application Protection removes the restrictions on the selected programs; they will be able to connect directly. Disable?'
+    $msg = T '关闭应用保护会移除所选程序的出站限制，它们将可以直接联网。若已启用账户隔离，也将解除该账户的禁网限制。确定关闭吗？' 'Disabling Application Protection removes the restrictions on the selected programs; they will be able to connect directly. This also removes any account isolation. Disable?'
     if ([Windows.Forms.MessageBox]::Show($msg, $appName, 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
     $a = @('--disable'); if ($appState.LastSource -eq 'session') { $a += '--session' }
     Start-AppGuardStep $a (T '正在关闭应用保护…' 'Disabling Application Protection...') {
@@ -793,6 +900,9 @@ $appDisableBtn.Add_Click({
         $reply = ConvertFrom-AppGuardReply $r.Output
         if ($r.ExitCode -eq 0) {
             $chkAppEnable.Checked = $false
+            $appState.ActiveIsolationSid = $null
+            $appSidBox.ReadOnly = $false
+            $chkDedicatedAccount.Checked = $false
             if ($appState.LastSource -eq 'session') { Stop-AppSessionHost; $appState.LastSource = 'service' }
             Show-ActionStage (T '应用保护已关闭。' 'Application Protection disabled.')
         } else {
@@ -807,7 +917,12 @@ function Complete-AppApply($r) {
     if ($appState.PendingFile) { Remove-Item -LiteralPath $appState.PendingFile -Force -ErrorAction SilentlyContinue }
     if ($r.ExitCode -eq 0) {
         $appState.AppliedForm = $appState.PendingForm
-        $msg = if ($reply.Status.StrictExit -and ($reply.Status.StrictObserverCount -ne 2 -or $reply.Status.StrictReason -eq 'BusinessCheckRequired')) {
+        $appState.ActiveIsolationSid = $appSidBox.Text.Trim()
+        $appSidBox.ReadOnly = !!$appState.ActiveIsolationSid
+        $chkDedicatedAccount.Checked = $false
+        $msg = if ($appState.ActiveIsolationSid -and ($reply.Status.IsolationAccountSid -cne $appState.ActiveIsolationSid -or $reply.Status.IsolationImageVerified -isnot [bool] -or !$reply.Status.IsolationImageVerified)) {
+            T '账户隔离或主程序未确认，请检查服务版本、账户和 SHA-256。' 'Isolation or image unconfirmed. Check the service version, account and SHA-256.'
+        } elseif ($reply.Status.StrictExit -and ($reply.Status.StrictObserverCount -ne 2 -or $reply.Status.StrictReason -eq 'BusinessCheckRequired')) {
             T '未确认双站核验。请检查服务版本和业务回显地址。' 'Two checks unconfirmed. Check the service version and business IP echo URL.'
         } elseif ($reply.Status.StrictExit -and $reply.Status.StrictState -ne 'Ready') {
             T '严格出口保护尚未就绪。请查看状态并等待确认。' 'Strict protection is not ready. Wait for confirmation and check status.'
@@ -831,6 +946,7 @@ function Complete-AppApply($r) {
 $appApplyBtn.Add_Click({
     try {
         $policy = Build-AppPolicyFromUi
+        if (!(Confirm-AppIsolation $policy)) { return }
         $appState.PendingForm = $policy | ConvertTo-Json -Depth 8 -Compress
         $appState.PendingFile = Write-PendingPolicy $policy
     } catch {

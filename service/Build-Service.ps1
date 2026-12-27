@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path (Split-Path -Parent $PSScriptRoot) 'build' }
 $sources = @(
     'AppGuard.Policy.cs', 'AppGuard.Plan.cs', 'AppGuard.Wfp.cs', 'AppGuard.Net.cs',
-    'AppGuard.Strict.cs', 'AppGuard.Ownership.cs',
+    'AppGuard.Isolation.cs', 'AppGuard.IsolatedLaunch.cs', 'AppGuard.Strict.cs', 'AppGuard.Ownership.cs',
     'AppGuard.RestrictedProxy.cs', 'AppGuard.Verify.cs', 'AppGuard.Ipc.cs', 'AppGuard.Engine.cs', 'AppGuard.SystemDns.cs', 'AppGuard.PackageTagPolicy.cs', 'AppGuard.PackageProcessTags.cs', 'AppGuard.Service.cs'
 ) | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $sources += Join-Path (Split-Path -Parent $PSScriptRoot) 'KillSwitch.cs'

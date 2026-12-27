@@ -38,6 +38,10 @@ namespace MihomoAppGuard.Tests
                 Run("identity: protected package launch gate", PackageLaunchGate);
                 Run("engine: block selected apps before proxy checks", EarlyBlockBeforeProxy);
                 Run("strict: settings and persistent rule scope", StrictPolicyAndScope);
+                Run("isolation: policy format and fingerprints", IsolationFormat);
+                Run("isolation: old settings cannot replace retained account filters", IsolationRestore);
+                Run("isolation: initial and persistent account blocks", IsolationBlocks);
+                Run("isolation: leased image and account intersection", IsolationLease);
                 Run("strict: native filter lifetime and readback", StrictNativeReadback);
                 Run("strict: Windows DNS closes with the lease", StrictDns);
                 Run("exit: opt-in scheduling, advisory failures and manual verification", OptionalExit);

@@ -52,7 +52,7 @@ def files():
         require(path.is_file() and path.resolve() == path and ROOT in path.resolve().parents
                 and "\\" not in name and ":" not in name and ".." not in name.split("/")
                 and not name.startswith("/") and not path.is_symlink(), f"Unsafe file: {name}")
-        if name.startswith(("installer/", "service/", "privacy/", "core/", "formal/", "tests/")) or "/" not in name:
+        if name.startswith(("installer/", "service/", "privacy/", "core/", "formal/", "tests/", "virtual/")) or "/" not in name:
             if name in ("CHANGELOG.md", "SIGNING.md", "README.zh-CN.md", ".gitignore",
                         "installer/Recovery.md", "installer/使用与应急恢复.md", "core/UPDATES.md"):
                 continue

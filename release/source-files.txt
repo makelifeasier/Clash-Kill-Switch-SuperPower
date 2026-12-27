@@ -89,6 +89,8 @@ release/source-files.txt
 release/version.json
 service/AppGuard.Engine.cs
 service/AppGuard.Ipc.cs
+service/AppGuard.IsolatedLaunch.cs
+service/AppGuard.Isolation.cs
 service/AppGuard.Net.cs
 service/AppGuard.Ownership.cs
 service/AppGuard.PackageProcessTags.cs
@@ -102,6 +104,7 @@ service/AppGuard.SystemDns.cs
 service/AppGuard.Verify.cs
 service/AppGuard.Wfp.cs
 service/Build-Service.ps1
+service/ISOLATION.zh-CN.md
 service/README.md
 tests/Activation-Standby.md
 tests/MaintenanceTests.cs
@@ -140,6 +143,8 @@ tests/guest/GuestProbe.cs
 tests/guest/Invoke-GuestMatrix.ps1
 tests/guest/README.md
 tests/guest/guest-config.example.json
+tests/isolation/LaunchInputs.ps1
+tests/isolation/UiPolicy.ps1
 tests/public/AppProbe.cs
 tests/public/Apps.ps1
 tests/public/Build-Lab.ps1
@@ -174,10 +179,12 @@ tests/public/transport/relay.py
 tests/public/transport/start.sh
 tests/service/AppGuardTests.cs
 tests/service/EarlyBlockTests.cs
+tests/service/IsolationTests.cs
 tests/service/ResidentBrokerTests.cs
 tests/service/RestrictedProxyProbe.cs
 tests/service/StrictExitTests.cs
 tests/service/probe/main.go
+tests/virtual/Test-VirtualIsolation.ps1
 tools/Build-CoreCandidate.ps1
 tools/New-CoreArchive.ps1
 tools/Sign-AppUpdate.ps1
@@ -191,3 +198,5 @@ tools/Write-BuildRecord.ps1
 tools/distribution.py
 tools/test_distribution.py
 tools/test_release_documents.py
+virtual/README.zh-CN.md
+virtual/VirtualIsolation.psm1

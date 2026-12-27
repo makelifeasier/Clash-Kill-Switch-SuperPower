@@ -126,6 +126,10 @@ namespace MihomoAppGuard
                 throw new PolicyException("Strict isolation is unconfirmed. Keep the existing rules and retry after isolation succeeds.");
         }
 
+        // Keep the verified bytes pinned for the entire grant, including direct
+        // launches of the same image outside the cooperative CLI.
+        private System.IO.FileStream isolatedImage;
+
         private void IsolateLocked(string why)
         {
             // A damaged base can also expose the proxy before the first lease.
@@ -191,6 +195,11 @@ namespace MihomoAppGuard
                 {
                     if (!((IVerificationLease)executor).PermitsAbsent(effectivePlan))
                         throw new InvalidOperationException("Strict permit still present.");
+                    if (isolatedImage != null)
+                    {
+                        isolatedImage.Dispose();
+                        isolatedImage = null;
+                    }
                     if (record) isolationConfirmedAt = Stopwatch.GetTimestamp();
                 }
                 catch (Exception ex)
@@ -273,6 +282,12 @@ namespace MihomoAppGuard
         private string VerifyStrictEvidence(AppPolicy policy, RulePlan plan, IList<byte[]> ids)
         {
             if (OwnershipConflicts(policy).Count > 0) return "OwnershipConflict";
+            if (policy.Isolation != null)
+            {
+                // Re-evaluate membership outside the policy lock on each successful round.
+                try { IsolationPolicy.RequireLocalAccount(policy.Isolation.AccountSid); }
+                catch { return "IsolationAccountChanged"; }
+            }
             for (int i = 0; i < plan.Identities.Count; i++)
             {
                 PlanIdentity identity = plan.Identities[i];
@@ -566,6 +581,37 @@ namespace MihomoAppGuard
                     }
                     if (!leased && successfulChecks >= StrictMatches)
                     {
+                        if (p.Isolation != null)
+                        {
+                            try
+                            {
+                                isolatedImage = p.Isolation.LockImage(p.Applications[0].Path);
+                            }
+                            catch
+                            {
+                                IsolateLocked("IsolationImageMismatch");
+                                return;
+                            }
+                            try
+                            {
+                                if (options.RequireClosed != null)
+                                    options.RequireClosed(plan.Identities.GetRange(0, 1));
+                            }
+                            catch
+                            {
+                                isolatedImage.Dispose();
+                                isolatedImage = null;
+                                IsolateLocked("CloseIsolatedImage");
+                                return;
+                            }
+                            if (!Fresh())
+                            {
+                                isolatedImage.Dispose();
+                                isolatedImage = null;
+                                IsolateLocked("StaleProbe");
+                                return;
+                            }
+                        }
                         secondMatchAt = Stopwatch.GetTimestamp();
                         leased = true; // also revoke if commit succeeded but readback throws
                         ((IVerificationLease)executor).Grant(plan, effectiveAppIds);
@@ -624,6 +670,15 @@ namespace MihomoAppGuard
                 // advertise readiness based on a newer lease and an older, denied proof.
                 bool missingProof = state == "Ready" && !(bool)s["LaunchPathVerified"];
                 if (missingProof) state = "Pending";
+                if (p.Isolation != null)
+                {
+                    bool pinned = current && leased && isolatedImage != null && !isolatedImage.SafeFileHandle.IsClosed;
+                    s["IsolationImageVerified"] = pinned;
+                    s["IsolationAccountSid"] = p.Isolation.AccountSid;
+                    s["IsolationImageSha256"] = p.Isolation.ImageSha256;
+                    s["IsolationImagePath"] = p.Applications[0].Path;
+                    if (state == "Ready" && (!pinned || !(bool)s["IdentityVerified"])) state = "IsolationFailed";
+                }
                 s["StrictState"] = state;
                 if (current)
                 {

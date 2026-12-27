@@ -240,6 +240,10 @@ namespace MihomoAppGuard
             {
                 plan = RulePlanner.Build(stored, hosting, options.ConfigurePackageTag != null);
                 InstalledState st = executor.Inspect(plan);
+                // Never reconstruct a different saved plan over a retained v2 fence.
+                // Leave no effective plan for the self-heal loop to replay.
+                if (!st.Complete && hosting == Hosting.Persistent && executor.ListProductFilters().Any(IsolationPolicy.IsFence))
+                    throw new PolicyException("Account isolation is unconfirmed.");
                 var adopted = new List<byte[]>();
                 for (int i = 0; i < plan.Identities.Count; i++)
                 {
@@ -382,8 +386,8 @@ namespace MihomoAppGuard
                 PolicyFingerprint = "initial-block:" + plan.PolicyFingerprint,
                 Identities = plan.Identities.GetRange(0, selectedCount),
                 Filters = plan.Filters.FindAll(f => f.Action == PlanAction.Block &&
-                    f.Conditions.Count == 1 && f.Conditions[0].IdentitySlot >= 0 &&
-                    f.Conditions[0].IdentitySlot < selectedCount)
+                    f.Conditions.Count == 1 && (f.Conditions[0].Field == PlanField.AccountSid ||
+                    (f.Conditions[0].IdentitySlot >= 0 && f.Conditions[0].IdentitySlot < selectedCount)))
             };
             RulePlanner.AssertInvariants(block);
             return block;
@@ -401,6 +405,11 @@ namespace MihomoAppGuard
                     throw new PolicyException("Existing rules were retained. Resolve the conflict and restart the service to reconcile them, or explicitly disable them.");
                 if (effective.Enabled && ProtectionOwnership.Conflicts(effective, null).Count > 0)
                     throw new PolicyException("Explicitly disable the existing specialized policy before migration.");
+                if (effective.Enabled && effective.Isolation != null &&
+                    (next.Isolation == null || next.Isolation.AccountSid != effective.Isolation.AccountSid ||
+                     next.Applications.Count != 1 || effective.Applications.Count != 1 ||
+                     !String.Equals(effective.Applications[0].Path, next.Applications[0].Path, StringComparison.OrdinalIgnoreCase)))
+                    throw new PolicyException("Explicitly disable isolation before changing its account or target path.");
                 if (effective.Enabled && effective.Verification.StrictExit && (!next.Enabled || !next.Verification.StrictExit ||
                     (effective.Verification.CrossCheckUrl != null && next.Verification.CrossCheckUrl == null)))
                     throw new PolicyException("Explicitly disable strict protection before selecting a weaker policy.");
@@ -408,6 +417,7 @@ namespace MihomoAppGuard
             List<string> newWarnings = PolicyValidator.Validate(next, options.PathFacts);
 
             if (!next.Enabled) { DisableLocked(next); return; }
+            if (next.Isolation != null) IsolationPolicy.RequireLocalAccount(next.Isolation.AccountSid);
             if (next.Verification.StrictExit && (hosting != Hosting.Persistent || !(executor is IVerificationLease)))
                 throw new PolicyException("A persistent service with dynamic permit support is required for strict protection.");
             List<string> conflicts = ProtectionOwnership.Conflicts(next, null);
@@ -466,7 +476,7 @@ namespace MihomoAppGuard
                 bool covered = previousPlan != null && SameIdentities(executor.Inspect(previousPlan), previousIds);
                 for (int i = 0; i < next.Applications.Count; i++)
                 {
-                    if (covered && previousPlan.Identities.Where((item, j) =>
+                    if (next.Isolation == null && covered && previousPlan.Identities.Where((item, j) =>
                         item.Kind == PlanIdentityKind.Selected && previousIds[j].SequenceEqual(ids[i])).Any()) continue;
                     entering.Add(plan.Identities[i]);
                 }
@@ -486,6 +496,8 @@ namespace MihomoAppGuard
                     byte[] installedId;
                     alreadyInstalled = st.InstalledAppIds.TryGetValue(i, out installedId) && installedId.SequenceEqual(ids[i]);
                 }
+                if (!alreadyInstalled && hosting == Hosting.Persistent && executor.ListProductFilters().Any(IsolationPolicy.IsFence))
+                    throw new PolicyException("Existing account fences differ from the saved policy. Retaining isolation.");
             }
             bool previousDns = previousPlan != null && previousPlan.ProtectSystemDns;
             bool initialBlock = false, rulesReplaced = false, routeChanged = false;
@@ -618,6 +630,10 @@ namespace MihomoAppGuard
         /// <summary>Explicit user disable: remove rules first, then record the disabled policy.</summary>
         private void DisableLocked(AppPolicy next)
         {
+            // Do not expose a live isolated image to ordinary networking on disable.
+            // A service stop is separate and leaves the persistent account fence in place.
+            if (effective.Isolation != null && effectivePlan != null && options.RequireClosed != null)
+                options.RequireClosed(effectivePlan.Identities.GetRange(0, 1));
             bool hadSystemDns = effectivePlan != null && effectivePlan.ProtectSystemDns;
             lock (stateGate) hadSystemDns |= effective.ProtectSystemDns;
             if (effectivePlan != null && effectivePlan.LeasePermits.Count != 0) IsolateBeforeMutationLocked("Disabling");

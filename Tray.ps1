@@ -101,7 +101,7 @@ $state = @{
 }
 
 $appName = 'Clash Kill Switch'
-$appVersion = '1.10.0'
+$appVersion = '2.0.0'
 . (Join-Path $PSScriptRoot 'TrayView.ps1')
 if ($CheckInstallation) {
     # No window, tray icon, timers, service requests or scheduled-task changes in setup.

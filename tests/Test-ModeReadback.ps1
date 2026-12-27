@@ -20,7 +20,7 @@ $fixture=[pscustomobject]@{
     ModeProtection=@{Mode="global";Held=$false;Resident=$true};ModeUnavailable=$false
     Session=$null;ActiveSettings=$null
 }
-$report=Get-TrayDiagnosticSummary $fixture '1.10.0'
+$report=Get-TrayDiagnosticSummary $fixture '2.0.0'
 Assert-Status ($report.Contains('Client mode = Rule') -and $report.Contains('Service mode = Global') -and !$report.Contains('private-data')) 'diagnostic whitelist'
 $fixture.ClientMode.Mode="bad private-data"
 $fixture.ModeProtection.Mode="private-data"
