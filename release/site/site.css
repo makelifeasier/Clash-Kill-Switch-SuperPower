@@ -135,3 +135,9 @@ header .case+.safety{margin-top:8px}
 .compare .overview{max-width:87ch;color:var(--muted)}
 .companion dl{margin-bottom:1rem}
 #claude a:last-child{display:block;margin-top:.45rem;font-weight:600}
+
+header h1 span{display:block;color:var(--violet)}
+header .summary strong{color:#fff}
+header .basis{font-size:.9rem;font-weight:650;color:var(--violet);margin:18px 0 0}
+header .basis+.case{margin-top:8px}
+@media(max-width:375px){header h1{font-size:clamp(24px,8vw,30px)}}

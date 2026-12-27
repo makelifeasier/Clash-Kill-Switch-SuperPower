@@ -1,12 +1,17 @@
-# Clash Kill Switch for Windows 11
+# Clash Kill Switch SuperPower
 
 **English** · [简体中文](README.zh-CN.md) · [Website](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/) · [Quick start](#quick-start) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com) · [Guestbook](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)
 
-**Protect the PC, verify individual app exits and control browser privacy from one Windows tray.** Keep split routing or use Global in Clash Verge Rev. Always-on works in both. During a switch, traffic stops until the original proxy, TUN and Windows Filtering Platform (WFP) rules are verified. Routine switches keep Verge and its core running.
+**Keep your routing rules. Block unintended direct connections.**
 
-**Protect a single app separately.** In v2.0.0 you can isolate one Win32 app under a dedicated Windows account. Strict checks show the exit seen by two verification sites. If the upstream routes by destination, other sites may see a different IP. PC protection does not poll public exit sites.
+For the breadth of leak protection it offers Clash users on Windows, **SuperPower is one of the strongest [open-source options we reviewed](#compare-12-tools).** Keep your everyday split routing in Clash Verge Rev and set stricter limits for sensitive apps. Manage the PC, individual apps and browser privacy from one tray.
 
-**Using Claude?** With [optional Claude Desktop Protection integration](#claude-desktop), the companion disconnects its relay if PC protection loses readiness. It rechecks the route before allowing reconnection. Either project also works on its own.
+- **Block first, then switch.** When you switch from Rule to Global, the companion core waits for Windows filtering to take effect. Traffic resumes after proxy and TUN checks. Optional Always-on keeps the PC offline across reboots until protection is ready.
+- **Stop unsupported UDP at the matched proxy.** The updated core rejects the request before a later direct rule can take over. Explicit DIRECT matches still work.
+- **Give sensitive apps their own limits.** Choose dedicated-account isolation and two-site exit checks. Temporary access requires both sites to see the expected exit. Whole-PC protection adds no public IP polling.
+- **Find out what was blocked.** Choose WebRTC and DNS restrictions, then open Diagnostics → Blocks and Protection History for recent attributable blocks and troubleshooting steps.
+
+**Using Claude Desktop?** [Claude Desktop Protection](#claude-desktop) can disconnect its relay when PC protection loses readiness and recheck the route before reconnecting. You can also use the read-only status view while keeping both tools independent.
 
 The v2.0.0 download, checksum and source links apply once that release is published.
 
@@ -151,11 +156,11 @@ Close sensitive apps before restoring ordinary connectivity. Use the tray to dis
 
 ## Compare 12 tools
 
-Our row covers v1.9.0. The other rows link to the source snapshots reviewed on December 16, 2026. Platforms and defaults differ. Consult each project for features outside this table.
+We compared v2.0.0 with the 12 tools below. Our assessment of coverage considers how each tool handles split routing, mode changes, startup blocking, app isolation, browser controls and diagnostics. The linked snapshots were reviewed on December 16, 2026. Platforms and defaults differ. Check each project for capabilities outside the table. We did not measure comparative leak rates.
 
 | Project | Scope | Approach |
 | --- | --- | --- |
-| **Clash Kill Switch** | Clash Verge Rev, whole PC and selected apps | Requests a block before protected configuration changes. Grants temporary app access after exit checks. Supports Always-on in Rule and Global. |
+| **Clash Kill Switch SuperPower** | Windows 11 · Clash Verge Rev | Always-on in Rule and Global, blocking before mode changes and refusal of unsupported UDP. Optional dedicated-account isolation, two-site exit checks, WebRTC and DNS controls. Checks cover only what those two sites see. |
 | [clash-egress-guard](https://github.com/tweetyluckless/clash-egress-guard/blob/cb4cdca848523623bfc5a85c5452cea87353ea2e/README.md) | Clash Verge Rev, whole PC | Pins the exit and rejects UDP in protected mode. Checks the exit when protection resumes and tests a service stop. |
 | [daemon-killer](https://github.com/zhousiru/daemon-killer/blob/6257425febfbe8de2dfa21661b4d819e3d1208e7/README.md) | Clash TUN and physical adapters | Rules survive daemon exit. Windows exempts the core by path and allows DIRECT routing. |
 | [ProxyGauge](https://github.com/ValenLan/ProxyGauge/blob/84e08fe3155a8c98b944eeda3a7eabedec049dac/README.md) | Per Windows user, including ARM64 | Cross-checks multiple IP sources, supports a second exit for diagnostics and retains persistent rules after the UI closes. |

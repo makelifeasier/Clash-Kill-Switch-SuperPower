@@ -1,12 +1,17 @@
-# Clash Kill Switch · Windows 11 上的 Clash 断线保护
+# Clash Kill Switch SuperPower
 
 [English](README.md) · **简体中文** · [官网](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/) · [三步安装](#开始使用) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com) · [留言板](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)
 
-**Clash Verge Rev 的整机断线保护、应用出口核验和浏览器隐私控制，一套工具就能管理。** 规则分流与全局代理都能开启常驻保护。切换时先断流，确认原节点、TUN 和 Windows 筛选平台（WFP）规则就绪后再联网。配套核心就绪后，日常切换无需重启。
+**按你的规则分流，拦住意外直连。**
 
-**按需加强单个应用。** v2.0.0 支持用专用 Windows 账户隔离一个 Win32 程序。严格双站核验只反映两个核验站看到的出口。上游按目标分流时，业务网站可能看到不同的 IP。整机保护不轮询公网出口。
+论 Windows 上的 Clash 防泄漏覆盖面，**SuperPower 是我们对比过的最强开源方案之一。** 你可以保留 Clash Verge Rev 的日常分流，同时为敏感应用单独收紧出口。整机、应用、浏览器，三层防护都能在同一个托盘里管理。[对比 12 款工具 →](#同类项目对比)
 
-**使用 Claude？** [与 Claude Desktop Protection 联动](#claude-专项保护联动)后，整机保护暂未就绪时，专项会断开中继，恢复并复核线路后才允许重连。两款工具也可各自独立使用。
+- **切模式，先断流。** 从规则切到全局，配套核心先等 Windows 过滤规则生效，核对节点和 TUN 后再恢复联网。开启常驻严格保护，重启后也能断网待命。
+- **代理不支持 UDP，就拒绝这次请求。** 新版配套核心不会把它交给后面的直连规则。你明确指定的 DIRECT 仍然有效。
+- **给敏感应用单独设限。** 可选专用账户隔离和双站出口核验。两个核验站都符合预期才临时放行。整机模式不轮询公网出口。
+- **看得见为什么被拦。** 按需限制 WebRTC 和 DNS，到「诊断 → 拦截与保护记录」查看近期可归因的阻断和排查建议。
+
+**使用 Claude Desktop？** [独立专项保护](#claude-专项保护联动)可以跟随整机状态。整机保护未就绪时中继断开，恢复后重新核验线路。你也可以只开启本地状态查看，让两款工具各自运行。
 
 v2.0.0 的下载、校验和源码链接在该版本发布后可用。
 
@@ -208,11 +213,11 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 选型时，先区分两种情况。隧道断开时，防火墙需要拦住意外直连。代理仍在运行但出口变化时，仅检查 TUN 是否在线无法发现差异。
 
-本项目一行按 v1.9.0 更新，其余各行引用 2026 年 12 月 16 日调研的文档快照。各工具的平台和默认设置不同。未列明的能力请以各自文档为准。
+我们将 v2.0.0 与下列 12 款工具对照。首页对防护覆盖面的评价，依据是能否在保留 Clash 分流的同时，兼顾模式切换、开机阻断、应用隔离、浏览器限制和故障诊断。其他项目引用 2026 年 12 月 16 日查阅的公开资料。各工具的平台和默认设置不同，表中未列出的功能请查阅原项目。未在同一环境测量各产品的泄漏率。
 
 | 项目 | 保护对象或工作方式 | 关键动作与取舍 |
 | --- | --- | --- |
-| **Clash Kill Switch** | Clash Verge Rev 整机与指定应用 | 受管核心在受控配置变更前请求阻断。应用严格模式按出口核验结果临时放行。规则与全局都可开启常驻保护。 |
+| **Clash Kill Switch SuperPower** | Windows 11 · Clash Verge Rev | 规则和全局均支持常驻保护。切换前先阻断，代理不支持 UDP 时拒绝回落。可选专用账户隔离、双站核验、WebRTC 与 DNS 限制。核验只反映两站所见的出口。 |
 | [clash-egress-guard](https://github.com/tweetyluckless/clash-egress-guard/blob/cb4cdca848523623bfc5a85c5452cea87353ea2e/README.md) | Clash Verge Rev 整机 | 保护模式固定出口、拒绝 UDP，切回保护时核验出口并做停服务测试。 |
 | [daemon-killer](https://github.com/zhousiru/daemon-killer/blob/6257425febfbe8de2dfa21661b4d819e3d1208e7/README.md) | Clash TUN 与物理网卡 | 防火墙规则在守护进程退出后保留。Windows 按路径豁免核心，保留 DIRECT 分流。 |
 | [ProxyGauge](https://github.com/ValenLan/ProxyGauge/blob/84e08fe3155a8c98b944eeda3a7eabedec049dac/README.md) | 按 Windows 用户保护，支持 ARM64 | 交叉核对多个出口查询源，支持第二出口诊断，界面退出后持久规则仍在。 |

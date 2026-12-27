@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Clash Kill Switch @TAG@｜Clash Verge Rev 规则与全局常驻保护</title>
-  <meta name="description" content="Clash Verge Rev 的 Windows 11 开源断线保护。一键更新、规则与全局常驻保护、应用出口核验、WebRTC 与 IPv6 控制，支持独立 Claude Desktop Protection 联动。">
+  <title>Clash Kill Switch SuperPower @TAG@｜Windows 11 开源防泄漏工具</title>
+  <meta name="description" content="按你的规则分流，拦住意外直连。为 Clash Verge Rev 提供跨重启断网保护、UDP 防回落、指定应用双站出口核验、WebRTC 和 DNS 控制，可与独立 Claude Desktop Protection 联动。">
   <link rel="canonical" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/">
   <link rel="alternate" hreflang="en" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <link rel="alternate" hreflang="zh-CN" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/">
   <link rel="alternate" hreflang="x-default" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Clash Kill Switch @TAG@｜Clash Verge Rev 规则与全局常驻保护">
-  <meta property="og:description" content="Clash Verge Rev 的 Windows 11 开源断线保护。一键更新、规则与全局常驻保护、应用出口核验、WebRTC 与 IPv6 控制，支持独立 Claude Desktop Protection 联动。">
+  <meta property="og:title" content="Clash Kill Switch SuperPower @TAG@｜Windows 11 开源防泄漏工具">
+  <meta property="og:description" content="按你的规则分流，拦住意外直连。为 Clash Verge Rev 提供跨重启断网保护、UDP 防回落、指定应用双站出口核验、WebRTC 和 DNS 控制，可与独立 Claude Desktop Protection 联动。">
   <meta property="og:url" content="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/">
   <meta property="og:locale" content="zh_CN">
   <meta property="og:locale:alternate" content="en_US">
@@ -21,7 +21,7 @@
   <meta property="og:image:alt" content="Clash Kill Switch 在 Windows 11 上的中文界面预览">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="../mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="../site.css?v=@CACHE@5">
+  <link rel="stylesheet" href="../site.css?v=@CACHE@6">
   <script defer src="../gallery.js?v=@CACHE@5"></script>
 </head>
 <body>
@@ -52,9 +52,9 @@
     <header>
       <div>
         <p class="kicker">WINDOWS 11 x64　 /　 @TAG@</p>
-        <h1>Clash Kill Switch</h1>
-        <p class="lead"><span>整机断线保护、</span><span>应用出口核验、</span><span>浏览器隐私控制。</span></p>
-        <p class="summary">保留 Clash Verge Rev 规则分流，或一键切到全局。切换时先断流，核验节点和 TUN 后再联网。两种模式都能跨重启保护。自备代理线路，规则命中 DIRECT 时仍会直连。</p>
+        <h1>Clash Kill Switch <span>SuperPower</span></h1>
+        <p class="lead"><span>按你的规则分流，</span><span>拦住意外直连。</span></p>
+        <p class="summary">论 Windows 上的 Clash 防泄漏覆盖面，<strong>SuperPower 是我们对比过的最强开源方案之一。</strong>保留日常分流，给敏感应用单独设限。整机、应用、浏览器，三层防护在同一个托盘里管理。</p>
         <div class="actions">
           <a class="cta" href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/@TAG@/Clash-Kill-Switch-@TAG@-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> 下载 Windows 安装包</a>
           <div class="action-links">
@@ -64,8 +64,9 @@
             <a href="#claude">Claude 联动</a>
           </div>
         </div>
+        <p class="basis"><a href="#compare">与 12 款工具对比防护范围 ↓</a></p>
         <p class="case"><a href="#results">v1.9.0 重启待命实测</a>　44,766 次发送尝试，接收端记录 <span>0 个外发 IP 包。</span></p>
-        <p class="safety">免费开源 · 安装器暂未签名，请从本项目下载。</p>
+        <p class="safety">需自备代理线路。规则模式尊重明确的 DIRECT。免费开源，安装器暂未签名。</p>
       </div>
       <figure>
         <a class="shot" href="../images/protection-zh.png?v=@CACHE@"><img src="../images/protection-zh.png?v=@CACHE@" width="952" height="845" alt="Clash Kill Switch 规则保护与切换到全局保护按钮"></a>
@@ -80,14 +81,14 @@
     <div class="content">
       <section class="compare" id="compare">
         <p class="eyebrow">使用场景 · 开源工具对比</p>
-        <h2>你想解决哪种联网问题？</h2>
-        <p class="overview">在我们对照的 12 款工具中，Clash Kill Switch 是面向 Windows 11 和 Clash Verge Rev 功能覆盖较全的开源方案之一。它能在同一个托盘中管理断线阻断、故障恢复、应用出口和四款浏览器的隐私策略。以下按使用场景比较。</p>
+        <h2>SuperPower 强在哪里？</h2>
+        <p class="overview">开启常驻严格保护后，重启时可以断网待命。切换模式时先阻断，确认节点、TUN 和 Windows 过滤规则就绪后再联网。需要更细的控制时，还能给单个应用启用专用账户隔离和双站出口核验。</p>
         <div class="choices">
             <article><h3>继续使用 Clash 分流</h3><p>选 <strong>Clash Kill Switch</strong>。规则、全局可切换，电脑重启后可保持断网待命。规则保护依赖配套核心，切换会断开旧连接。</p></article>
             <article><h3>核对出口或使用成套 VPN</h3><p>想在启用保护时核验出口国家或 IP，可看 <a href="https://github.com/tweetyluckless/clash-egress-guard">clash-egress-guard</a>。希望线路和断线保护由同一服务提供，可看 <a href="https://mullvad.net/en/help/using-mullvad-vpn-app">Mullvad VPN</a>。</p></article>
             <article><h3>逐个管理应用的连接</h3><p>想自己编写 WFP 规则，可看 <a href="https://github.com/henrypp/simplewall">simplewall</a>。要查看每个应用的连接，可看 <a href="https://safing.io/">Portmaster</a>。本项目更侧重 Clash 的接管和故障恢复。</p></article>
         </div>
-        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.zh-CN.md#同类项目对比">查看 12 款工具的实现对比 ↗</a><a href="#claude">如何让 Claude 跟随整机保护？</a></div>
+        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.zh-CN.md#同类项目对比">查阅 12 款工具的公开资料与实现对比 ↗</a><a href="#claude">如何让 Claude 跟随整机保护？</a></div>
       </section>
       <section id="protection">
         <p class="eyebrow">WINDOWS FILTERING PLATFORM · MIHOMO</p>
