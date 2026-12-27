@@ -21,6 +21,22 @@ namespace MihomoAppGuard
         internal const string SystemSid = "S-1-5-18";
         internal const int FenceSlot = ProductKeys.MaxSlots - 1;
 
+        // Re-reading status is safe only for a verified, still-live grant.
+        // This is never an authorization decision. The caller requires Ready.
+        internal static bool CanWaitForLaunch(Dictionary<string, object> s, string fingerprint, long elapsedMs)
+        {
+            if (s == null || elapsedMs < 0 || elapsedMs >= 3000) return false;
+            object value;
+            foreach (var key in new[] { "IsolationLaunchRecheck", "IsolationImageVerified",
+                "IdentityVerified", "RulesActive", "ProxyListenerVerified" })
+                if (!s.TryGetValue(key, out value) || !Object.Equals(value, true)) return false;
+            if (!s.TryGetValue("Inconsistent", out value) || !Object.Equals(value, false) ||
+                !s.TryGetValue("StrictState", out value) ||
+                (!Object.Equals(value, "Checking") && !Object.Equals(value, "Pending"))) return false;
+            return s.TryGetValue("PolicyFingerprint", out value) && !String.IsNullOrWhiteSpace(value as string) &&
+                (fingerprint == null || Object.Equals(fingerprint, value));
+        }
+
         internal static bool IsFence(Guid key)
         {
             for (int i = 0; i < 8; i++)

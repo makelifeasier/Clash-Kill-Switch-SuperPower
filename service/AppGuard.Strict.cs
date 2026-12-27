@@ -35,6 +35,7 @@ namespace MihomoAppGuard
         private long priorMatchAt, isolationProbeAt, isolationReturnAt;
         private long detectedAt, revokeStartedAt, revokedAt, stoppedAt, isolationConfirmedAt;
         private long firstMatchAt, secondMatchAt, grantedAt;
+        private string isolationGrantId;
         private string lastIsolation;
 
 
@@ -116,6 +117,7 @@ namespace MihomoAppGuard
             validFrom = validUntil = DateTime.MinValue;
             strictReason = "VerificationRequired";
             leased = revokeFailed = false;
+            isolationGrantId = null;
             lock (stateGate) pairedHopMatch = false;
         }
 
@@ -618,6 +620,7 @@ namespace MihomoAppGuard
                         problem = StrictProblem(plan, pid);
                         if (problem != null) { IsolateLocked(problem); return; }
                         grantedAt = Stopwatch.GetTimestamp();
+                        if (isolatedImage != null) isolationGrantId = Guid.NewGuid().ToString("N");
                         SetEvent("Strict exit verified. Temporary permits granted.");
                     }
                     if (leased) nextProbe = start + StrictInterval * 1000L;
@@ -674,6 +677,12 @@ namespace MihomoAppGuard
                 {
                     bool pinned = current && leased && isolatedImage != null && !isolatedImage.SafeFileHandle.IsClosed;
                     s["IsolationImageVerified"] = pinned;
+                    // A status read can straddle a completed probe: the old
+                    // snapshot lacks its paired proof even though this very
+                    // lease is still valid. Request a fresh read, never grant here.
+                    s["IsolationLaunchRecheck"] = ready && pinned && !revokeFailed &&
+                        (bool)s["IdentityVerified"] && (checkingEpoch == epoch || missingProof);
+                    s["IsolationGrantId"] = ready && pinned && !revokeFailed ? isolationGrantId : null;
                     s["IsolationAccountSid"] = p.Isolation.AccountSid;
                     s["IsolationImageSha256"] = p.Isolation.ImageSha256;
                     s["IsolationImagePath"] = p.Applications[0].Path;

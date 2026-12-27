@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Security.AccessControl;
@@ -48,8 +49,56 @@ namespace MihomoAppGuard.Tests
             }
         }
 
+        private static void IsolationLaunchWait()
+        {
+            var fingerprint = IsolatedPolicy().Fingerprint();
+            var status = new Dictionary<string, object> {
+                { "IsolationLaunchRecheck", true }, { "StrictState", "Checking" },
+                { "PolicyFingerprint", fingerprint }, { "IsolationImageVerified", true },
+                { "IdentityVerified", true }, { "RulesActive", true },
+                { "ProxyListenerVerified", true }, { "Inconsistent", false }
+            };
+            foreach (var state in new[] { "Checking", "Pending" })
+            {
+                status["StrictState"] = state;
+                True(IsolationPolicy.CanWaitForLaunch(status, fingerprint, 0), state + " initial wait");
+                True(IsolationPolicy.CanWaitForLaunch(status, fingerprint, 2999), state + " last millisecond");
+                True(!IsolationPolicy.CanWaitForLaunch(status, fingerprint, 3000), state + " deadline");
+                True(!IsolationPolicy.CanWaitForLaunch(status, fingerprint, long.MaxValue), state + " expired");
+            }
+            foreach (var entry in status)
+            {
+                var changed = new Dictionary<string, object>(status);
+                changed.Remove(entry.Key);
+                True(!IsolationPolicy.CanWaitForLaunch(changed, fingerprint, 1), "missing " + entry.Key);
+                if (entry.Value is bool)
+                {
+                    changed[entry.Key] = !(bool)entry.Value;
+                    True(!IsolationPolicy.CanWaitForLaunch(changed, fingerprint, 1), "unsafe " + entry.Key);
+                }
+            }
+            foreach (var state in new[] { "Ready", "Blocked", "Unknown", "", null })
+            {
+                status["StrictState"] = state;
+                True(!IsolationPolicy.CanWaitForLaunch(status, fingerprint, 1), "no wait in " + state);
+            }
+            status["StrictState"] = "Checking";
+            foreach (var invalid in new[] { "", null, StrictPolicy().Fingerprint() })
+            {
+                status["PolicyFingerprint"] = fingerprint;
+                // The first read has no prior fingerprint. The caller pins the
+                // nonempty service fingerprint before any subsequent read.
+                Equal(invalid == null, IsolationPolicy.CanWaitForLaunch(status, invalid, 1), "initial or mismatched fingerprint");
+                status["PolicyFingerprint"] = invalid;
+                True(!IsolationPolicy.CanWaitForLaunch(status, fingerprint, 1), "invalid observed fingerprint");
+                if (string.IsNullOrEmpty(invalid))
+                    True(!IsolationPolicy.CanWaitForLaunch(status, invalid, 1), "empty fingerprints cannot match");
+            }
+        }
+
         private static void IsolationFormat()
         {
+            IsolationLaunchWait();
             var p = IsolatedPolicy();
             PolicyValidator.Validate(p, Facts());
             var json = PolicyJson.Serialize(p);

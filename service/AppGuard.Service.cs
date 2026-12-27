@@ -803,7 +803,7 @@ namespace MihomoAppGuard
             internal LaunchDenied(string english, string chinese) : base(english) { Chinese = chinese; }
         }
 
-        private static Dictionary<string, object> ReadIsolation(string fingerprint)
+        private static Dictionary<string, object> ReadIsolation(string fingerprint, string grantId)
         {
             // A scheduled probe can overlap either of the two launch checks.
             // Never accept Checking as Ready, and never retry a revoked decision.
@@ -815,13 +815,13 @@ namespace MihomoAppGuard
                     responseTimeoutMs: ReadResponseTimeoutMs);
                 reply = PolicyJson.ParseValue(response) as Dictionary<string, object>;
                 state = LaunchField(reply, "Status") as Dictionary<string, object>;
-                if (!Object.Equals(LaunchField(reply, "Ok"), true) ||
-                    !Object.Equals(LaunchField(state, "StrictState"), "Checking") ||
-                    !Object.Equals(LaunchField(state, "IsolationImageVerified"), true) ||
-                    !Object.Equals(LaunchField(state, "RulesActive"), true) ||
-                    !Object.Equals(LaunchField(state, "Inconsistent"), false) ||
-                    (fingerprint != null && !Object.Equals(fingerprint, LaunchField(state, "PolicyFingerprint"))) ||
-                    wait.ElapsedMilliseconds >= 1500) break;
+                if (!Object.Equals(LaunchField(reply, "Ok"), true)) break;
+                string currentGrant = LaunchField(state, "IsolationGrantId") as string;
+                if (String.IsNullOrEmpty(currentGrant) || (grantId != null && grantId != currentGrant))
+                    throw new PolicyException("Isolation grant unavailable or changed.");
+                grantId = currentGrant;
+                if (!IsolationPolicy.CanWaitForLaunch(state, fingerprint, wait.ElapsedMilliseconds)) break;
+                if (fingerprint == null) fingerprint = (string)state["PolicyFingerprint"];
                 Thread.Sleep(60);
             }
             if (!Object.Equals(LaunchField(reply, "Ok"), true) ||
@@ -831,7 +831,8 @@ namespace MihomoAppGuard
                 !Object.Equals(LaunchField(state, "Inconsistent"), false) ||
                 String.IsNullOrEmpty(LaunchField(state, "PolicyFingerprint") as string) ||
                 (fingerprint != null && !Object.Equals(fingerprint, LaunchField(state, "PolicyFingerprint"))))
-                throw new PolicyException("Isolation is not ready or the policy has changed.");
+                throw new PolicyException("Isolation is not ready or the policy has changed. State=" +
+                    LaunchField(state, "StrictState") + ", reason=" + LaunchField(state, "StrictReason"));
             foreach (string field in new[] { "PolicyEnabled", "StrictExit", "RulesActive", "IdentityVerified",
                 "LaunchPathVerified", "ProxyListenerVerified", "IsolationImageVerified" })
                 if (!Object.Equals(LaunchField(state, field), true))
@@ -844,10 +845,11 @@ namespace MihomoAppGuard
             try
             {
                 if (args.Length != 1) throw new PolicyException("The isolated launcher accepts no overrides.");
-                var s = ReadIsolation(null);
+                var s = ReadIsolation(null, null);
+                string grantId = (string)s["IsolationGrantId"];
                 string fingerprint = (string)s["PolicyFingerprint"];
                 return IsolatedLaunch.Run((string)s["IsolationAccountSid"], (string)s["IsolationImagePath"],
-                    (string)s["IsolationImageSha256"], () => ReadIsolation(fingerprint) != null);
+                    (string)s["IsolationImageSha256"], () => ReadIsolation(fingerprint, grantId) != null);
             }
             catch (Exception ex)
             {
