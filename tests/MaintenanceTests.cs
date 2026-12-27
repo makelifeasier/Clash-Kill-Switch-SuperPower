@@ -3,6 +3,7 @@ namespace MihomoKillSwitchSetup
     using System;
     using System.IO;
     using System.Collections.Generic;
+    using System.ServiceProcess;
     using System.Windows.Forms;
 
     // Fake receipt and task definition. Nothing here starts Setup, stops a process,
@@ -183,7 +184,13 @@ namespace MihomoKillSwitchSetup
                 Reject<InvalidOperationException>(() => Program.ResumeAfterRollback(off, false, true, inactive, start), "Partial rollback started service");
                 Need(starts == 0, "Wrong image started");
                 Program.RestoreInstallFile(backup, image, previousHash);
-                Program.ResumeAfterRollback(off, false, true, inactive, start);
+                // The stop completes only after Setup has entered rollback.
+                bool restart = false;
+                Action requested = () => restart = true;
+                Reject<System.ServiceProcess.TimeoutException>(() => Program.StopForMaintenance(
+                    ServiceControllerStatus.Running, () => { }, requested,
+                    () => { throw new System.ServiceProcess.TimeoutException(); }), "Stop timeout swallowed");
+                Program.ResumeAfterRollback(off, false, restart, inactive, start);
                 Need(starts == 1 && reads == 3, "Off rollback must verify before and after restart");
 
                 // Active protection and an in-progress handoff both pause Setup.
@@ -196,7 +203,13 @@ namespace MihomoKillSwitchSetup
                 Need(starts == 1, "Started during a pending handoff");
                 File.WriteAllText(mode, "{\"mode\":\"off\",\"claudeHosts\":[]}");
                 inactive();
-                Program.ResumeAfterRollback(off, false, false, inactive, start);
+                restart = false;
+                Action unexpected = () => { throw new Exception("Unexpected stop or wait"); };
+                Program.StopForMaintenance(ServiceControllerStatus.Stopped, unexpected, requested, unexpected);
+                Program.StopForMaintenance(ServiceControllerStatus.StopPending, unexpected, requested, () => { });
+                Reject<InvalidOperationException>(() => Program.StopForMaintenance(ServiceControllerStatus.Running,
+                    () => { throw new InvalidOperationException(); }, requested, unexpected), "Stop rejection swallowed");
+                Program.ResumeAfterRollback(off, false, restart, inactive, start);
                 Need(starts == 1, "Started a previously stopped service");
 
                 // Losing standby, residual leases and drift during service restart.

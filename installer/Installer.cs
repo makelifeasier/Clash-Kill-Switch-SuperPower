@@ -554,7 +554,7 @@ namespace MihomoKillSwitchSetup
             bool accessChanged = false;
             bool keepBackup = false;
             bool trayClosed = false;
-            bool serviceWasStopped = false;
+            bool restartOnRollback = false;
             bool serviceWasOwned = false;
             bool registrationAttempted = false;
 
@@ -624,7 +624,7 @@ namespace MihomoKillSwitchSetup
                     // Upgrade: stopping the service leaves persistent application rules in place (fail closed).
                     applications.Require(false, false);
                     serviceWasOwned = Program.AppGuardServiceOwnedBy(targetDir);
-                    serviceWasStopped = Program.StopAppGuardService(targetDir);
+                    Program.StopAppGuardService(targetDir, delegate { restartOnRollback = true; });
                     Program.RequireServiceStopped(targetDir, serviceWasOwned);
                     // Session hosts and protected proxies hold image files open; they exit with the tray but asynchronously.
                     Program.StopProductProcesses(targetDir);
@@ -784,7 +784,10 @@ namespace MihomoKillSwitchSetup
                     {
                         try
                         {
-                            Program.ResumeAfterRollback(applications, preserveResident, serviceWasStopped,
+                            // A timed-out stop may still be completing. Resolve it before
+                            // checking the restored rules, without sending a second stop.
+                            if (restartOnRollback) Program.RequireServiceStopped(targetDir, true, waitForPending: true);
+                            Program.ResumeAfterRollback(applications, preserveResident, restartOnRollback,
                                 delegate
                                 {
                                     Program.CheckPendingFiles(targetDir);
@@ -1442,28 +1445,42 @@ if ($owned.Count) { [Console]::WriteLine('PRESENT') } else { [Console]::WriteLin
 
         /// <summary>Stops the product service if it belongs to this install. Rules stay in place.</summary>
         /// <returns>True when a service that was running or stopping reached Stopped.</returns>
-        internal static bool StopAppGuardService(string installDir)
+        internal static bool StopAppGuardService(string installDir, Action stopRequested = null)
         {
             if (!AppGuardServiceOwnedBy(installDir)) return false;
             using (var service = new ServiceController(AppGuardServiceName))
             {
-                ServiceControllerStatus status = service.Status;
-                if (status == ServiceControllerStatus.Stopped) return false;
-                if (status != ServiceControllerStatus.StopPending) service.Stop();
-                service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
-                return true;
+                return StopForMaintenance(service.Status, service.Stop, stopRequested,
+                    delegate { service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30)); });
             }
         }
 
-        internal static void RequireServiceStopped(string installDir, bool expectedOwner)
+        internal static bool StopForMaintenance(ServiceControllerStatus status, Action stop, Action stopRequested, Action wait)
+        {
+            if (status == ServiceControllerStatus.Stopped) return false;
+            if (status != ServiceControllerStatus.StopPending)
+            {
+                stop();
+                // Record our accepted request even if waiting for Stopped throws.
+                if (stopRequested != null) stopRequested();
+            }
+            wait();
+            return true;
+        }
+
+        internal static void RequireServiceStopped(string installDir, bool expectedOwner, bool waitForPending = false)
         {
             CheckAppGuardServiceLocation(installDir);
             if (AppGuardServiceOwnedBy(installDir) != expectedOwner)
                 throw new InvalidOperationException("Service registration changed during setup.");
             if (!expectedOwner) return;
             using (var service = new ServiceController(AppGuardServiceName))
+            {
+                if (waitForPending && service.Status == ServiceControllerStatus.StopPending)
+                    service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(5));
                 if (service.Status != ServiceControllerStatus.Stopped)
                     throw new InvalidOperationException("Application protection service stop not confirmed.");
+            }
         }
 
         internal static void RegisterAppGuardService(string exePath)
