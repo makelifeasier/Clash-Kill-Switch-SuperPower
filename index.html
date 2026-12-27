@@ -3,26 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Clash Kill Switch v1.9.0 | Always-on for Clash Verge Rev on Windows 11</title>
-  <meta name="description" content="An open-source kill switch for Clash Verge Rev on Windows 11. One-click updates, Always-on Rule and Global, app exit checks, browser privacy and optional Claude Desktop Protection integration.">
+  <title>Clash Kill Switch SuperPower v2.0.0 | Open-source leak protection for Windows 11</title>
+  <meta name="description" content="Open-source leak protection for Clash Verge Rev on Windows 11. You choose which sites can connect directly and which apps must use a proxy. If the proxy drops, SuperPower blocks those apps from reconnecting directly.">
   <link rel="canonical" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <link rel="alternate" hreflang="en" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <link rel="alternate" hreflang="zh-CN" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/">
   <link rel="alternate" hreflang="x-default" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Clash Kill Switch v1.9.0 | Always-on for Clash Verge Rev on Windows 11">
-  <meta property="og:description" content="An open-source kill switch for Clash Verge Rev on Windows 11. One-click updates, Always-on Rule and Global, app exit checks, browser privacy and optional Claude Desktop Protection integration.">
+  <meta property="og:title" content="Clash Kill Switch SuperPower v2.0.0 | Open-source leak protection for Windows 11">
+  <meta property="og:description" content="Open-source leak protection for Clash Verge Rev on Windows 11. You choose which sites can connect directly and which apps must use a proxy. If the proxy drops, SuperPower blocks those apps from reconnecting directly.">
   <meta property="og:url" content="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="zh_CN">
-  <meta property="og:image" content="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/cover.png?v=190">
+  <meta property="og:image" content="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/cover.png?v=200">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
   <meta property="og:image:alt" content="Clash Kill Switch on Windows 11 with an English interface preview">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="site.css?v=1905">
-  <script defer src="gallery.js?v=1905"></script>
+  <link rel="stylesheet" href="site.css?v=2006">
+  <script defer src="gallery.js?v=2005"></script>
 </head>
 <body>
   <nav aria-label="Main navigation">
@@ -41,7 +41,7 @@
     </svg>Clash Kill Switch</a>
     <div>
       <a class="wide" href="#compare">Compare</a>
-      <a class="wide" href="#results">Tests</a>
+      <a class="wide" href="#component-tests">Tests</a>
       <a class="wide" href="#protection">Protection</a>
       <a class="wide" href="#setup">Setup</a>
       <a class="nav-git" href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower">GitHub ↗</a>
@@ -51,49 +51,54 @@
   <main id="english">
     <header>
       <div>
-        <p class="kicker">WINDOWS 11 x64　 /　 v1.9.0</p>
-        <h1>Clash Kill Switch</h1>
-        <p class="lead">Protect the PC, verify app exits and control browser privacy.</p>
-        <p class="summary">Keep Clash Verge Rev split routing or switch to Global. Traffic pauses until the proxy and TUN are verified. Both modes offer protection across reboots. Bring your own proxy. Rule honors DIRECT.</p>
+        <p class="kicker">WINDOWS 11 x64　 /　 v2.0.0</p>
+        <h1>Clash Kill Switch <span>SuperPower</span></h1>
+        <p class="lead">Keep your routing rules. Block unintended direct connections.</p>
+        <p class="summary"><strong>Open-source leak protection for Clash Verge Rev on Windows 11.</strong> You choose which sites can connect directly and which apps must use a proxy. If the proxy drops, SuperPower blocks those apps from reconnecting directly.</p>
         <div class="actions">
-          <a class="cta" href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> Download for Windows</a>
+          <a class="cta" href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> Download for Windows</a>
           <div class="action-links">
-            <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.9.0">Release notes</a>
+            <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v2.0.0">Release notes</a>
             <a href="#update">One-click updates</a>
             <a href="#setup">Setup</a>
             <a href="#claude">Claude integration</a>
           </div>
         </div>
-        <p class="case"><a href="#results">Reboot standby test</a> · 44,766 attempts, 0 outbound IP packets observed.</p>
-        <p class="safety">Free · GPLv3 · Unsigned installer. Download from this project.</p>
+        <p class="basis"><a href="#protection">Explore protection</a> · <a href="#component-tests">See the failure tests ↓</a></p>
+        <p class="case"><a href="#results">v1.9.0 reboot standby test</a> · 44,766 attempts, 0 outbound IP packets observed.</p>
+        <p class="safety">Free and open source under GPLv3 · Unsigned Windows installer</p>
       </div>
       <figure>
-        <a class="shot" href="images/protection-en.png?v=190"><img src="images/protection-en.png?v=190" width="952" height="845" alt="Clash Kill Switch showing verified Rule protection and the Switch to Global button"></a>
+        <a class="shot" href="images/protection-en.png?v=200"><img src="images/protection-en.png?v=200" width="952" height="845" alt="Clash Kill Switch showing verified Rule protection and the Switch to Global button"></a>
         <figcaption>
-          <div class="figure-links">          <a href="images/protection-en.png?v=190" data-caption="Clash Kill Switch showing verified Rule protection and the Switch to Global button" aria-current="true">Protection</a>
-          <a href="images/options-en.png?v=190" data-caption="Managed core, upstream IP pinning and packet blocking options">Options</a>
-          <a href="images/appearance-en.png?v=190" data-caption="Language and font settings in Clash Kill Switch">Appearance</a></div>
-          Interface in v1.9.0 · Simulated session
+          <div class="figure-links">          <a href="images/protection-en.png?v=200" data-caption="Clash Kill Switch showing verified Rule protection and the Switch to Global button" aria-current="true">Protection</a>
+          <a href="images/options-en.png?v=200" data-caption="Managed core, upstream IP pinning and packet blocking options">Options</a>
+          <a href="images/appearance-en.png?v=200" data-caption="Language and font settings in Clash Kill Switch">Appearance</a></div>
+          Interface example · Simulated session
         </figcaption>
       </figure>
     </header>
     <div class="content">
       <section class="compare" id="compare">
         <p class="eyebrow">OPEN-SOURCE ALTERNATIVES</p>
-        <h2>Which tool fits your setup?</h2>
-        <p class="overview">Among the 12 tools we compared, Clash Kill Switch brings a broad set of controls to Clash Verge Rev on Windows 11. One tray covers tunnel failures, recovery, individual app exits and privacy policies for four browsers. Choose by use case.</p>
+        <h2>What sets SuperPower apart?</h2>
+        <p class="overview">When you switch from Rule to Global, SuperPower pauses traffic until the proxy, TUN and Windows filters are ready. You can check the exit IP for a work app, restrict WebRTC and system DNS, and see recent blocks in the tray.</p>
+        <p class="muted"><strong>SuperPower is one of the strongest open-source tools for Clash leak protection, both in what it covers and how it blocks unintended connections during outages.</strong></p>
         <div class="choices">
             <article><h3>Keep using Clash</h3><p>Choose <strong>Clash Kill Switch</strong> for protected mode changes and offline standby across reboots. Rule needs a companion core. Switching closes old connections.</p></article>
             <article><h3>Check an exit or use a VPN</h3><p>For an exit check when enabling protection, see <a href="https://github.com/tweetyluckless/clash-egress-guard">clash-egress-guard</a>. For VPN servers with an integrated kill switch, see <a href="https://mullvad.net/en/help/using-mullvad-vpn-app">Mullvad VPN</a>.</p></article>
             <article><h3>Inspect app connections</h3><p>See <a href="https://github.com/henrypp/simplewall">simplewall</a> for custom WFP rules or <a href="https://safing.io/">Portmaster</a> for a connection monitor. Our focus is keeping Clash in control during failures.</p></article>
         </div>
-        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.md#compare-12-tools">Compare 12 implementations ↗</a><a href="#claude">How does Claude integration work?</a></div>
+        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.md#compare-12-tools">Compare 12 tools ↗</a><a href="#claude">How does Claude integration work?</a></div>
       </section>
       <section id="protection">
         <p class="eyebrow">WINDOWS FILTERING PLATFORM · MIHOMO</p>
-        <h2>Features and changes in v1.9.0</h2>
+        <h2>Features and changes in v2.0.0</h2>
         <dl>
-          <div id="update"><dt>One-click updates in v1.9.0</dt><dd>On v1.8.0 or earlier, run Setup once. For future upgrades, choose <strong>Check for Updates</strong> in the tray or <strong>Check Updates</strong> in Diagnostics and confirm. The app verifies the signed manifest and installer, keeps settings and reopens the tray. Active protection defers installation. The download stays in memory for up to 30 minutes. If a file lock interrupts replacement, Setup attempts to restore the previous version.</dd></div>
+          <div><dt>When a proxy lacks UDP support</dt><dd>The updated Mihomo v1.19.35 companion core rejects UDP matched to that proxy or group before it can fall through to a later DIRECT rule. Explicit DIRECT matches still connect directly. Confirm the updated core is active after upgrading.</dd></div>
+          <div><dt>Why was traffic blocked?</dt><dd>Open Diagnostics → Blocks and Protection History to see matching Windows events from the last 15 minutes, how often the core blocked UDP fallback and why strict mode paused access.</dd></div>
+          <div><dt>Isolate a dedicated account</dt><dd>Optional isolation restricts all programs under the dedicated standard account. Cross-account blocking disrupts system DNS and remote administration. Use it only in a dedicated VM with local console recovery.</dd></div>
+          <div id="update"><dt>One-click updates in v2.0.0</dt><dd>On v1.8.0 or earlier, run Setup once. For future upgrades, choose <strong>Check for Updates</strong> in the tray or <strong>Check Updates</strong> in Diagnostics and confirm. The app verifies the signed manifest and installer, keeps settings and reopens the tray. Active protection defers installation. The download stays in memory for up to 30 minutes. If a file lock interrupts replacement, Setup attempts to restore the previous version.</dd></div>
           <div><dt>Always-on in Rule</dt><dd>With a matching core, Always-on can follow Rule and Global. It is opt-in and can keep the PC offline after a tray exit or reboot. Rule still allows DIRECT.</dd></div>
           <div><dt>The tunnel drops</dt><dd><strong>Global protection</strong> pins the proxy to a fixed upstream and uses packet filters to restrict direct connections through physical adapters. A stock core can work with a fixed node.</dd></div>
           <div><dt>You change routing modes</dt><dd>With the managed core ready, choose <strong>Switch to Global</strong> or <strong>Switch to Rule</strong>. Clash Kill Switch blocks traffic and uses the Clash Verge Rev tray menu. It closes old proxy connections and checks the running processes, selected proxy, saved and active modes, TUN and firewall filters before restoring access.</dd></div>
@@ -102,11 +107,20 @@
           <div><dt>Browser privacy and IPv6</dt><dd>Controls cover WebRTC, QUIC, browser DoH, DNS prefetch and IPv6. Choose each independently. Strict settings can affect calls.</dd></div>
           <div class="companion-link" id="claude"><dt>What happens to Claude during a switch?</dt><dd>With <a href="#companion">Claude Desktop Protection</a> installed and linked, the companion drops its relay if PC protection loses readiness. Once ready, it rechecks local rules, Cage and the exit before allowing reconnection. <a href="#companion">Set up the two switches ↓</a></dd></div>
         </dl>
-        <p class="muted">Strict checks target a two-second interval. A successful result is valid for six seconds. Each probe observes its own route, and the exit can change between checks.</p>
+        <p class="muted">Active strict checks target a one-second interval with a three-second lease. The primary observer and the required HTTPS IP echo on a distinct business domain must agree. Each probe observes its own route, and the exit can change between checks.</p>
         <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.md#compare-12-tools">Compare 12 tools ↗</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/service/README.md">How App Protection works ↗</a></div>
       </section>
+      <section id="component-tests">
+        <p class="eyebrow">v2.0.0 · COMPONENT TESTS</p>
+        <h2>What stops when the route fails?</h2>
+        <dl>
+          <div><dt>Unsupported UDP</dt><dd>With a TCP-only upstream, the v2.0.0 companion core recorded one UDP refusal while an HTTPS request through the same upstream returned 200.</dd></div>
+          <div><dt>Claude relay outage</dt><dd>On a separate public test route, the Claude Desktop Protection relay isolated traffic about 3.27 seconds after we blocked new upstream connections. The old connection closed and a new one was refused. About 6.30 seconds after we restored the route, verification passed and HTTPS returned 200 again.</dd></div>
+        </dl>
+        <p class="muted">We used the v2.0.0 companion core and the original Claude Desktop Protection v1.1.0 relay on a separate test route without signing in to Claude. Timings are from one run. The UDP result is a local counter observation. No remote packet log was available.</p>
+      </section>
       <section class="evidence" id="results">
-        <div class="tally"><div class="metric">31<span>/</span>31</div><strong>test stages passed</strong></div>
+        <div class="tally"><div class="metric">31<span>/</span>31</div><strong>test stages passed in v1.9.0</strong></div>
         <div>
           <p class="eyebrow">WINDOWS 11 x64　 /　 v1.9.0</p>
           <h2>No outbound IP packets observed during reboot standby</h2>
@@ -118,33 +132,34 @@
       <section id="setup">
         <p class="eyebrow">GET STARTED</p>
         <h2>Turn on protection in three steps</h2>
+        <p>Use your own proxy. In Rule mode, sites that match DIRECT can see your direct IP.</p>
         <ol>
           <li><strong>Open Clash Verge Rev.</strong> Check that your proxy works and turn on TUN. Choose Rule for split routing or select a fixed proxy for Global.</li>
-          <li><strong>Install Clash Kill Switch.</strong> <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe">Download Setup</a>, double-click it, approve the administrator prompt and keep the default folder.</li>
+          <li><strong>Install Clash Kill Switch.</strong> <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe">Download Setup</a>, double-click it, approve the administrator prompt and keep the default folder.</li>
           <li><strong>Turn on protection in the tray.</strong> Protection starts off. On the Protection tab, choose Rule or Global to match Verge. Wait until it’s active before opening sensitive apps.</li>
         </ol>
         <p>The app matches supported cores automatically. It may ask to restart Verge the first time. Turn on Always-on separately for protection across reboots.</p>
-        <p>Already on v1.8.0 or earlier? Close sensitive apps and run Setup once. Follow its prompts and verify protection after upgrading. <a href="#update">How future updates work</a></p>
+        <p>Older strict policies stay isolated until you supply the business echo URL. Already on v1.8.0 or earlier? Close sensitive apps and run Setup once. Follow its prompts and verify protection after upgrading. <a href="#update">How future updates work</a></p>
         <details>
           <summary>Advanced · Verify the installer (SHA-256)</summary>
           <p>The Windows installer is unsigned. To check your download, open PowerShell in the download folder and run this command.</p>
-          <p><code>Get-FileHash .\Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe -Algorithm SHA256</code></p>
-          <p>Compare the result with the same filename in the <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/SHA256SUMS.txt">checksum list</a>. If the values differ, do not run Setup.</p>
+          <p><code>Get-FileHash .\Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe -Algorithm SHA256</code></p>
+          <p>Compare the result with the same filename in the <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/SHA256SUMS.txt">checksum list</a>. If the values differ, do not run Setup.</p>
         </details>
         <details><summary>How do I repair or remove it?</summary><p>Choose Repair or uninstall from the tray. Close sensitive apps first. Follow the prompts to release protection and restore the original core. If files are locked, close the affected program and retry. Use Alt+Tab if the original core prompt is hidden.</p></details>
-        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/PRIVACY.md">Browser and IPv6 controls</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/mihomo-kill-switch-windows-v1.9.0-source.zip">App source</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/Mihomo-v1.19.35-clashkill-corresponding-source.tar.gz">Core source</a></div>
-        <details><summary>Which versions are supported?</summary><p>v1.9.0 bundles the stable Windows x64 service core for Clash Verge Rev 2.6.0 and Mihomo v1.19.35. The approved 2.5.10 / v1.19.33 package is available on demand. We verified switching without a restart on Clash Verge Rev 2.6.0.</p><p>Auto-maintenance is optional. With permission, the tray checks the signed catalog and file hashes while protection is idle. Upgrading across versions requires another opt-in. Unknown builds, failed checks and manual restoration leave the current core in place.</p></details>
+        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/PRIVACY.md">Browser and IPv6 controls</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/mihomo-kill-switch-windows-v2.0.0-source.zip">App source</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/Mihomo-v1.19.35-clashkill-corresponding-source.tar.gz">Core source</a></div>
+        <details><summary>Which versions are supported?</summary><p>v2.0.0 bundles the stable Windows x64 service core for Clash Verge Rev 2.6.0 and Mihomo v1.19.35. The approved 2.5.10 / v1.19.33 package is available on demand. We verified switching without a restart on Clash Verge Rev 2.6.0.</p><p>Auto-maintenance is optional. With permission, the tray checks the signed catalog and file hashes while protection is idle. Upgrading across versions requires another opt-in. Unknown builds, failed checks and manual restoration leave the current core in place.</p></details>
         <details><summary>How do I change the display language?</summary><p>The installer and tray default to English on non-Chinese Windows systems. In the tray, choose Appearance → Display language → English → Save appearance. The setting takes effect on the next launch.</p></details>
         <details><summary>What do I need to switch modes?</summary><p>Choose a fixed proxy for GLOBAL in Clash Verge Rev. Keep TUN, upstream IP pinning and packet blocking on. Review DIRECT rules before using Always-on in Rule mode. Windows may briefly show hidden tray icons. Save your work first because remote sessions can disconnect.</p></details>
         <details><summary>What if my PC stays offline?</summary><p>Keep sensitive apps closed. If the tray menu was unavailable, close any open menus and check that the Verge icon is accessible. Verify your proxy, TUN and managed core, then retry or return to the previous mode. If Always-on is enabled, quitting the tray leaves the block in place. Releasing it can immediately restore direct access. <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/installer/Recovery.md">Read the recovery instructions</a> first.</p></details>
-        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/installer/Recovery.md">Installation &amp; recovery</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/SIGNING.md">Signing policy</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.9.0">Release files &amp; source</a></div>
+        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/installer/Recovery.md">Installation &amp; recovery</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/SIGNING.md">Signing policy</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v2.0.0">Release files &amp; source</a></div>
       </section>
       <section class="companion" id="companion">
         <p class="eyebrow">OPTIONAL INTEGRATION · SEPARATE DOWNLOAD</p>
         <h2>Claude Desktop Protection</h2>
         <p>Kill Switch controls outbound traffic for the PC. The companion protects Claude Desktop, its helpers, a dedicated route and an optional dedicated Firefox. Either app works alone. The two switches do different jobs.</p>
         <dl>
-          <div><dt>Open the companion from the tray</dt><dd>In Kill Switch, select <strong>Options → Show Claude protection (separate app)</strong>. On the Protection tab, choose Claude Protection to open its panel or get the download link. Showing this shortcut leaves integration off.</dd></div>
+          <div><dt>Open the companion from the tray</dt><dd>In Kill Switch, select <strong>Options → Show Claude shortcut and diagnostics (separate app)</strong>. On the Protection tab, choose Claude Protection to open its panel or get the download link. Read status on demand in Diagnostics → Block History → Claude. Showing this shortcut leaves integration off.</dd></div>
           <div><dt>Pause Claude while PC protection is unavailable</dt><dd>Wait for Rule or Global protection to be ready. In the companion’s route wizard (配置线路), open 持续校验 and select <strong>启用与 Clash Kill Switch 的联动</strong>. Save, enable protection and wait for verification before starting Claude or Firefox. Linking is off by default.</dd></div>
         </dl>
         <p class="muted">Requires Claude Desktop MSIX, ClaudeCage, a dedicated Mihomo instance and Node.js. Linking grants no direct exceptions and keeps your proxy choice. If Global blocks Cage’s first hop, select an existing upstream tunnel in the companion. The default Hysteria2 hop needs UDP. Stopping the relay manually cancels recovery. The integration never launches apps automatically.</p>

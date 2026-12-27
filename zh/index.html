@@ -3,26 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Clash Kill Switch v1.9.0｜Clash Verge Rev 规则与全局常驻保护</title>
-  <meta name="description" content="Clash Verge Rev 的 Windows 11 开源断线保护。一键更新、规则与全局常驻保护、应用出口核验、WebRTC 与 IPv6 控制，支持独立 Claude Desktop Protection 联动。">
+  <title>Clash Kill Switch SuperPower v2.0.0｜Windows 11 开源防泄漏工具</title>
+  <meta name="description" content="为 Clash Verge Rev 打造的 Windows 11 开源防泄漏工具。哪些网站直连，哪些应用必须走代理，都由你决定。代理掉线时，SuperPower 会拦住受保护应用的直连请求。">
   <link rel="canonical" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/">
   <link rel="alternate" hreflang="en" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <link rel="alternate" hreflang="zh-CN" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/">
   <link rel="alternate" hreflang="x-default" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Clash Kill Switch v1.9.0｜Clash Verge Rev 规则与全局常驻保护">
-  <meta property="og:description" content="Clash Verge Rev 的 Windows 11 开源断线保护。一键更新、规则与全局常驻保护、应用出口核验、WebRTC 与 IPv6 控制，支持独立 Claude Desktop Protection 联动。">
+  <meta property="og:title" content="Clash Kill Switch SuperPower v2.0.0｜Windows 11 开源防泄漏工具">
+  <meta property="og:description" content="为 Clash Verge Rev 打造的 Windows 11 开源防泄漏工具。哪些网站直连，哪些应用必须走代理，都由你决定。代理掉线时，SuperPower 会拦住受保护应用的直连请求。">
   <meta property="og:url" content="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/">
   <meta property="og:locale" content="zh_CN">
   <meta property="og:locale:alternate" content="en_US">
-  <meta property="og:image" content="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/cover-zh.png?v=190">
+  <meta property="og:image" content="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/cover-zh.png?v=200">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
   <meta property="og:image:alt" content="Clash Kill Switch 在 Windows 11 上的中文界面预览">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="../mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="../site.css?v=1905">
-  <script defer src="../gallery.js?v=1905"></script>
+  <link rel="stylesheet" href="../site.css?v=2006">
+  <script defer src="../gallery.js?v=2005"></script>
 </head>
 <body>
   <nav aria-label="主导航">
@@ -41,7 +41,7 @@
     </svg>Clash Kill Switch</a>
     <div>
       <a class="wide" href="#compare">如何选择</a>
-      <a class="wide" href="#results">实测</a>
+      <a class="wide" href="#component-tests">实测</a>
       <a class="wide" href="#protection">保护模式</a>
       <a class="wide" href="#setup">安装指南</a>
       <a class="nav-git" href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower">GitHub ↗</a>
@@ -51,49 +51,54 @@
   <main id="chinese">
     <header>
       <div>
-        <p class="kicker">WINDOWS 11 x64　 /　 v1.9.0</p>
-        <h1>Clash Kill Switch</h1>
-        <p class="lead"><span>整机断线保护、</span><span>应用出口核验、</span><span>浏览器隐私控制。</span></p>
-        <p class="summary">保留 Clash Verge Rev 规则分流，或一键切到全局。切换时先断流，核验节点和 TUN 后再联网。两种模式都能跨重启保护。自备代理线路，规则命中 DIRECT 时仍会直连。</p>
+        <p class="kicker">WINDOWS 11 x64　 /　 v2.0.0</p>
+        <h1>Clash Kill Switch <span>SuperPower</span></h1>
+        <p class="lead"><span>按你的规则分流，</span><span>拦住意外直连。</span></p>
+        <p class="summary"><strong>为 Clash Verge Rev 打造的 Windows 11 开源防泄漏工具。</strong> 哪些网站直连，哪些应用必须走代理，都由你决定。代理掉线时，SuperPower 会拦住受保护应用的直连请求。</p>
         <div class="actions">
-          <a class="cta" href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> 下载 Windows 安装包</a>
+          <a class="cta" href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> 下载 Windows 安装包</a>
           <div class="action-links">
-            <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.9.0">更新说明</a>
+            <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v2.0.0">更新说明</a>
             <a href="#update">一键更新</a>
             <a href="#setup">安装指南</a>
             <a href="#claude">Claude 联动</a>
           </div>
         </div>
-        <p class="case"><a href="#results">重启待命实测</a>　44,766 次发送尝试，接收端记录 <span>0 个外发 IP 包。</span></p>
-        <p class="safety">免费开源 · 安装器暂未签名，请从本项目下载。</p>
+        <p class="basis"><a href="#protection">查看防护功能</a> · <a href="#component-tests">看故障实测 ↓</a></p>
+        <p class="case"><a href="#results">v1.9.0 重启待命实测</a>　44,766 次发送尝试，接收端记录 <span>0 个外发 IP 包。</span></p>
+        <p class="safety">永久免费 · GPLv3 开源 · Windows 安装器尚未签名</p>
       </div>
       <figure>
-        <a class="shot" href="../images/protection-zh.png?v=190"><img src="../images/protection-zh.png?v=190" width="952" height="845" alt="Clash Kill Switch 规则保护与切换到全局保护按钮"></a>
+        <a class="shot" href="../images/protection-zh.png?v=200"><img src="../images/protection-zh.png?v=200" width="952" height="845" alt="Clash Kill Switch 规则保护与切换到全局保护按钮"></a>
         <figcaption>
-          <div class="figure-links">          <a href="../images/protection-zh.png?v=190" data-caption="Clash Kill Switch 规则保护与切换到全局保护按钮" aria-current="true">保护</a>
-          <a href="../images/options-zh.png?v=190" data-caption="配套核心、上游 IP 锁定和包层拦截设置">防护选项</a>
-          <a href="../images/appearance-zh.png?v=190" data-caption="Clash Kill Switch 的语言与字体设置">界面设置</a></div>
-          v1.9.0 界面截图，状态为模拟数据。
+          <div class="figure-links">          <a href="../images/protection-zh.png?v=200" data-caption="Clash Kill Switch 规则保护与切换到全局保护按钮" aria-current="true">保护</a>
+          <a href="../images/options-zh.png?v=200" data-caption="配套核心、上游 IP 锁定和包层拦截设置">防护选项</a>
+          <a href="../images/appearance-zh.png?v=200" data-caption="Clash Kill Switch 的语言与字体设置">界面设置</a></div>
+          界面示例，状态为模拟数据。
         </figcaption>
       </figure>
     </header>
     <div class="content">
       <section class="compare" id="compare">
         <p class="eyebrow">使用场景 · 开源工具对比</p>
-        <h2>你想解决哪种联网问题？</h2>
-        <p class="overview">在我们对照的 12 款工具中，Clash Kill Switch 是面向 Windows 11 和 Clash Verge Rev 功能覆盖较全的开源方案之一。它能在同一个托盘中管理断线阻断、故障恢复、应用出口和四款浏览器的隐私策略。以下按使用场景比较。</p>
+        <h2>SuperPower 强在哪里？</h2>
+        <p class="overview">从规则切到全局，SuperPower 会暂停联网，等节点、TUN 和 Windows 过滤规则就绪后再恢复。你还可以为工作软件核对出口 IP，限制 WebRTC 和系统 DNS，或在托盘里查看哪些连接被拦了。</p>
+        <p class="muted"><strong>论防护覆盖面和拦截能力，SuperPower 是最强的开源 Clash 防泄漏工具之一。</strong></p>
         <div class="choices">
             <article><h3>继续使用 Clash 分流</h3><p>选 <strong>Clash Kill Switch</strong>。规则、全局可切换，电脑重启后可保持断网待命。规则保护依赖配套核心，切换会断开旧连接。</p></article>
             <article><h3>核对出口或使用成套 VPN</h3><p>想在启用保护时核验出口国家或 IP，可看 <a href="https://github.com/tweetyluckless/clash-egress-guard">clash-egress-guard</a>。希望线路和断线保护由同一服务提供，可看 <a href="https://mullvad.net/en/help/using-mullvad-vpn-app">Mullvad VPN</a>。</p></article>
             <article><h3>逐个管理应用的连接</h3><p>想自己编写 WFP 规则，可看 <a href="https://github.com/henrypp/simplewall">simplewall</a>。要查看每个应用的连接，可看 <a href="https://safing.io/">Portmaster</a>。本项目更侧重 Clash 的接管和故障恢复。</p></article>
         </div>
-        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.zh-CN.md#同类项目对比">查看 12 款工具的实现对比 ↗</a><a href="#claude">如何让 Claude 跟随整机保护？</a></div>
+        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.zh-CN.md#同类项目对比">对比 12 款工具 ↗</a><a href="#claude">如何让 Claude 跟随整机保护？</a></div>
       </section>
       <section id="protection">
         <p class="eyebrow">WINDOWS FILTERING PLATFORM · MIHOMO</p>
-        <h2>功能与 v1.9.0 的变化</h2>
+        <h2>功能与 v2.0.0 的变化</h2>
         <dl>
-          <div id="update"><dt>v1.9.0 新增一键更新</dt><dd>从 v1.8.0 或更早版本升级，先下载并运行一次安装器。以后在托盘或「诊断」点击<strong>「检查更新」</strong>并确认。程序会核对项目签名清单和安装包，保留设置并重开托盘。保护占用时暂缓安装，下载可保留 30 分钟。文件占用中断更新时，安装器会尝试恢复原版。</dd></div>
+          <div><dt>代理不支持 UDP 时</dt><dd>新版 Mihomo v1.19.35 配套核心会拒绝命中该代理或代理组的 UDP 流量，防止继续匹配后面的 DIRECT。明确命中的 DIRECT 仍会直连。升级后请确认新版配套核心已生效。</dd></div>
+          <div><dt>为什么连不上？</dt><dd>打开「诊断 → 拦截与保护记录」，查看近 15 分钟能匹配到的 Windows 拦截记录、UDP 拦截次数，以及严格模式暂停放行的原因。</dd></div>
+          <div><dt>隔离整个专用账户</dt><dd>可选专用账户隔离限制该普通账户下所有程序联网。跨账户阻断会影响系统 DNS 和远程管理，仅适合能从本地恢复的专用虚拟机。</dd></div>
+          <div id="update"><dt>一键更新</dt><dd>从 v1.8.0 或更早版本升级，先下载并运行一次安装器。以后在托盘或「诊断」点击<strong>「检查更新」</strong>并确认。程序会核对项目签名清单和安装包，保留设置并重开托盘。保护占用时暂缓安装，下载可保留 30 分钟。文件占用中断更新时，安装器会尝试恢复原版。</dd></div>
           <div><dt>规则模式也能常驻</dt><dd>使用配套核心时，常驻保护可以跟随规则和全局切换。常驻默认关闭，开启后退出托盘或重启可能保持离线。规则分流仍允许 DIRECT。</dd></div>
           <div><dt>隧道突然中断</dt><dd><strong>全局保护</strong>锁定代理上游 IP，通过包层拦截限制 TUN 消失后从物理网卡意外直连。固定节点可使用普通核心。</dd></div>
           <div><dt>在规则与全局之间切换</dt><dd>配套核心就绪后，点击<strong>「切换到全局保护」</strong>或<strong>「切换到规则保护」</strong>。程序先断流，再通过 Clash Verge Rev 的托盘菜单切换。确认原进程和节点未变、保存与运行模式一致、TUN 和防火墙规则生效后才恢复联网。</dd></div>
@@ -102,11 +107,20 @@
           <div><dt>浏览器隐私与 IPv6</dt><dd>提供 WebRTC、QUIC、浏览器 DoH、DNS 预取和 IPv6 选项。可分别调整。严格限制可能影响视频会议。</dd></div>
           <div class="companion-link" id="claude"><dt>Clash 切换模式时，Claude 怎么办？</dt><dd>另装 <a href="#companion">Claude Desktop Protection</a> 并开启联动后，若整机保护暂未就绪，专项会断开中继。整机恢复后，专项重新核验本地规则、Cage 进程和出口，通过后才允许重连。<a href="#companion">查看两个开关的区别和设置方法 ↓</a></dd></div>
         </dl>
-        <p class="muted">严格出口保护以每 2 秒核验一次为目标，成功记录有效 6 秒。核验只反映该次请求的实际出口，两次检查之间仍有时间差。</p>
+        <p class="muted">严格出口保护放行期间以每秒核验一轮为目标，许可有效 3 秒。须配置主站和不同域名的业务 HTTPS 来源 IP 回显，两站结果须一致。核验只反映该次请求的实际出口，两次检查之间仍有时间差。</p>
         <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.zh-CN.md#同类项目对比">查看 12 款同类工具对比 ↗</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/service/README.md">应用保护技术说明（英文）↗</a></div>
       </section>
+      <section id="component-tests">
+        <p class="eyebrow">v2.0.0 · 组件实测</p>
+        <h2>故障发生时，哪些连接会停下来？</h2>
+        <dl>
+          <div><dt>代理不支持 UDP</dt><dd>测试线路只支持 TCP 时，v2.0.0 配套核心拒绝了 1 次 UDP 请求。同一线路上的 HTTPS 请求仍返回 200。</dd></div>
+          <div><dt>Claude 专项线路中断</dt><dd>在独立公网测试链上，停止接受新的上游连接后，Claude Desktop Protection 中继约 3.27 秒进入隔离，旧连接关闭，新连接被拒绝。恢复上游后约 6.30 秒重新核验通过，HTTPS 再次返回 200。</dd></div>
+        </dl>
+        <p class="muted">独立测试链使用 v2.0.0 配套核心和 Claude Desktop Protection v1.1.0 原版中继，未登录 Claude。耗时为单次观测。UDP 数据来自本地核心计数，未取得远端收包日志。</p>
+      </section>
       <section class="evidence" id="results">
-        <div class="tally"><div class="metric">31<span>/</span>31</div><strong>个验收阶段通过</strong></div>
+        <div class="tally"><div class="metric">31<span>/</span>31</div><strong>个验收阶段通过（v1.9.0）</strong></div>
         <div>
           <p class="eyebrow">WINDOWS 11 x64　 /　 v1.9.0</p>
           <h2>重启待命期间，未观察到外发 IP 包</h2>
@@ -118,33 +132,34 @@
       <section id="setup">
         <p class="eyebrow">安装与恢复</p>
         <h2>三步开启保护</h2>
+        <p>使用你自己的代理线路。规则模式下，命中 DIRECT 的网站会看到你的直连 IP。</p>
         <ol>
           <li><strong>打开 Clash Verge Rev。</strong> 确认代理可用，开启 TUN。日常分流选「规则」，全局模式请选择固定节点。</li>
-          <li><strong>安装 Clash Kill Switch。</strong> <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe">下载安装包</a>，双击运行，确认管理员提示，保留默认安装位置。</li>
+          <li><strong>安装 Clash Kill Switch。</strong> <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe">下载安装包</a>，双击运行，确认管理员提示，保留默认安装位置。</li>
           <li><strong>从托盘开启保护。</strong> 首次安装默认关闭。在「保护」页选择与 Verge 一致的规则或全局保护。等界面显示相应保护已开启，再打开敏感应用。</li>
         </ol>
         <p>程序会自动匹配受支持的核心。首次适配时，可能会提示你确认重启 Verge。需要跨重启保护时，单独开启「常驻严格保护」。</p>
-        <p>已安装旧版？从 v1.8.0 及更早版本升级需要手动安装一次。请先退出敏感应用，按提示操作，升级后确认保护已就绪。<a href="#update">了解一键更新</a></p>
+        <p>旧版严格策略缺少业务回显地址时会保持隔离，请先补填。从 v1.8.0 及更早版本升级需要手动安装一次。请先退出敏感应用，按提示操作，升级后确认保护已就绪。<a href="#update">了解一键更新</a></p>
         <details>
           <summary>高级说明 · 校验安装包（SHA-256）</summary>
           <p>安装器尚无 Windows 数字签名。如需核对文件，在下载目录打开 PowerShell，运行以下命令。</p>
-          <p><code>Get-FileHash .\Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe -Algorithm SHA256</code></p>
-          <p>对照<a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/SHA256SUMS.txt">校验清单</a>中同名文件的 SHA-256。如果不一致，请勿运行安装包。</p>
+          <p><code>Get-FileHash .\Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe -Algorithm SHA256</code></p>
+          <p>对照<a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/SHA256SUMS.txt">校验清单</a>中同名文件的 SHA-256。如果不一致，请勿运行安装包。</p>
         </details>
         <details><summary>从哪里修复或卸载？</summary><p>在托盘菜单选择「修复或卸载」。先关闭敏感应用，按提示解除防护、恢复原核心。若文件被占用，关闭占用程序后重试。 如果恢复原核心的确认框被遮挡，按 Alt+Tab 切换。</p></details>
-        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/PRIVACY.md">浏览器与 IPv6 选项</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/mihomo-kill-switch-windows-v1.9.0-source.zip">项目源码</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/Mihomo-v1.19.35-clashkill-corresponding-source.tar.gz">配套核心源码</a></div>
-        <details><summary>支持哪些版本？</summary><p>v1.9.0 内置 Clash Verge Rev 2.6.0 / Mihomo v1.19.35 的 Windows x64 稳定服务配套核心。2.5.10 / v1.19.33 可按需下载。免重启切换已在 Clash Verge Rev 2.6.0 上验证。</p><p>「自动维护配套核心」默认关闭。授权后，托盘在保护空闲时核验签名清单和文件摘要。旧版仅限同版的授权需要重新确认才能跨版本更新。没有匹配包、核验失败或手动恢复原版时，会保留当前核心。</p></details>
+        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/PRIVACY.md">浏览器与 IPv6 选项</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/mihomo-kill-switch-windows-v2.0.0-source.zip">项目源码</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/Mihomo-v1.19.35-clashkill-corresponding-source.tar.gz">配套核心源码</a></div>
+        <details><summary>支持哪些版本？</summary><p>v2.0.0 内置 Clash Verge Rev 2.6.0 / Mihomo v1.19.35 的 Windows x64 稳定服务配套核心。2.5.10 / v1.19.33 可按需下载。免重启切换已在 Clash Verge Rev 2.6.0 上验证。</p><p>「自动维护配套核心」默认关闭。授权后，托盘在保护空闲时核验签名清单和文件摘要。旧版仅限同版的授权需要重新确认才能跨版本更新。没有匹配包、核验失败或手动恢复原版时，会保留当前核心。</p></details>
         <details><summary>如何切换中英文界面？</summary><p>安装器和托盘默认跟随 Windows 显示语言。托盘可在「界面设置 → 界面语言」选择简体中文或 English，点击「保存界面设置」，下次打开生效。</p></details>
         <details><summary>切换前需要做哪些准备？</summary><p>请在 Clash Verge Rev 中为 GLOBAL 选择固定节点，保持 TUN、上游 IP 锁定和包层拦截开启。使用常驻规则保护时，请先确认 DIRECT 规则符合预期。切换时 Windows 可能短暂展开隐藏的托盘图标。远程会话可能中断，请先保存工作。</p></details>
         <details><summary>切换后仍然断网怎么办？</summary><p>请保持敏感应用关闭。如果程序无法识别托盘菜单，请先收起已打开的菜单，确认 Verge 托盘图标可用。核查节点、TUN 和配套核心后，重试或切回原保护。常驻严格保护开启时，退出托盘仍会断网。解除后可能立即恢复直连，请先阅读<a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/installer/使用与应急恢复.md">应急恢复指南</a>。</p></details>
-        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/installer/使用与应急恢复.md">安装、升级与应急恢复</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/SIGNING.md">签名政策（英文）</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.9.0">发布说明与源码</a></div>
+        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/installer/使用与应急恢复.md">安装、升级与应急恢复</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/SIGNING.md">签名政策（英文）</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v2.0.0">发布说明与源码</a></div>
       </section>
       <section class="companion" id="companion">
         <p class="eyebrow">可选联动 · 独立下载</p>
         <h2>Claude Desktop Protection</h2>
         <p>Kill Switch 管整机出站。Claude 专项管桌面应用、辅助进程、专用线路和可选的专用 Firefox。两款工具可以分别使用，两个开关也可以分开选。</p>
         <dl>
-          <div><dt>只想从托盘打开专项</dt><dd>在 Kill Switch 的「防护选项」勾选<strong>「显示 Claude 专项入口（需单独安装）」</strong>，回到「保护」点「Claude 专项保护」。已安装时打开面板，未安装时提示下载。显示按钮不会启用联动。</dd></div>
+          <div><dt>只想从托盘打开专项</dt><dd>在 Kill Switch 的「防护选项」勾选<strong>「显示 Claude 入口及按需诊断（需单独安装）」</strong>，回到「保护」点「Claude 专项保护」。已安装时打开面板，未安装时提示下载。在「诊断 → 拦截与保护记录 → Claude」按需只读查看状态。显示按钮不会启用联动。</dd></div>
           <div><dt>希望整机未就绪时 Claude 也停下来</dt><dd>先确认规则或全局保护就绪。在专项「配置线路 → 持续校验」勾选<strong>「启用与 Clash Kill Switch 的联动」</strong>，保存后启用专项，等核验通过再启动 Claude 或专用 Firefox。联动默认关闭。</dd></div>
         </dl>
         <p class="muted">专项需要 Claude Desktop MSIX、ClaudeCage、专用 Mihomo 和 Node.js。两边不会互相放行或自动换节点。全局保护限制 Cage 直连时，可在专项指定现有上游隧道网卡。默认 Hysteria2 首跳要求上游支持 UDP。手动停止中继会取消等待，联动不会自动启动应用。</p>
