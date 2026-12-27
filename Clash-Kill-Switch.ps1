@@ -566,7 +566,7 @@ function Get-ClientModeSnapshot {
         if ($client.Pipe -and $view.Mode -in 'rule','global') {
             # Both switch directions need the hint. The worker verifies the server image and hash.
             $capability = (Invoke-MihomoPipeGet $client.Pipe '/clashkill-interlock') | ConvertFrom-Json
-            $view.Interlock = $capability.version -is [int] -and $capability.version -eq 1
+            $view.Interlock = ($capability.version -is [int] -or $capability.version -is [long]) -and $capability.version -eq 1
         }
     } catch { } # Preserve a valid /configs reply when a stock core lacks the second endpoint.
     return $view
@@ -906,8 +906,11 @@ function Get-ModeProtectionController {
     $client = Get-MihomoClientContext
     if (!$client.Pipe) { throw 'Rule protection requires an approved Mihomo local named pipe.' }
     $capability = (Invoke-MihomoPipeRequest $client.Pipe '/clashkill-interlock' -ExpectedCoreHash $hash) | ConvertFrom-Json
-    if ($capability.version -ne 1) { throw 'The running Mihomo core does not support the required mode interlock.' }
-    return @{ Pipe = $client.Pipe; Hash = $hash; Interlock = ($capability.version -is [int] -and $capability.version -eq 1) }
+    # ConvertFrom-Json returns Int32 on Windows PowerShell and Int64 on PowerShell 7.
+    if (($capability.version -isnot [int] -and $capability.version -isnot [long]) -or $capability.version -ne 1) {
+        throw 'The running Mihomo core does not support the required mode interlock.'
+    }
+    return @{ Pipe = $client.Pipe; Hash = $hash; Interlock = $true }
 }
 
 function Invoke-ModeProtectionBroker(

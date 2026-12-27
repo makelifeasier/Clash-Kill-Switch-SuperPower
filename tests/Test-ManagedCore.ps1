@@ -2,6 +2,7 @@
 # Pure compatibility and polling tests. No service or WFP calls.
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
+. (Join-Path $root 'CoreUpdates.ps1')
 . (Join-Path $root 'ManagedCore.ps1')
 $script:count=0
 function Check($ok,$case) { if (!$ok) { throw "Failed $case" }; $script:count++ }
@@ -190,6 +191,49 @@ function Get-ManagedCoreIdentity($paths) {
 function Get-ModeProtectionController {
     if (!$script:interface) { throw 'No compatible interface' }
     return @{Pipe='fixture'}
+}
+# Only a recorded v1.9.0 core on its original client can migrate in place.
+& {
+    $old='3FA902B62FDBADB5EC07E117EA5CC3831FAAE945A023D67024A602886B82790D'
+    $vendorHash='AB30F18DBE4DAA7923CE119287E6493C190A63EB18CA12ECBC00AB2549AE7A89'
+    $targetHash='B8F0BEB054AD9871D500DD065DE346F129D0EBE792546EDF9896A28894F54536'
+    $registered=@{Phase='Enabled';Verge='2.6.0';Original=$vendorHash;Managed=$old}
+    $baseline=@{Version='2.6.0';Identity=@{Hash=$old}}
+    function Get-ManagedCoreRecord($paths) { $registered }
+    function Get-ManagedCoreIdentity($paths) { $baseline.Identity }
+    function Get-CoreImageHash { $vendorHash }
+    function Get-InstalledModeProtectionCore([switch]$Bundled) { @{Hash=$targetHash} }
+    Check ((Get-ManagedCoreCompatibility) -eq 'Changed') 'registered v1.9.0 requires migration'
+    Assert-ManagedCoreSource @{} $registered $baseline $vendorHash
+    $prefs=@{AutoMaintainCore=$true;AllowCoreUpdates=$true}
+    Check (Test-CoreMaintenanceGrant $registered '2.6.0' $vendorHash $targetHash.ToLowerInvariant() $prefs) 'signed bundle with explicit update grant'
+    Check (!(Test-CoreMaintenanceGrant $registered '2.6.0' $vendorHash ('C'*64) $prefs)) 'reject unknown replacement'
+    foreach ($key in 'AutoMaintainCore','AllowCoreUpdates') {
+        foreach ($bad in $false,'true',$null) {
+            $wrong=$prefs.Clone()
+            $wrong[$key]=$bad
+            Check (!(Test-CoreMaintenanceGrant $registered '2.6.0' $vendorHash $targetHash $wrong)) "invalid migration grant $key"
+        }
+    }
+    foreach ($case in 'missing','pending','disabled','client','backup','managed','live','vendor','version') {
+        $priorCopy=$registered.Clone()
+        $liveCopy=@{Version='2.6.0';Identity=@{Hash=$old}}
+        $expectedVendor=$vendorHash
+        switch ($case) {
+            missing  { $priorCopy=$null }
+            pending  { $priorCopy.Phase='Pending' }
+            disabled { $priorCopy.Phase='Disabled' }
+            client   { $priorCopy.Verge='2.5.0' }
+            backup   { $priorCopy.Original='different' }
+            managed  { $priorCopy.Managed='different' }
+            live     { $liveCopy.Identity.Hash='different' }
+            vendor   { $expectedVendor=$priorCopy.Original='different' }
+            version  { $liveCopy.Version=$priorCopy.Verge='2.6.1' }
+        }
+        $rejected=$false
+        try { Assert-ManagedCoreSource @{} $priorCopy $liveCopy $expectedVendor } catch { $rejected=$true }
+        Check $rejected "reject v1.9.0 migration: $case"
+    }
 }
 $script:record=$null
 $script:active='stock'

@@ -407,7 +407,10 @@ function Get-ManagedCoreCompatibility {
             if ($identity.Hash -ine $package.Hash) {
                 try {
                     Assert-ManagedCoreSource $paths $record @{Identity=$identity;Version=$record.Verge} $record.Original
-                    # Require a new explicit migration unless the user's maintenance grant covers it.
+                    if (Test-BundledCoreMigration $record $record.Verge $record.Original $package.Hash) {
+                        return 'Changed'
+                    }
+                    # Other migrations still require an explicit request.
                     return 'Stock'
                 } catch { return 'RecoveryPending' }
             }
@@ -647,6 +650,10 @@ function Assert-ManagedCoreSource($paths, $prior, $base, [string]$vendor) {
         $base.Identity.Hash -ceq '69F200DF78D392510C15ACB1AF9BE249DC7473EE51811768E7D2D9379B8917E6' -and
         (!$prior -or ($prior.Phase -ceq 'Enabled' -and $prior.Verge -ceq $base.Version -and
             $prior.Original -ceq $vendor -and $prior.Managed -ceq $base.Identity.Hash)))
+    if (!$predecessor -and $prior -and $base.Identity.Hash -cne $vendor -and $base.Identity.Hash -ceq $prior.Managed) {
+        $bundled = Get-InstalledModeProtectionCore -Bundled
+        $predecessor = Test-BundledCoreMigration $prior $base.Version $vendor $bundled.Hash
+    }
     if (($prior -and $prior.Phase -eq 'Pending') -or ($base.Identity.Hash -cne $vendor -and !$predecessor)) {
         throw (T '当前核心并非可核验的原版，或上次切换尚未恢复。请检查防护选项。' 'Check Protection Options. The current core is not verified stock or recovery is pending.')
     }
@@ -730,8 +737,12 @@ function Invoke-ManagedCoreChange([bool]$enable, [string]$ExpectedOriginal = '',
             }
             $record = [pscustomobject]@{ Schema=1; Original=$vendor; Managed=$approved.Hash.ToUpperInvariant(); Verge=$base.Version; Mode=$base.Mode; Tun=$base.Tun; Phase='Pending' }
         } else {
+            # A crash after saving Pending may leave the exact predecessor on disk.
+            # Accept it only for restoration of the verified vendor backup.
             if (!$prior -or $prior.Verge -ne $base.Version -or $vendor -cne $prior.Original -or
-                $live -cnotin @($prior.Managed,$prior.Original) -or ($live -eq $prior.Original -and $prior.Phase -ne 'Pending')) {
+                ($live -cnotin @($prior.Managed,$prior.Original) -and !($prior.Phase -ceq 'Pending' -and
+                    (Test-InterlockUpgradePair $base.Version $vendor $live $prior.Managed))) -or
+                ($live -eq $prior.Original -and $prior.Phase -ne 'Pending')) {
                 throw 'No matching original core to restore. A core replaced by an update will not be overwritten.'
             }
             $record = $prior

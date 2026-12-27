@@ -216,6 +216,37 @@ Check (!$events.Count) 'no side effects when the live controller changed'
     function Wait-ManagedCoreReady($paths,$want) {
         if ($want -eq $managed -and $test.Fault -eq 'late') { [ClashKillSwitch]::Last.Valid=$false }
     }
+    # Simulate interruption between saving Pending and publishing the new core.
+    & {
+        . (Join-Path $root 'CoreUpdates.ps1')
+        function Select-ManagedCoreApproval {}
+        function Reset-ManagedCoreApproval {}
+        $stock='AB30F18DBE4DAA7923CE119287E6493C190A63EB18CA12ECBC00AB2549AE7A89'
+        $old='3FA902B62FDBADB5EC07E117EA5CC3831FAAE945A023D67024A602886B82790D'
+        $managed='B8F0BEB054AD9871D500DD065DE346F129D0EBE792546EDF9896A28894F54536'
+        $test=@{Live=$old;Stops=0;Writes=0}
+        $receipt=@{Phase='Pending';Verge='2.6.0';Original=$stock;Managed=$managed;Mode='global';Tun=$true}
+        function Get-ManagedCoreRecord { $receipt }
+        function Get-StableManagedCoreBaseline { Get-ManagedCoreBaseline }
+        function Get-ManagedCoreBaseline { @{Identity=@{Id=1;Started=2;Hash=$test.Live};Mode='global';Tun=$true;Version='2.6.0'} }
+        $test.Live='C'*64
+        Denied { Invoke-ManagedCoreChange $false } 'unknown core after interruption'
+        $test.Live=$old
+        $reply=Invoke-ManagedCoreChange $false
+        Check ($reply.Outcome -eq 'Restored' -and $test.Live -ceq $stock -and $test.Writes -eq 1 -and !$test.Unsafe) 'interrupted migration restores verified vendor'
+        $receipt.Phase='Enabled'
+        $receipt.Managed=$old
+        $test.Live=$old
+        $test.Writes=0
+        $grant=@{AutoMaintainCore=$true;AllowCoreUpdates=$false}
+        function Get-KillSwitchSettings { $grant }
+        function Resolve-ManagedCorePackage { @{Hash=$managed;Path='next';Bundled=$true} }
+        Denied { Invoke-ManagedCoreChange $true -Maintenance } 'legacy grant cannot migrate'
+        Check ($test.Writes -eq 0) 'unapproved migration writes nothing'
+        $grant.AllowCoreUpdates=$true
+        $reply=Invoke-ManagedCoreChange $true -Maintenance
+        Check ($reply.Outcome -eq 'Enabled' -and $test.Live -ceq $managed -and $test.Writes -eq 1 -and !$test.Unsafe) 'approved in-place interlock upgrade'
+    }
     foreach ($fault in 'normal','lost','late','unrecoverable') {
         $test=@{Live=$stock;Fault=$fault;Stops=0;Writes=0}
         [ClashKillSwitch]::Deny=$false

@@ -55,6 +55,10 @@ $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.ShowInTaskbar = $false
+# A taskbar-less minimized form otherwise leaves a caption on the desktop.
+$form.Add_Resize({
+    if ($this.WindowState -eq [Windows.Forms.FormWindowState]::Minimized) { $this.Hide() }
+})
 $form.KeyPreview = $true
 $uiFont = New-AppearanceFont $appearance.Font $appearance.Size $script:IsZh
 $form.Font = $uiFont

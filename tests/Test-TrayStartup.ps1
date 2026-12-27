@@ -17,6 +17,35 @@ $rejected = $false
 try { & $tray -CheckInstallation -AutoEnable } catch { $rejected = $true }
 if (!$rejected) { throw 'Setup allowed activation' }
 
+# Use the actual form setup and restore callback, without a tray or a service.
+& {
+    $view = [IO.File]::ReadAllText((Join-Path $root 'TrayView.ps1'))
+    $init = $view.IndexOf('$form = [Windows.Forms.Form]::new()')
+    $end = $view.IndexOf('$form.KeyPreview =')
+    $show = $source.IndexOf('$showWindow = {')
+    if ($init -lt 0 -or $end -le $init -or $show -lt 0) { throw 'Missing tray window setup' }
+    $appName = 'Tray window fixture'
+    $winBg = [Drawing.Color]::White
+    $textPrimary = [Drawing.Color]::Black
+    . ([scriptblock]::Create($view.Substring($init, $end - $init)))
+    . ([scriptblock]::Create($source.Substring($show).Split([char]10)[0]))
+    try {
+        $form.StartPosition = 'Manual'
+        $form.Location = [Drawing.Point]::new(-20000, -20000)
+        $form.Opacity = 0
+        $form.Show()
+        foreach ($round in 1..3) {
+            $form.WindowState = 'Minimized'
+            [Windows.Forms.Application]::DoEvents()
+            if ($form.Visible -or $form.IsDisposed) { throw 'Minimizing must hide the window without closing the tray' }
+            & $showWindow
+            [Windows.Forms.Application]::DoEvents()
+            if (!$form.Visible -or $form.WindowState -ne 'Normal' -or $form.ShowInTaskbar) { throw 'Tray restore failed' }
+        }
+        'PASS minimize and restore without a desktop caption (3 cycles)'
+    } finally { $form.Dispose() }
+}
+
 # Use the real timer callback and worker with a simulated Task Scheduler.
 $start = $source.IndexOf('$autoTaskPending = @{')
 $end = $source.IndexOf('$updateAutoStartTask = {')

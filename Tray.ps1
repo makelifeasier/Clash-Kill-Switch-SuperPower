@@ -1549,14 +1549,14 @@ $chkAutoMaintainCore.Add_Click({
     $legacy = $chkAutoMaintainCore.Checked -and !$script:allowCoreUpdates
     $enable = !$chkAutoMaintainCore.Checked
     if ($legacy) {
-        $prompt = T '自动维护目前仅限同版。是否允许在 Clash Verge 升级后，从项目官网下载已签名的兼容核心并在保护空闲时切换？这会短时断网并重启 Clash Verge。选择“否”关闭自动维护，“取消”保留仅同版模式。' 'Allow signed core downloads after Clash Verge upgrades? Switching when idle restarts Clash Verge and interrupts networking. No disables maintenance. Cancel keeps same-build maintenance.'
+        $prompt = T '自动维护目前仅限同版。是否允许本程序升级后同步更新配套核心，并在 Clash Verge 升级后下载已签名的兼容核心？仅在保护空闲时切换。这会短时断网并重启 Clash Verge。选择“否”关闭自动维护，“取消”保留仅同版模式。' 'Sync the bundled core after app upgrades and allow signed downloads after Clash Verge upgrades? Switching when idle restarts Clash Verge and interrupts networking. No disables maintenance. Cancel keeps same-build maintenance.'
         $state.CorePromptOpen = $true
         try { $choice = [Windows.Forms.MessageBox]::Show($form,$prompt,$chkAutoMaintainCore.Text,'YesNoCancel','Warning','Button3') }
         finally { $state.CorePromptOpen = $false }
         if ($choice -eq 'Cancel') { return }
         $enable = $choice -eq 'Yes'
     } elseif ($enable) {
-        $copy = T '经常使用规则保护时建议开启。允许自动适配，并在 Clash Verge 更新后，从项目官网下载经过签名核验的匹配核心。仅在保护空闲且原版验证通过时切换。切换会短暂断网并重启 Clash Verge，远程连接可能中断。未知版本不更换。现在授权吗？' 'Recommended for frequent Rule use. Allow automatic setup and downloads of verified, signed companion core updates when protection is off? This briefly blocks traffic and restarts Clash Verge. Remote access may disconnect. Unsupported versions are skipped.'
+        $copy = T '经常使用规则保护时建议开启。本程序升级后同步更新已启用的配套核心，Clash Verge 更新后按需下载签名核验通过的匹配核心。仅在保护空闲且原版验证通过时切换。切换会短暂断网并重启 Clash Verge，远程连接可能中断。未知版本不更换。现在授权吗？' 'Recommended for frequent Rule use. Keep the managed core in sync with app upgrades and download signed builds for Verge updates when protection is idle? This briefly blocks traffic and restarts Clash Verge. Remote access may disconnect. Unsupported versions are skipped.'
         $state.CorePromptOpen = $true
         try { $allowed = [Windows.Forms.MessageBox]::Show($form,$copy,$chkAutoMaintainCore.Text,'YesNo','Warning','Button2') -eq 'Yes' }
         finally { $state.CorePromptOpen = $false }
@@ -2374,7 +2374,7 @@ $modeTimer.Add_Tick({
         $state.ClientMode = $snapshot.Client
         if ($snapshot.CoreCompatibility) {
             if ($snapshot.CoreCompatibility -eq 'Changed' -and $state.CoreCompatibility -ne 'Changed') {
-                $state.LastResult = T '检测到 Clash 核心已更新或更换，请到「防护选项」检查配套核心。' 'Clash core changed. Check the managed core in Protection Options.'
+                $state.LastResult = T '配套核心待更新。防护占用时暂缓，可在「防护选项」查看。' 'Managed core update pending. Protection takes priority. See Protection Options.'
                 $progressLabel.ForeColor = $warnAmber
                 Show-ActionStage $state.LastResult
             }

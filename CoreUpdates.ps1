@@ -173,10 +173,24 @@ function Get-CorePackageFile($paths,$entry,[switch]$CacheOnly) {
     return $dest
 }
 
+# Same Verge version, different bundled interlock. Do not grant general same-version swaps.
+function Test-InterlockUpgradePair([string]$version,[string]$vendor,[string]$previous,[string]$target) {
+    return ($version -ceq '2.6.0' -and
+        $vendor -ceq 'AB30F18DBE4DAA7923CE119287E6493C190A63EB18CA12ECBC00AB2549AE7A89' -and
+        $previous -ceq '3FA902B62FDBADB5EC07E117EA5CC3831FAAE945A023D67024A602886B82790D' -and
+        $target -ieq 'B8F0BEB054AD9871D500DD065DE346F129D0EBE792546EDF9896A28894F54536')
+}
+
+function Test-BundledCoreMigration($prior,[string]$version,[string]$vendor,[string]$target) {
+    return ($prior -and $prior.Phase -ceq 'Enabled' -and $prior.Verge -ceq $version -and
+        $prior.Original -ceq $vendor -and (Test-InterlockUpgradePair $version $vendor $prior.Managed $target))
+}
+
 function Test-CoreMaintenanceGrant($prior,[string]$version,[string]$vendor,[string]$hash,$prefs) {
     if (!$prior -or $prior.Phase -cne 'Enabled' -or $prefs.AutoMaintainCore -isnot [bool] -or !$prefs.AutoMaintainCore) { return $false }
     if ($prior.Verge -ceq $version -and $prior.Original -ceq $vendor -and $prior.Managed -ieq $hash) { return $true }
-    return ($prefs.AllowCoreUpdates -is [bool] -and $prefs.AllowCoreUpdates -and [version]$version -gt [version]$prior.Verge)
+    if ($prefs.AllowCoreUpdates -isnot [bool] -or !$prefs.AllowCoreUpdates) { return $false }
+    return ([version]$version -gt [version]$prior.Verge -or (Test-BundledCoreMigration $prior $version $vendor $hash))
 }
 
 function Resolve-ManagedCorePackage($paths,$base,[string]$vendor,[switch]$CacheOnly) {

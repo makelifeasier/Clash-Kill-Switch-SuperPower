@@ -6,7 +6,7 @@ foreach($path in 'Clash-Kill-Switch.ps1','Tray.ps1'){
     $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root $path),[ref]$null,[ref]$null)
     foreach($def in $ast.EndBlock.Statements){
         if($def -is [Management.Automation.Language.FunctionDefinitionAst] -and $def.Name -in
-            'Read-MihomoConfigHeader','Get-ClientModeSnapshot','Get-ModeReadback','Test-ActiveModeReceipt','Test-ModeReadDue','Test-TunRecoveryDue','Get-ClientModeText','Get-TrayDiagnosticSummary','Get-RuleDisplay','Sync-GlobalSession','Get-CompletedTrayAction','Close-IdleTrayWorker','Get-TrayWorker','Start-TrayWorkerWarmup','Complete-TrayWorkerWarmup'){
+            'Get-ModeProtectionController','Read-MihomoConfigHeader','Get-ClientModeSnapshot','Get-ModeReadback','Test-ActiveModeReceipt','Test-ModeReadDue','Test-TunRecoveryDue','Get-ClientModeText','Get-TrayDiagnosticSummary','Get-RuleDisplay','Sync-GlobalSession','Get-CompletedTrayAction','Close-IdleTrayWorker','Get-TrayWorker','Start-TrayWorkerWarmup','Complete-TrayWorkerWarmup'){
             . ([scriptblock]::Create($def.Extent.Text))
         }
     }
@@ -51,6 +51,21 @@ function Test-TunReady([switch]$RequireReading) {
     return $fixture.tunUp
 }
 function Get-MihomoClientContext { @{Pipe='test'} }
+& {
+    function Get-InstalledModeProtectionCore { @{Hash='approved'} }
+    function Invoke-MihomoPipeRequest($pipe,$api,$ExpectedCoreHash) {
+        if ($pipe -ne 'test' -or $api -ne '/clashkill-interlock' -or $ExpectedCoreHash -ne 'approved') { throw 'unexpected controller request' }
+        return $response
+    }
+    $response='{"version":1}'
+    $controller=Get-ModeProtectionController
+    Assert-Status ($controller.Interlock -is [bool] -and $controller.Interlock) 'integer interlock version'
+    foreach ($response in '{}','{"version":null}','{"version":"1"}','{"version":true}','{"version":1.0}','{"version":[1]}','{"version":2}') {
+        $rejected=$false
+        try { $null=Get-ModeProtectionController } catch { $rejected=$true }
+        Assert-Status $rejected "reject interlock response $response"
+    }
+}
 function Invoke-LocalMihomoGet($client,$api) {
     if($api -ne '/configs'){throw 'unexpected API'}
     return $fixture.config
