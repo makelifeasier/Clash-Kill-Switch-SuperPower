@@ -3,15 +3,16 @@
 param([Parameter(Mandatory)]$pin,[Parameter(Mandatory)]$accepted)
 $ErrorActionPreference='Stop'
 $tag="v$($pin.version)"
-# This readback job also audits the exact, published v2.0.0 exception.
-# Keep its standard technical verdict distinct from a full acceptance pass.
-$exception = $tag -ceq 'v2.0.0' -and
+# This exact package has a one-time publication decision. This audit does
+# not make it eligible for the standard update signing process.
+$exception = $tag -ceq 'v2.0.1' -and
     $accepted.results.verdict -ceq 'MAINTAINER_EXCEPTION' -and
-    $accepted.commit -ceq 'dcdcbe357430dc1ce6d25b4b88b345a9b08a2cb9' -and
-    $accepted.installerSha256 -ceq 'B436EED27CA30809E09469CC8CD1A5C44969F3F3B37144D9748F6AE1C38FD90E' -and
-    (Get-FileHash "docs/acceptance/v2.0.0.json").Hash -ceq '2B8E063813B7A5E0CA25AA57A5A5AEF5394D8290FBF5AF9E0CDB3F042F7BB338'
+    $accepted.results.standardGitHubGatePassed -is [bool] -and !$accepted.results.standardGitHubGatePassed -and
+    $accepted.commit -ceq '83cb80dd4864d266bc44eb91b22d8648f5bcf5d7' -and
+    $accepted.installerSha256 -ceq 'B16AE89C13C6784F6FDF0BAA6E09F421BC3542E95335B90C89D148740BEB5619' -and
+    (Get-FileHash "docs/acceptance/v2.0.1.json").Hash -ceq '6B5579FDD27EBD0E6545921C9D1573487E994AEA036153FA7598CC2869E90548'
 if ($accepted.version -cne $pin.version -or $accepted.installerSha256 -cne $pin.installerSha256 -or
     ($accepted.results.verdict -cne 'PASS' -and !$exception)) { throw 'Acceptance mismatch' }
 if ($exception) {
-    Write-Output '::warning::v2.0.0 maintainer exception. Public matrix and full RC acceptance remain incomplete.'
+    Write-Output '::warning::v2.0.1 maintainer exception. Public matrix and full RC acceptance remain incomplete.'
 }
