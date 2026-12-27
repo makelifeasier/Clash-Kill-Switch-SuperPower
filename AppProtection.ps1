@@ -264,10 +264,10 @@ $appProxyExeBox = New-AppField (T '专用代理程序' 'Proxy executable') 198 2
 $appProxyCfgBox = New-AppField (T '专用代理配置' 'Proxy configuration') 228 24
 $appPortBox = New-AppField (T '受保护端口' 'Protected port') 258 24
 $appHopsBox = New-AppField (T '首跳（每行一个）' 'Hops (one per line)') 288 48
-$appObserverBox = New-AppField (T '观测 URL（可选）' 'Check URL (optional)') 342 24
-$appCrossBox = New-AppField (T '第二观测 URL（可选）' '2nd URL (optional)') 372 24
+$appObserverBox = New-AppField (T '观测 URL' 'Check URL') 342 24
+$appCrossBox = New-AppField (T '业务 URL（严格必填）' 'Business URL (strict)') 372 24
 $appCrossBox.Enabled = $false
-$appExitBox = New-AppField (T '预期出口 IP（可选）' 'Exit IPs (optional)') 402 40
+$appExitBox = New-AppField (T '预期出口 IP' 'Exit IPs') 402 40
 
 $chkSystemDns = [Windows.Forms.CheckBox]::new()
 $chkSystemDns.SetBounds(14, 448, 490, 26)
@@ -291,7 +291,7 @@ $chkStrictExit.Add_CheckedChanged({
 $strictHint = [Windows.Forms.Label]::new()
 $strictHint.SetBounds(14, 531, 490, 76)
 $strictHint.ForeColor = $textMuted
-$strictHint.Text = T '需 TCP 首跳、HTTPS 观测地址和预期 IP。许可期间每秒尝试检查，3 秒过期。第二站须用不同域名并返回相同出口。分流时其他目标仍可能不同。隔离时暂停受保护的系统 DNS，两轮匹配后恢复。' 'TCP hop, HTTPS and expected IP required. Active checks target 1s, expiry 3s. A second host must agree. Other routes may differ. Two matches restore access. Protected system DNS pauses in isolation.'
+$strictHint.Text = T '需 TCP 首跳、预期 IP 和两个不同域名的 HTTPS 回显地址。业务 URL 必须由实际业务域名返回来源 IP。每秒尝试核验，许可 3 秒过期。分流时其他目标出口可能不同。隔离时暂停受保护的系统 DNS，两轮匹配后恢复。' 'TCP hop and expected IP required. Use HTTPS IP echoes on two hosts, one on the actual business domain. Other routes may differ. Checks target 1s, expiry 3s. Isolation pauses protected DNS until two matches.'
 $appEditCard.Controls.Add($strictHint)
 
 $appApplyBtn = [Windows.Forms.Button]::new()
@@ -372,7 +372,8 @@ function Load-AppPolicyIntoUi {
                 $appState.IntervalSeconds = [int]$p.Verification.IntervalSeconds
             }
             $appObserverBox.Text = "$($p.Verification.ObserverUrl)"
-            $appCrossBox.Text = "$($p.Verification.CrossCheckUrl)"
+            # A legacy second observer was never explicitly selected as a business host.
+            if ($p.Verification.BusinessHost) { $appCrossBox.Text = "$($p.Verification.CrossCheckUrl)" }
             $appExitBox.Text = (@($p.Verification.ExpectedExitIps) -join "`r`n")
         }
     } finally {
@@ -395,14 +396,19 @@ function Build-AppPolicyFromUi {
             !$exits.Count -or $appObserverBox.Text.Trim() -notmatch '^https://[^/\s]+')) {
             throw (T '严格保护需要服务托管、TCP 首跳、HTTPS 观测地址和预期出口 IP。' 'Strict protection needs service hosting, a TCP hop, an HTTPS observer and expected IPs.')
         }
+        if ($chkAppEnable.Checked -and !$appCrossBox.Text.Trim()) {
+            throw (T '请填写实际业务域名下返回来源 IP 的 HTTPS 地址。' 'Enter an HTTPS IP echo URL on the actual business domain.')
+        }
         if ($appCrossBox.Text.Trim()) {
             $other = $appCrossBox.Text.Trim() -as [uri]
             $main = $appObserverBox.Text.Trim() -as [uri]
             if (!$other.IsAbsoluteUri -or $other.Scheme -ne 'https' -or !$main.IsAbsoluteUri -or
+                $other.HostNameType -ne 'Dns' -or $other.UserInfo -or $other.Host -eq 'localhost' -or
                 $other.IdnHost.TrimEnd('.') -eq $main.IdnHost.TrimEnd('.')) {
-                throw (T '第二观测地址须使用不同域名的 HTTPS 地址。' 'Use HTTPS on a different host for the second check.')
+                throw (T '业务回显地址须使用与观测站不同的 HTTPS 域名，不能含凭据。' 'Use a different HTTPS host for the business IP echo, without credentials.')
             }
             $verification.CrossCheckUrl = $appCrossBox.Text.Trim()
+            $verification.BusinessHost = $other.IdnHost.TrimEnd('.')
         }
         $verification.StrictExit = $true
     } elseif ($chkPeriodicExit.Checked) {
@@ -513,7 +519,7 @@ function Complete-ChatGPTVerification($result) {
     $appStatusText.Text = Format-AppStatus $reply "$($result.Error)"
     if (($s.StrictExit -and $s.StrictState -cne 'Ready') -or $s.LegacySpecializedPolicy -or
         ($chkStrictExit.Checked -and $s.StrictExit -ne $true) -or
-        ($chkStrictExit.Checked -and $appCrossBox.Text.Trim() -and $s.StrictObserverCount -ne 2) -or
+        ($s.StrictExit -and ($s.StrictObserverCount -ne 2 -or $s.StrictReason -eq 'BusinessCheckRequired')) -or
         $s.PolicyFingerprint -cnotmatch '^[0-9a-f]{16}$' -or
         (Build-AppPolicyFromUi | ConvertTo-Json -Depth 8 -Compress) -cne $appState.AppliedForm -or
         $result.ExitCode -ne 0 -or !$reply.Ok -or !$s.RulesActive -or !$s.IdentityVerified -or
@@ -652,7 +658,10 @@ function Format-AppStatus($reply, [string]$fallback) {
         }
         if ($s.StrictExit) {
             $title = switch ($s.StrictState) {
-                'Ready' { T '已就绪' 'Ready' }
+                'Ready' {
+                    if ($s.StrictObserverCount -eq 2 -and $s.StrictReason -ne 'BusinessCheckRequired') { T '已就绪' 'Ready' }
+                    else { T '缺少双站确认，暂停安全启动' 'Two checks unconfirmed, safe launch paused' }
+                }
                 'Pending' { T '待确认，暂停安全启动' 'Pending, safe launch paused' }
                 'Checking' { T '正在核验' 'Checking' }
                 'Isolated' { T '已隔离' 'Isolated' }
@@ -660,10 +669,12 @@ function Format-AppStatus($reply, [string]$fallback) {
                 default { T '状态未知' 'Unknown' }
             }
             $lines += (T '严格出口保护  ' 'Strict exit  ') + $title + '  ' + $s.StrictReason
-            if ($s.StrictObserverCount -eq 2) {
-                $lines += T '已配置两个观测站。分流时，其他网站的出口仍可能不同。' 'Two observers configured. Other sites may use different exits.'
+            if ($s.StrictReason -eq 'BusinessCheckRequired') {
+                $lines += T '缺少业务核验，保留拦截。请填写实际业务域名的 HTTPS IP 回显地址并应用。' 'Business check required. Blocking retained. Set and apply an HTTPS IP echo URL on the business domain.'
+            } elseif ($s.StrictObserverCount -eq 2) {
+                $lines += T '仅核验配置的两个请求。分流时，其他网站的出口仍可能不同。' 'Only the two configured requests are checked. Other sites may use different exits.'
             } else {
-                $lines += T '仅核验观测站请求的出口。分流时，应用访问其他网站可能使用不同出口。' 'Only the observer request is checked. Other sites may use different exits.'
+                $lines += T '未确认双站核验，无法安全启动。请检查服务版本和业务回显地址。' 'Safe launch blocked. Check the service version and business IP echo URL.'
             }
         }
         $lines += (T '规则生效：' 'Rules active: ') + $(if ($s.RulesActive) { $yes } else { $no }) + "  ($($s.RulesState), $($s.Hosting))"
@@ -796,7 +807,9 @@ function Complete-AppApply($r) {
     if ($appState.PendingFile) { Remove-Item -LiteralPath $appState.PendingFile -Force -ErrorAction SilentlyContinue }
     if ($r.ExitCode -eq 0) {
         $appState.AppliedForm = $appState.PendingForm
-        $msg = if ($reply.Status.StrictExit -and $reply.Status.StrictState -ne 'Ready') {
+        $msg = if ($reply.Status.StrictExit -and ($reply.Status.StrictObserverCount -ne 2 -or $reply.Status.StrictReason -eq 'BusinessCheckRequired')) {
+            T '未确认双站核验。请检查服务版本和业务回显地址。' 'Two checks unconfirmed. Check the service version and business IP echo URL.'
+        } elseif ($reply.Status.StrictExit -and $reply.Status.StrictState -ne 'Ready') {
             T '严格出口保护尚未就绪。请查看状态并等待确认。' 'Strict protection is not ready. Wait for confirmation and check status.'
         } elseif ($reply.Status.RulesActive) {
             T '应用保护规则已生效。' 'Application rules are active.'

@@ -109,6 +109,13 @@ try {
     $chkPeriodicExit.Checked = $true
     $chkStrictExit.Checked = $true
     Assert-Tray (!$chkPeriodicExit.Checked -and !$chkPeriodicExit.Enabled) 'strict supersedes advisory'
+    foreach ($url in '', 'http://business.invalid/ip', 'https://192.0.2.1/ip') {
+        $appCrossBox.Text = $url
+        $bad = $false
+        try { $null = Build-AppPolicyFromUi } catch { $bad=$true }
+        Assert-Tray $bad 'business HTTPS domain required'
+    }
+    $appCrossBox.Text = 'https://business.invalid/ip'
     $p = Build-AppPolicyFromUi
     Assert-Tray ($p.Verification.StrictExit -eq $true -and $p.Verification.ExpectedExitIps.Count -eq 1) 'strict opt-in'
     $appState.AppliedForm = $p | ConvertTo-Json -Depth 8 -Compress
@@ -127,6 +134,15 @@ try {
     }
     Assert-Tray ($activations -eq 2) 'strict non-ready launches denied'
     $reply.Status.StrictState='Ready'
+    foreach ($count in $null,1) {
+        $reply.Status.StrictObserverCount=$count
+        Start-ChatGPTSafely
+        Assert-Tray ($activations -eq 2) 'older service cannot authorize strict launch'
+    }
+    $reply.Status.StrictReason='BusinessCheckRequired'
+    Assert-Tray ((Format-AppStatus $reply '').Contains('Business check required')) 'business check guidance'
+    $reply.Status.StrictReason=''
+    $reply.Status.StrictObserverCount=2
     Assert-Tray ((Format-AppStatus $reply '').Contains('Other sites may use different exits')) 'ready does not promise every destination'
     $script:IsZh = $true
     Assert-Tray ((Format-AppStatus $reply '').Contains('分流时')) 'ready explains split routing in Chinese'
@@ -143,6 +159,10 @@ try {
     }
     function Read-StoredAppPolicy { return $script:storedPolicy }
     $script:storedPolicy = $p
+    $script:storedPolicy.Verification.Remove('BusinessHost')
+    Load-AppPolicyIntoUi
+    Assert-Tray (!$appCrossBox.Text) 'legacy second observer is not the business host'
+    $script:storedPolicy.Verification.Remove('CrossCheckUrl')
     Load-AppPolicyIntoUi
     Assert-Tray ($chkStrictExit.Checked -and !$chkPeriodicExit.Enabled) 'strict protection retained after reload'
     Assert-Tray ($appCrossBox.Enabled -and !$appCrossBox.Text) 'second observer defaults to empty'
@@ -156,6 +176,7 @@ try {
     Load-AppPolicyIntoUi
     Assert-Tray ($appCrossBox.Text -eq 'https://second.invalid/ip') 'cross-check saved and reloaded'
     $script:storedPolicy.Verification.Remove('CrossCheckUrl')
+    $script:storedPolicy.Verification.Remove('BusinessHost')
     $script:storedPolicy.Verification.Remove('StrictExit')
     $script:storedPolicy.Verification.IntervalSeconds = 90
     Load-AppPolicyIntoUi
@@ -167,7 +188,7 @@ try {
     Assert-Tray ($loaded.Verification.PeriodicExit -and $loaded.Verification.IntervalSeconds -eq 90) 'advisory interval survives reload'
     Assert-Tray ($chkPeriodicExit.Bottom -lt $chkStrictExit.Top) 'periodic and strict controls fit'
     'PASS advisory opt-in, manual observer, policy reload and custom interval'
-    'PASS strict opt-in, missing requirements, strict launch gates, legacy ownership'
+    'PASS strict business domain required, legacy policy editing, old service launch blocked'
     'PASS tray warning, application identity, verification gates and session routing'
 } finally {
     Stop-AppProtectionUi

@@ -303,6 +303,15 @@ namespace MihomoAppGuard
         private bool StrictEligibleLocked(RulePlan plan, int pid, bool manual)
         {
             string problem = StrictProblem(plan, pid);
+            // Keep legacy policies loadable so their persistent
+            // blocks survive an upgrade. Never issue a lease on that evidence.
+            if (problem == null && effective.Verification.BusinessHost == null)
+            {
+                if (leased || successfulChecks != 0 || checkingEpoch == epoch)
+                    IsolateLocked("BusinessCheckRequired");
+                else strictReason = "BusinessCheckRequired";
+                return false;
+            }
             if (problem == null) return true;
             if (manual || leased || revokeFailed || problem == "RulesIncomplete" || successfulChecks != 0 || checkingEpoch == epoch)
                 IsolateLocked(problem);
@@ -444,7 +453,7 @@ namespace MihomoAppGuard
                 EgressObserver observer = options.ObserverFactory(p.ProtectedProxy.Port, timeout, new Uri(verification.ObserverUrl));
                 observer.ProbeCancellation = cancellation;
                 EgressResult result = observer.Check(verification.ExpectedExitIps, acceptPeer, observeTunnel);
-                if (verification.CrossCheckUrl != null && result.Verdict == EgressVerdict.Match &&
+                if (result.Verdict == EgressVerdict.Match &&
                     result.ExpectedIndex >= 0 && result.ExpectedIndex < verification.ExpectedExitIps.Count &&
                     hop != null && hop.Verdict == FirstHopVerdict.Match)
                 {
@@ -464,6 +473,7 @@ namespace MihomoAppGuard
                     }
                     int first = result.ExpectedIndex;
                     hop = null;
+                    hop = null; // Require a fresh first-hop sample for the business tunnel.
                     observer = options.ObserverFactory(p.ProtectedProxy.Port, remaining, new Uri(verification.CrossCheckUrl));
                     observer.ProbeCancellation = cancellation;
                     result = observer.Check(verification.ExpectedExitIps, acceptPeer, observeTunnel);
@@ -603,7 +613,7 @@ namespace MihomoAppGuard
                 bool current = strict && CurrentStrict(plan);
                 bool intact = current && SameIdentities(installed, effectiveAppIds);
                 bool fresh = current && Fresh();
-                bool ready = intact && leased && fresh && !inconsistent && !supervisor.ConfigDrift && pid == verifiedPid &&
+                bool ready = intact && leased && fresh && p.Verification.BusinessHost != null && !inconsistent && !supervisor.ConfigDrift && pid == verifiedPid &&
                     supervisor.Pid == pid && supervisor.RestartCount == verifiedRestart &&
                     (bool)s["ProxyListenerVerified"] && conflicts.Count == 0 &&
                     (!p.ProtectSystemDns || (dnsRouteVerified && (bool)s["DnsListenerVerified"]));
@@ -630,6 +640,7 @@ namespace MihomoAppGuard
                 s["StrictReason"] = !strict ? "" : revokeFailed ? strictReason :
                     !intact ? "RulesUnverified" : supervisor.ConfigDrift ? "ProxyConfigChanged" :
                     validThrough != 0 && !fresh ? "VerificationExpired" :
+                    p.Verification.BusinessHost == null ? "BusinessCheckRequired" :
                     missingProof ? "VerificationRequired" : strictReason;
                 s["StrictValidUntilUtc"] = current && validThrough != 0 ? validUntil.ToString("u", CultureInfo.InvariantCulture) : "";
                 s["StrictSuccesses"] = fresh ? successfulChecks : 0;

@@ -1347,6 +1347,7 @@ namespace MihomoAppGuard.Tests
             public bool Silent;
             public int Connections;
             public volatile string LastConnectLine;
+            public volatile string BusinessReply;
             public int Port { get { return ((IPEndPoint)listener.LocalEndpoint).Port; } }
 
             public FixtureProxy()
@@ -1376,7 +1377,8 @@ namespace MihomoAppGuard.Tests
                                 Send(s, ConnectReply);
                                 if (!ConnectReply.Contains(" 200 ")) return;
                                 ReadHead(s);
-                                Send(s, ObserverReply);
+                                Send(s, head.StartsWith("CONNECT business.example:443 ", StringComparison.Ordinal)
+                                    ? BusinessReply ?? ObserverReply : ObserverReply);
                             }
                             catch (IOException) { }
                         }

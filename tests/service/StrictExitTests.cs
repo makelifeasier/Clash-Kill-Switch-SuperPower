@@ -146,6 +146,8 @@ namespace MihomoAppGuard.Tests
         {
             AppPolicy result = Policy(AppA);
             result.Verification.StrictExit = true;
+            result.Verification.CrossCheckUrl = "https://business.example/ip";
+            result.Verification.BusinessHost = "business.example";
             return result;
         }
 
@@ -173,7 +175,8 @@ namespace MihomoAppGuard.Tests
                     LocalPort = 30002, State = SocketRow.StateEstablished, RemoteAddress = IPAddress.Parse("203.0.113.10"), RemotePort = 443 });
                 Options = new EngineOptions {
                     InstallRoot = Install, PathFacts = Facts(), UntrustedWriter = path => null, UntrustedExecutor = path => null,
-                    ObserverFactory = (port, timeout, url) => Observer, DesktopPorts = () => Ports,
+                    ObserverFactory = (port, timeout, url) => url.Host == "business.example"
+                        ? new TestObserver { ExpectedIndex = Observer.ExpectedIndex } : Observer, DesktopPorts = () => Ports,
                     LegacyRelayRules = () => LegacyRelay, UtcNow = () => Now
                 };
                 Guard = new AppGuardEngine(Hosting.Persistent, Rules, Store, Sockets, Proxy, Options);
@@ -671,6 +674,8 @@ namespace MihomoAppGuard.Tests
         private sealed class LoopbackObserver : EgressObserver
         {
             private readonly FakeSockets sockets;
+            internal LoopbackObserver(int port, FakeSockets sockets, Uri url, int timeout)
+                : base(port, url, timeout, (stream, host) => stream) { this.sockets = sockets; }
             internal LoopbackObserver(int port, FakeSockets sockets)
                 : base(port, new Uri("https://observer.invalid/ip"), 5000, null) { this.sockets = sockets; }
 
@@ -760,12 +765,51 @@ namespace MihomoAppGuard.Tests
                 Throws<PolicyException>(() => PolicyValidator.Validate(policy, Facts()), "second observer validation");
             }
             policy.Verification.CrossCheckUrl = other;
+            Throws<PolicyException>(() => PolicyValidator.Validate(policy, Facts()), "different business target");
+            policy.Verification.BusinessHost = "second.example";
             policy.Verification.StrictExit = false;
             Throws<PolicyException>(() => PolicyValidator.Validate(policy, Facts()), "no advisory second host");
             policy.Verification.StrictExit = true;
             policy.Verification.ExpectedExitIps.Add("198.51.100.8");
             Equal(other, PolicyJson.Parse(PolicyJson.Serialize(policy)).Policy.Verification.CrossCheckUrl, "second observer persists");
-            True(!PolicyJson.Serialize(StrictPolicy()).Contains("CrossCheckUrl"), "single observer unchanged");
+            // One loopback proxy routes by CONNECT host. Both IPs are allowed,
+            // but the business tunnel must agree with the primary in each round.
+            using (var f = new StrictFixture())
+            using (var proxy = new FixtureProxy())
+            {
+                var split = StrictPolicy();
+                split.Verification.ExpectedExitIps.Add("198.51.100.8");
+                f.Options.ObserverFactory = (port, timeout, url) => new LoopbackObserver(proxy.Port, f.Sockets, url, timeout);
+                f.Guard.Apply(split);
+                f.Open();
+                proxy.BusinessReply = "HTTP/1.1 200 OK\r\n\r\nip=198.51.100.8\n";
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+                Equal("ExitMismatch", (string)f.Guard.BuildStatus()["StrictReason"], "split across CONNECT hosts");
+                proxy.BusinessReply = null;
+                f.Open();
+            }
+            var single = StrictPolicy();
+            single.Verification.BusinessHost = null;
+            using (var f = new StrictFixture())
+            {
+                f.Guard.Apply(single);
+                f.Guard.RunEgressCheck();
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+            }
+            single.Verification.CrossCheckUrl = null;
+            using (var f = new StrictFixture())
+            {
+                f.Guard.Apply(PolicyJson.Parse(PolicyJson.Serialize(single)).Policy);
+                f.Restart();
+                f.Guard.StrictTick();
+                f.Guard.RunEgressCheck();
+                f.AssertState("Isolated", false);
+                Equal("BusinessCheckRequired", (string)f.Guard.BuildStatus()["StrictReason"], "legacy policy stays fenced");
+                f.Guard.Apply(policy);
+                f.Open();
+            }
             using (var f = new StrictFixture())
             {
                 int first = 0, second = 0, budget = 0;
@@ -780,7 +824,7 @@ namespace MihomoAppGuard.Tests
                 Equal(2, first, "primary twice");
                 Equal(2, second, "secondary twice");
                 Equal(2, (int)f.Guard.BuildStatus()["StrictObserverCount"], "two configured");
-                Throws<PolicyException>(() => f.Guard.Apply(StrictPolicy()), "cannot silently downgrade");
+                Throws<PolicyException>(() => f.Guard.Apply(single), "cannot silently downgrade");
                 peer.ExpectedIndex = 1; // Both addresses allowed, routes disagree.
                 f.Guard.RunEgressCheck();
                 f.AssertState("Isolated", false);

@@ -175,14 +175,16 @@ A new service instance always starts with zero successful checks.
 | Confirmed failure | An exit mismatch, changed proxy process, first-hop mismatch, incomplete rules or invalid verification result triggers isolation. |
 | Recovery | Recheck the rules, identity, listener, live upstream and exit on two separate fresh probes matching the same expected exit. A failed probe resets the recovery count. |
 
-Optionally set `Verification.CrossCheckUrl` to an HTTPS IP observer on a different host. For example,
-use a trusted address endpoint served on the route used by your application. Do not use an ordinary
-web page. This endpoint also sees your exit address and request times. The primary is checked first.
+Set `Verification.CrossCheckUrl` to a trusted HTTPS source-IP echo on the actual business host.
+Set `Verification.BusinessHost` to that URL's DNS hostname (ASCII, no trailing dot). It must differ
+from the primary host. The tray derives it from the business URL you enter. An ordinary web page
+cannot satisfy the check. This endpoint also sees your exit address and request times. The primary is checked first.
 The second tunnel must pass its own proxy, first-hop and TLS checks within the same deadline.
 The two addresses must match the same entry in `ExpectedExitIps`, even if the list allows multiple
 addresses. Two agreeing requests count as one round. Removing the second endpoint from an active
-policy requires explicit disable first. A single configured host works without a second request.
-Neither setup can attest to routes to destinations that were not checked.
+policy requires explicit disable first. Legacy policies without a declared business host retain
+their persistent blocks and report `BusinessCheckRequired`. Enter the business URL to resume.
+Even two matching echoes cannot establish the route of another request to the same host.
 
 If the proxy's live upstream differs from the configured first hop, the service requests isolation
 before sending the observer GET. For HTTPS replies with a unique valid `Content-Length`, it reads the

@@ -44,7 +44,8 @@ namespace MihomoAppGuard
     public sealed class VerificationSettings
     {
         public string ObserverUrl;              // optional, https only
-        public string CrossCheckUrl;            // optional second HTTPS host, strict only
+        public string CrossCheckUrl;            // second HTTPS echo
+        public string BusinessHost;             // explicit target, never inferred for legacy profiles
         public List<string> ExpectedExitIps = new List<string>(); // optional
         public int IntervalSeconds = 300;
         public bool PeriodicExit;
@@ -206,7 +207,7 @@ namespace MihomoAppGuard
             if (root.TryGetValue("Verification", out verify) && verify != null)
             {
                 var o = ReadObject(verify, "Verification");
-                AllowKeys(o, "Verification", "ObserverUrl", "CrossCheckUrl", "ExpectedExitIps", "IntervalSeconds", "PeriodicExit", "StrictExit");
+                AllowKeys(o, "Verification", "ObserverUrl", "CrossCheckUrl", "BusinessHost", "ExpectedExitIps", "IntervalSeconds", "PeriodicExit", "StrictExit");
                 object periodic;
                 if (o.TryGetValue("PeriodicExit", out periodic)) p.Verification.PeriodicExit = ReadBool(periodic, "PeriodicExit");
                 object strict;
@@ -214,6 +215,7 @@ namespace MihomoAppGuard
                 object url;
                 if (o.TryGetValue("ObserverUrl", out url) && url != null) p.Verification.ObserverUrl = ReadString(url, "ObserverUrl");
                 if (o.TryGetValue("CrossCheckUrl", out url)) p.Verification.CrossCheckUrl = ReadString(url, "CrossCheckUrl");
+                if (o.TryGetValue("BusinessHost", out url)) p.Verification.BusinessHost = ReadString(url, "BusinessHost");
                 object ips;
                 if (o.TryGetValue("ExpectedExitIps", out ips) && ips != null)
                     foreach (object ip in ReadArray(ips, "ExpectedExitIps")) p.Verification.ExpectedExitIps.Add(ReadString(ip, "ExpectedExitIps[]"));
@@ -286,6 +288,7 @@ namespace MihomoAppGuard
             var v = new Dictionary<string, object>();
             if (p.Verification.ObserverUrl != null) v["ObserverUrl"] = p.Verification.ObserverUrl;
             if (p.Verification.CrossCheckUrl != null) v["CrossCheckUrl"] = p.Verification.CrossCheckUrl;
+            if (p.Verification.BusinessHost != null) v["BusinessHost"] = p.Verification.BusinessHost;
             v["ExpectedExitIps"] = new List<object>(p.Verification.ExpectedExitIps.ToArray());
             v["IntervalSeconds"] = p.Verification.IntervalSeconds;
             // Preserve legacy fingerprints when the optional protection is off.
@@ -508,6 +511,8 @@ namespace MihomoAppGuard
                 if (!p.ServiceHosting) throw new PolicyException("Strict exit protection requires persistent service hosting.");
                 if (String.IsNullOrEmpty(v.ObserverUrl) || v.ExpectedExitIps.Count == 0)
                     throw new PolicyException("Strict exit protection requires an HTTPS observer and at least one trusted exit IP.");
+                if (v.BusinessHost == null)
+                    warnings.Add("Strict access stays blocked until BusinessHost and its HTTPS echo in CrossCheckUrl are configured.");
                 if (!pp.FirstHops.Exists(h => h.Protocol == "tcp"))
                     throw new PolicyException("Strict exit protection requires an observable TCP first hop.");
             }
@@ -516,10 +521,14 @@ namespace MihomoAppGuard
             for (int i = 0; i < v.ExpectedExitIps.Count; i++)
                 v.ExpectedExitIps[i] = ParseRoutableAddress(v.ExpectedExitIps[i], "Expected exit IP").ToString();
             if (v.ObserverUrl != null) ValidateObserverUrl(v.ObserverUrl);
+            if (v.BusinessHost != null && v.CrossCheckUrl == null)
+                throw new PolicyException("BusinessHost requires a business HTTPS address.");
             if (v.CrossCheckUrl != null)
             {
                 if (!v.StrictExit) throw new PolicyException("A second observer requires strict exit protection.");
                 Uri other = ValidateObserverUrl(v.CrossCheckUrl);
+                if (v.BusinessHost != null && !String.Equals(v.BusinessHost, other.IdnHost.TrimEnd('.'), StringComparison.OrdinalIgnoreCase))
+                    throw new PolicyException("BusinessHost must match the business HTTPS host.");
                 if (String.Equals(other.IdnHost.TrimEnd('.'), new Uri(v.ObserverUrl).IdnHost.TrimEnd('.'), StringComparison.OrdinalIgnoreCase))
                     throw new PolicyException("Choose a different HTTPS host for the second observer.");
             }
