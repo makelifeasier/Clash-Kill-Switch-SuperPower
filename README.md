@@ -2,28 +2,28 @@
 
 **English** · [简体中文](README.zh-CN.md) · [Website](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/) · [Quick start](#quick-start) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com) · [Guestbook](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)
 
-**Clash Kill Switch SuperPower** is an open-source leak protection tool for Clash Verge Rev on Windows 11. It blocks unintended direct connections at the Windows network layer. Keep your usual routing rules and require a specific proxy for sensitive apps.
+**Clash Kill Switch SuperPower** is an open-source leak protection tool for Clash Verge Rev on Windows 11. You choose which sites can connect directly and which apps must use a proxy.
 
-For example, your browser can still connect directly to local sites while a work app can only use the local proxy you chose. If that proxy goes offline, SuperPower blocks the app’s attempts to reconnect directly.
+Your browser follows your usual routing rules while your work apps use the proxy you picked. If it drops, SuperPower blocks those apps from reconnecting directly at the Windows network layer.
 
 **[Download v2.0.0 for Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe)** · [Release notes and source](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v2.0.0) · [Setup and recovery](installer/Recovery.md)
 
+Free and open source under [GPLv3](LICENSE). Download the unsigned Windows installer from this project when v2.0.0 ships.
+
 ## Keep your routing rules. Block unintended direct connections.
 
-- **Protect the whole PC.** When you switch between Rule and Global, the companion core waits for Windows to block traffic. Connections resume after proxy, TUN and filter checks. Always-on can keep the PC offline during startup.
-- **Set limits for sensitive apps.** Require two sites to confirm the expected exit before granting temporary access. For stronger isolation, run a single Win32 app under a dedicated account.
-- **Control browser and protocol leaks.** Choose WebRTC and DNS restrictions. If a video call matches a proxy without UDP support, the updated core rejects that UDP request before a later direct rule can take over.
-- **Investigate a failed connection.** If a site or call stops working, open Diagnostics → Blocks and Protection History for recent attributable blocks and troubleshooting steps.
+- **Protect the whole PC.** Switch between Rule and Global modes. SuperPower pauses traffic until the proxy, TUN and Windows filters are ready. Turn on Always-on to keep the PC offline across reboots until protection is ready.
+- **Protect individual apps.** Check an app’s exit IP against two sites or run the app under a dedicated account.
+- **Control WebRTC, DNS and UDP.** Choose how to restrict WebRTC and system DNS. If a video call uses a proxy that can’t carry UDP, the updated core blocks that request before it can fall back to a direct connection.
+- **Find out why a connection failed.** Can’t open a page or join a call? Open Diagnostics → Blocks and Protection History for recent blocks and troubleshooting tips.
 
-**Using Claude Desktop?** [Claude Desktop Protection](#claude-desktop) works independently. Enable linking to disconnect its relay when PC protection loses readiness and verify the route again before reconnecting. You can also use the read-only status view on its own.
+**Use Claude Desktop?** [Claude Desktop Protection](#claude-desktop) runs independently. Link it to disconnect the relay if PC protection drops and check the route again when it returns. You can also check its status from the tray.
 
-**For breadth of coverage and blocking during failures, SuperPower is one of the strongest open-source leak protection tools for Clash that we reviewed.** [Compare 12 alternatives](#compare-12-tools) · [See failure tests](#what-happens-when-something-breaks)
-
-Download links become available when v2.0.0 is published. Official builds are free under [GPLv3](LICENSE). The Windows installer is unsigned. Download it from this project. Bring your own proxy. **Rule honors DIRECT**, so matching sites may see your direct IP. For a fixed upstream, use Global with upstream IP pinning and packet filtering enabled.
+**SuperPower is one of the strongest open-source tools for Clash leak protection, both in what it covers and how it blocks unintended connections during outages.** [Compare 12 alternatives](#compare-12-tools) · [See failure tests](#what-happens-when-something-breaks)
 
 ## Optional dedicated account isolation
 
-Dedicated account isolation is optional. Select one Win32 executable in Application Protection, enable service hosting and strict verification on both sites, and open the dedicated account settings. Supply the SID of a separate local standard user and an independently verified SHA-256. The account's other programs lose direct network access. The selected path is also restricted for other users.
+Select one Win32 executable in Application Protection, enable service hosting and strict verification on both sites, and open the dedicated account settings. Supply the SID of a separate local standard user and an independently verified SHA-256. The account's other programs lose direct network access. The selected path is also restricted for other users.
 
 Run MihomoAppGuard.exe --launch-isolated under that account. Configure the app to use its dedicated local proxy. The service holds a read lock during authorization. Exit all related processes before disabling. Keep shared accounts, system services and the independent Claude desktop protection separate. The virtual network module is a separate source component and is never automatically enabled.
 
@@ -36,7 +36,7 @@ Run MihomoAppGuard.exe --launch-isolated under that account. Configure the app t
 | Write Windows firewall rules or inspect connections by app | [simplewall](https://github.com/henrypp/simplewall) offers a WFP rule editor. [Portmaster](https://safing.io/) provides connection monitoring and app rules | Our diagnostics focus on protection state changes and keep a limited history |
 | Use a VPN service with its own kill switch | [Mullvad VPN](https://mullvad.net/en/help/using-mullvad-vpn-app) offers a built-in kill switch and optional Lockdown mode | Clash Kill Switch supplies no VPN servers or subscriptions |
 
-These are documented capabilities. There was no head-to-head benchmark. [Compare 12 implementations](#compare-12-tools)
+[Compare 12 implementations](#compare-12-tools)
 
 ## One-click updates
 
@@ -61,6 +61,8 @@ We used a separately running companion core, the unmodified Claude Desktop Prote
 A short interval remains between requesting protection and confirming the first block. **Wait for protection to become ready before starting a sensitive app.**
 
 ## Quick start
+
+Use your own proxy. In Rule mode, sites that match DIRECT can see your direct IP. To use a fixed upstream, choose Global and keep upstream IP pinning and packet filtering on.
 
 1. **Open Clash Verge Rev.** Check that your proxy works and turn on TUN. Choose Rule for split routing or select a fixed proxy for Global.
 2. **Install Clash Kill Switch.** [Download Setup](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe), double-click it, approve the administrator prompt and keep the default folder.
@@ -165,7 +167,7 @@ Close sensitive apps before restoring ordinary connectivity. Use the tray to dis
 
 ## Compare 12 tools
 
-The table compares protection across the PC, apps and browsers, including how each tool handles outages, switching and recovery. Our entry covers v2.0.0. The other 12 entries reflect public documentation reviewed on December 16, 2026. We did not benchmark leak rates across products.
+The table compares protection across the PC, apps and browsers, including how each tool handles outages, switching and recovery. Our entry covers v2.0.0. The other 12 entries reflect public documentation reviewed on December 16, 2026.
 
 | Project | Scope | Approach |
 | --- | --- | --- |

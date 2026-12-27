@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Clash Kill Switch SuperPower @TAG@ | Open-source leak protection for Windows 11</title>
-  <meta name="description" content="Open-source leak protection for Clash Verge Rev on Windows 11. Keep split routing in your browser and require a specific proxy for work apps. If that proxy goes offline, SuperPower blocks direct retries at the Windows network layer.">
+  <meta name="description" content="Open-source leak protection for Clash Verge Rev on Windows 11. You choose which sites can connect directly and which apps must use a proxy. If the proxy drops, SuperPower blocks those apps from reconnecting directly.">
   <link rel="canonical" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <link rel="alternate" hreflang="en" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <link rel="alternate" hreflang="zh-CN" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/">
   <link rel="alternate" hreflang="x-default" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Clash Kill Switch SuperPower @TAG@ | Open-source leak protection for Windows 11">
-  <meta property="og:description" content="Open-source leak protection for Clash Verge Rev on Windows 11. Keep split routing in your browser and require a specific proxy for work apps. If that proxy goes offline, SuperPower blocks direct retries at the Windows network layer.">
+  <meta property="og:description" content="Open-source leak protection for Clash Verge Rev on Windows 11. You choose which sites can connect directly and which apps must use a proxy. If the proxy drops, SuperPower blocks those apps from reconnecting directly.">
   <meta property="og:url" content="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="zh_CN">
@@ -54,7 +54,7 @@
         <p class="kicker">WINDOWS 11 x64　 /　 @TAG@</p>
         <h1>Clash Kill Switch <span>SuperPower</span></h1>
         <p class="lead">Keep your routing rules. Block unintended direct connections.</p>
-        <p class="summary"><strong>Open-source leak protection for Clash Verge Rev on Windows 11.</strong> Keep split routing in your browser and require a specific proxy for work apps. If that proxy goes offline, SuperPower blocks direct retries at the Windows network layer.</p>
+        <p class="summary"><strong>Open-source leak protection for Clash Verge Rev on Windows 11.</strong> You choose which sites can connect directly and which apps must use a proxy. If the proxy drops, SuperPower blocks those apps from reconnecting directly.</p>
         <div class="actions">
           <a class="cta" href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/@TAG@/Clash-Kill-Switch-@TAG@-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> Download for Windows</a>
           <div class="action-links">
@@ -66,7 +66,7 @@
         </div>
         <p class="basis"><a href="#protection">Explore protection</a> · <a href="#component-tests">See the failure tests ↓</a></p>
         <p class="case"><a href="#results">v1.9.0 reboot standby test</a> · 44,766 attempts, 0 outbound IP packets observed.</p>
-        <p class="safety">Bring your own proxy. Rule honors explicit DIRECT matches. Free under GPLv3. Unsigned installer.</p>
+        <p class="safety">Free and open source under GPLv3 · Unsigned Windows installer</p>
       </div>
       <figure>
         <a class="shot" href="images/protection-en.png?v=@CACHE@"><img src="images/protection-en.png?v=@CACHE@" width="952" height="845" alt="Clash Kill Switch showing verified Rule protection and the Switch to Global button"></a>
@@ -82,21 +82,21 @@
       <section class="compare" id="compare">
         <p class="eyebrow">OPEN-SOURCE ALTERNATIVES</p>
         <h2>What sets SuperPower apart?</h2>
-        <p class="overview">Switching from Rule to Global pauses traffic until SuperPower verifies the proxy, TUN and Windows filters. You can also check an individual app’s exit, restrict browser WebRTC and DNS, and see why connections were blocked in the tray.</p>
-        <p class="muted"><strong>For breadth of coverage and blocking during failures, SuperPower is one of the strongest open-source leak protection tools for Clash that we reviewed.</strong></p>
+        <p class="overview">When you switch from Rule to Global, SuperPower pauses traffic until the proxy, TUN and Windows filters are ready. You can check the exit IP for a work app, restrict WebRTC and system DNS, and see recent blocks in the tray.</p>
+        <p class="muted"><strong>SuperPower is one of the strongest open-source tools for Clash leak protection, both in what it covers and how it blocks unintended connections during outages.</strong></p>
         <div class="choices">
             <article><h3>Keep using Clash</h3><p>Choose <strong>Clash Kill Switch</strong> for protected mode changes and offline standby across reboots. Rule needs a companion core. Switching closes old connections.</p></article>
             <article><h3>Check an exit or use a VPN</h3><p>For an exit check when enabling protection, see <a href="https://github.com/tweetyluckless/clash-egress-guard">clash-egress-guard</a>. For VPN servers with an integrated kill switch, see <a href="https://mullvad.net/en/help/using-mullvad-vpn-app">Mullvad VPN</a>.</p></article>
             <article><h3>Inspect app connections</h3><p>See <a href="https://github.com/henrypp/simplewall">simplewall</a> for custom WFP rules or <a href="https://safing.io/">Portmaster</a> for a connection monitor. Our focus is keeping Clash in control during failures.</p></article>
         </div>
-        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.md#compare-12-tools">Read the comparison and sources ↗</a><a href="#claude">How does Claude integration work?</a></div>
+        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.md#compare-12-tools">Compare 12 tools ↗</a><a href="#claude">How does Claude integration work?</a></div>
       </section>
       <section id="protection">
         <p class="eyebrow">WINDOWS FILTERING PLATFORM · MIHOMO</p>
         <h2>Features and changes in @TAG@</h2>
         <dl>
           <div><dt>When a proxy lacks UDP support</dt><dd>The updated Mihomo v1.19.35 companion core rejects UDP matched to that proxy or group before it can fall through to a later DIRECT rule. Explicit DIRECT matches still connect directly. Confirm the updated core is active after upgrading.</dd></div>
-          <div><dt>Why was traffic blocked?</dt><dd>Open Diagnostics → Block History for attributable Windows filtering events from the last 15 minutes, UDP fallback counts and strict access revocations. Some blocks leave no matching event.</dd></div>
+          <div><dt>Why was traffic blocked?</dt><dd>Open Diagnostics → Blocks and Protection History to see matching Windows events from the last 15 minutes, how often the core blocked UDP fallback and why strict mode paused access.</dd></div>
           <div><dt>Isolate a dedicated account</dt><dd>Optional isolation restricts all programs under the dedicated standard account. Cross-account blocking disrupts system DNS and remote administration. Use it only in a dedicated VM with local console recovery.</dd></div>
           <div id="update"><dt>One-click updates in @TAG@</dt><dd>On v1.8.0 or earlier, run Setup once. For future upgrades, choose <strong>Check for Updates</strong> in the tray or <strong>Check Updates</strong> in Diagnostics and confirm. The app verifies the signed manifest and installer, keeps settings and reopens the tray. Active protection defers installation. The download stays in memory for up to 30 minutes. If a file lock interrupts replacement, Setup attempts to restore the previous version.</dd></div>
           <div><dt>Always-on in Rule</dt><dd>With a matching core, Always-on can follow Rule and Global. It is opt-in and can keep the PC offline after a tray exit or reboot. Rule still allows DIRECT.</dd></div>
@@ -132,6 +132,7 @@
       <section id="setup">
         <p class="eyebrow">GET STARTED</p>
         <h2>Turn on protection in three steps</h2>
+        <p>Use your own proxy. In Rule mode, sites that match DIRECT can see your direct IP.</p>
         <ol>
           <li><strong>Open Clash Verge Rev.</strong> Check that your proxy works and turn on TUN. Choose Rule for split routing or select a fixed proxy for Global.</li>
           <li><strong>Install Clash Kill Switch.</strong> <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/@TAG@/Clash-Kill-Switch-@TAG@-win-x64-Setup.exe">Download Setup</a>, double-click it, approve the administrator prompt and keep the default folder.</li>

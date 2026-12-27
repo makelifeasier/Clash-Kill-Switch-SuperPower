@@ -4,9 +4,9 @@
 
 ## v2.0.0
 
-v2.0.0 新增专用账户隔离、UDP 防回落和拦截原因报告。你可以更精确地控制哪些程序能联网，也能在连接失败时查明原因。 [故障实测](README.zh-CN.md#保护真正生效了吗)
+v2.0.0 支持用独立账户隔离应用。遇到不支持 UDP 的代理，新版核心会拦住这条请求，防止它转为直连。想知道连接为什么被拦，打开托盘里的「拦截与保护记录」就能查看。 [故障实测](README.zh-CN.md#保护真正生效了吗)
 
-Version 2.0.0 adds dedicated-account isolation, safeguards against direct UDP fallback and reports that explain blocked connections. You can control which programs get online and investigate failures from the tray. [Failure tests](README.md#what-happens-when-something-breaks)
+In v2.0.0, you can isolate an app under its own account. If a proxy can’t handle UDP, the updated core blocks the request before it can fall back to a direct connection. Open Blocks and Protection History in the tray to see why a connection was blocked. [Failure tests](README.md#what-happens-when-something-breaks)
 
 **Windows 11 x64 · Clash Verge Rev**　整机保护可保留规则分流，也可锁定全局代理上游。切换模式时先阻断流量，复核节点和 TUN 后再恢复。请自备代理线路。
 

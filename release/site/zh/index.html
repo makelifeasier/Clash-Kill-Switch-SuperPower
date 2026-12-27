@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Clash Kill Switch SuperPower @TAG@｜Windows 11 开源防泄漏工具</title>
-  <meta name="description" content="专为 Windows 11 上的 Clash Verge Rev 打造的开源防泄漏工具。浏览器照常分流，工作应用只走指定代理。代理掉线时，SuperPower 在 Windows 网络层拦住工作应用的直连重试。">
+  <meta name="description" content="为 Clash Verge Rev 打造的 Windows 11 开源防泄漏工具。哪些网站直连，哪些应用必须走代理，都由你决定。代理掉线时，SuperPower 会拦住受保护应用的直连请求。">
   <link rel="canonical" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/">
   <link rel="alternate" hreflang="en" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <link rel="alternate" hreflang="zh-CN" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/">
   <link rel="alternate" hreflang="x-default" href="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Clash Kill Switch SuperPower @TAG@｜Windows 11 开源防泄漏工具">
-  <meta property="og:description" content="专为 Windows 11 上的 Clash Verge Rev 打造的开源防泄漏工具。浏览器照常分流，工作应用只走指定代理。代理掉线时，SuperPower 在 Windows 网络层拦住工作应用的直连重试。">
+  <meta property="og:description" content="为 Clash Verge Rev 打造的 Windows 11 开源防泄漏工具。哪些网站直连，哪些应用必须走代理，都由你决定。代理掉线时，SuperPower 会拦住受保护应用的直连请求。">
   <meta property="og:url" content="https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/">
   <meta property="og:locale" content="zh_CN">
   <meta property="og:locale:alternate" content="en_US">
@@ -54,7 +54,7 @@
         <p class="kicker">WINDOWS 11 x64　 /　 @TAG@</p>
         <h1>Clash Kill Switch <span>SuperPower</span></h1>
         <p class="lead"><span>按你的规则分流，</span><span>拦住意外直连。</span></p>
-        <p class="summary"><strong>专为 Windows 11 上的 Clash Verge Rev 打造的开源防泄漏工具。</strong> 浏览器照常分流，工作应用只走指定代理。代理掉线时，SuperPower 在 Windows 网络层拦住工作应用的直连重试。</p>
+        <p class="summary"><strong>为 Clash Verge Rev 打造的 Windows 11 开源防泄漏工具。</strong> 哪些网站直连，哪些应用必须走代理，都由你决定。代理掉线时，SuperPower 会拦住受保护应用的直连请求。</p>
         <div class="actions">
           <a class="cta" href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/@TAG@/Clash-Kill-Switch-@TAG@-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> 下载 Windows 安装包</a>
           <div class="action-links">
@@ -66,7 +66,7 @@
         </div>
         <p class="basis"><a href="#protection">查看防护功能</a> · <a href="#component-tests">看故障实测 ↓</a></p>
         <p class="case"><a href="#results">v1.9.0 重启待命实测</a>　44,766 次发送尝试，接收端记录 <span>0 个外发 IP 包。</span></p>
-        <p class="safety">需自备代理线路。规则模式尊重明确的 DIRECT。免费开源，安装器暂未签名。</p>
+        <p class="safety">永久免费 · GPLv3 开源 · Windows 安装器尚未签名</p>
       </div>
       <figure>
         <a class="shot" href="../images/protection-zh.png?v=@CACHE@"><img src="../images/protection-zh.png?v=@CACHE@" width="952" height="845" alt="Clash Kill Switch 规则保护与切换到全局保护按钮"></a>
@@ -82,21 +82,21 @@
       <section class="compare" id="compare">
         <p class="eyebrow">使用场景 · 开源工具对比</p>
         <h2>SuperPower 强在哪里？</h2>
-        <p class="overview">从规则切到全局，SuperPower 先阻断流量，确认节点、TUN 和 Windows 过滤规则就绪后再恢复联网。你还可以为单个应用核验出口，限制浏览器的 WebRTC 和 DNS，并在托盘里查看最近的拦截原因。</p>
-        <p class="muted"><strong>综合防护覆盖面和故障阻断能力，SuperPower 是我们调研过的最强开源 Clash 防泄漏工具之一。</strong></p>
+        <p class="overview">从规则切到全局，SuperPower 会暂停联网，等节点、TUN 和 Windows 过滤规则就绪后再恢复。你还可以为工作软件核对出口 IP，限制 WebRTC 和系统 DNS，或在托盘里查看哪些连接被拦了。</p>
+        <p class="muted"><strong>论防护覆盖面和拦截能力，SuperPower 是最强的开源 Clash 防泄漏工具之一。</strong></p>
         <div class="choices">
             <article><h3>继续使用 Clash 分流</h3><p>选 <strong>Clash Kill Switch</strong>。规则、全局可切换，电脑重启后可保持断网待命。规则保护依赖配套核心，切换会断开旧连接。</p></article>
             <article><h3>核对出口或使用成套 VPN</h3><p>想在启用保护时核验出口国家或 IP，可看 <a href="https://github.com/tweetyluckless/clash-egress-guard">clash-egress-guard</a>。希望线路和断线保护由同一服务提供，可看 <a href="https://mullvad.net/en/help/using-mullvad-vpn-app">Mullvad VPN</a>。</p></article>
             <article><h3>逐个管理应用的连接</h3><p>想自己编写 WFP 规则，可看 <a href="https://github.com/henrypp/simplewall">simplewall</a>。要查看每个应用的连接，可看 <a href="https://safing.io/">Portmaster</a>。本项目更侧重 Clash 的接管和故障恢复。</p></article>
         </div>
-        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.zh-CN.md#同类项目对比">查阅 12 款工具的公开资料与实现对比 ↗</a><a href="#claude">如何让 Claude 跟随整机保护？</a></div>
+        <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.zh-CN.md#同类项目对比">对比 12 款工具 ↗</a><a href="#claude">如何让 Claude 跟随整机保护？</a></div>
       </section>
       <section id="protection">
         <p class="eyebrow">WINDOWS FILTERING PLATFORM · MIHOMO</p>
         <h2>功能与 @TAG@ 的变化</h2>
         <dl>
           <div><dt>代理不支持 UDP 时</dt><dd>新版 Mihomo v1.19.35 配套核心会拒绝命中该代理或代理组的 UDP 流量，防止继续匹配后面的 DIRECT。明确命中的 DIRECT 仍会直连。升级后请确认新版配套核心已生效。</dd></div>
-          <div><dt>为什么连不上？</dt><dd>打开「诊断 → 拦截与保护记录」，按需查看近 15 分钟可归因的 Windows 过滤事件、UDP 防回落计数和严格出口撤权原因。部分阻断没有对应记录。</dd></div>
+          <div><dt>为什么连不上？</dt><dd>打开「诊断 → 拦截与保护记录」，查看近 15 分钟能匹配到的 Windows 拦截记录、UDP 拦截次数，以及严格模式暂停放行的原因。</dd></div>
           <div><dt>隔离整个专用账户</dt><dd>可选专用账户隔离限制该普通账户下所有程序联网。跨账户阻断会影响系统 DNS 和远程管理，仅适合能从本地恢复的专用虚拟机。</dd></div>
           <div id="update"><dt>一键更新</dt><dd>从 v1.8.0 或更早版本升级，先下载并运行一次安装器。以后在托盘或「诊断」点击<strong>「检查更新」</strong>并确认。程序会核对项目签名清单和安装包，保留设置并重开托盘。保护占用时暂缓安装，下载可保留 30 分钟。文件占用中断更新时，安装器会尝试恢复原版。</dd></div>
           <div><dt>规则模式也能常驻</dt><dd>使用配套核心时，常驻保护可以跟随规则和全局切换。常驻默认关闭，开启后退出托盘或重启可能保持离线。规则分流仍允许 DIRECT。</dd></div>
@@ -132,6 +132,7 @@
       <section id="setup">
         <p class="eyebrow">安装与恢复</p>
         <h2>三步开启保护</h2>
+        <p>使用你自己的代理线路。规则模式下，命中 DIRECT 的网站会看到你的直连 IP。</p>
         <ol>
           <li><strong>打开 Clash Verge Rev。</strong> 确认代理可用，开启 TUN。日常分流选「规则」，全局模式请选择固定节点。</li>
           <li><strong>安装 Clash Kill Switch。</strong> <a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/@TAG@/Clash-Kill-Switch-@TAG@-win-x64-Setup.exe">下载安装包</a>，双击运行，确认管理员提示，保留默认安装位置。</li>
