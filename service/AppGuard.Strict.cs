@@ -37,6 +37,9 @@ namespace MihomoAppGuard
         private long firstMatchAt, secondMatchAt, grantedAt;
         private string isolationGrantId;
         private string lastIsolation;
+        // Guarded by writeGate. Retain only the time and the existing internal
+        // reason code, never an app, network identifier, or exception message.
+        private readonly Queue<string> strictTransitions = new Queue<string>(24);
 
 
         private List<string> OwnershipConflicts(AppPolicy p)
@@ -136,6 +139,7 @@ namespace MihomoAppGuard
         {
             // A damaged base can also expose the proxy before the first lease.
             // Repair must not replace a previous lease's timing with a new event.
+            bool hadLease = leased;
             bool isolate = leased || revokeFailed || why == "RulesIncomplete";
             bool record = leased || (revokeFailed && detectedAt != 0 && isolationConfirmedAt == 0);
             if (leased)
@@ -227,6 +231,12 @@ namespace MihomoAppGuard
                     SetError("Cannot verify strict protection after revocation: " + ex.GetType().Name);
                 }
                 if (!revokeFailed && !drift) supervisor.Configure(effective.ProtectedProxy);
+            }
+            // Do not delay revocation or process shutdown for reporting.
+            if (hadLease)
+            {
+                if (strictTransitions.Count == 24) strictTransitions.Dequeue();
+                strictTransitions.Enqueue(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ", CultureInfo.InvariantCulture) + why);
             }
             SetEvent("Strict protection: " + why + (revokeFailed ? "; isolation unconfirmed." : "; temporary permits revoked."));
         }
@@ -689,6 +699,7 @@ namespace MihomoAppGuard
                     if (state == "Ready" && (!pinned || !(bool)s["IdentityVerified"])) state = "IsolationFailed";
                 }
                 s["StrictState"] = state;
+                if (current) s["StrictTransitions"] = strictTransitions.Reverse().ToArray();
                 if (current)
                 {
                     s["StrictTiming"] = new Dictionary<string, object> {

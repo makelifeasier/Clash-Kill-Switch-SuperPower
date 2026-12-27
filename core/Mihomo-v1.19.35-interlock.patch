@@ -435,10 +435,10 @@ index 75c275630c2b0204caa6190a150278216c80d9fe..0353e1ed2844ee3828a4d5e8e619d8ca
  
 diff --git a/hub/route/mode_interlock.go b/hub/route/mode_interlock.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..c1d1dcdd90bc77d649b855316e56f358bf38141d
+index 0000000000000000000000000000000000000000..9d747ae7e7c5786d5c74e98448032c7534716fca
 --- /dev/null
 +++ b/hub/route/mode_interlock.go
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,312 @@
 +package route
 +
 +import (
@@ -621,11 +621,14 @@ index 0000000000000000000000000000000000000000..c1d1dcdd90bc77d649b855316e56f358
 +		render.JSON(w, r, newError(err.Error()))
 +		return
 +	}
++	count, last := tunnel.RuleUDPBlockStats()
 +	render.JSON(w, r, render.M{
-+		"version":        1,
-+		"mode":           policy.Mode,
-+		"residentFollow": true,
-+		"claude":         len(policy.ClaudeHosts) != 0,
++		"udpBlockedCount":    count,
++		"udpBlockedLastUnix": last,
++		"version":            1,
++		"mode":               policy.Mode,
++		"residentFollow":     true,
++		"claude":             len(policy.ClaudeHosts) != 0,
 +	})
 +}
 +
@@ -750,13 +753,14 @@ index 0000000000000000000000000000000000000000..c1d1dcdd90bc77d649b855316e56f358
 +}
 diff --git a/hub/route/mode_interlock_test.go b/hub/route/mode_interlock_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..f671e6084449e620145d6735776bcb8f920fef36
+index 0000000000000000000000000000000000000000..c59db409a08f5bdcef0275b5550fed1aba2a2e66
 --- /dev/null
 +++ b/hub/route/mode_interlock_test.go
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,170 @@
 +package route
 +
 +import (
++	"encoding/json"
 +	"errors"
 +	"os"
 +	"path/filepath"
@@ -909,6 +913,20 @@ index 0000000000000000000000000000000000000000..f671e6084449e620145d6735776bcb8f
 +		t.Fatal("legacy")
 +	}
 +}
++
++func TestClashKillUDPReport(t *testing.T) {
++	policyPath := filepath.Join(t.TempDir(), "interlock.json")
++	if err := os.WriteFile(policyPath, []byte("{\"mode\":\"global\"}"), 0600); err != nil {
++		t.Fatal(err)
++	}
++	t.Setenv(interlockPolicyPath, policyPath)
++	result := httptest.NewRecorder()
++	getModeInterlockCapability(result, httptest.NewRequest("GET", "/clashkill-interlock", nil))
++	var fields map[string]json.RawMessage
++	if result.Code != 200 || json.Unmarshal(result.Body.Bytes(), &fields) != nil || len(fields) != 6 || string(fields["udpBlockedCount"]) != "0" || string(fields["udpBlockedLastUnix"]) != "0" {
++		t.Fatalf("unexpected initial capability report: %d %s", result.Code, result.Body)
++	}
++}
 diff --git a/hub/route/rules.go b/hub/route/rules.go
 index 04ba15c296539c079f1f3f2e8a0abded3a72b446..bb97b46f61c559a6c954b0a95d894b5dacfcbdff 100644
 --- a/hub/route/rules.go
@@ -942,13 +960,33 @@ index 6d37d4802bfe4e5caef8fc224479a1225c38ab8e..bda4d49938f0275ad90d4e984c6c28d5
  		r.Mount("/proxies", proxyRouter())
  		r.Mount("/group", groupRouter())
 diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
-index 9821fe56e1e54db3efee274440056f1e4e76ee26..095e657a53d4a8279b4c8fc8768beefb422229d6 100644
+index 9821fe56e1e54db3efee274440056f1e4e76ee26..c030b24493d68d7020eee7d7b93e79f9148230d2 100644
 --- a/tunnel/tunnel.go
 +++ b/tunnel/tunnel.go
-@@ -215,6 +215,13 @@ func UpdateRules(newRules []C.Rule, newSubRule map[string][]C.Rule, newRuleProvi
+@@ -215,6 +215,33 @@ func UpdateRules(newRules []C.Rule, newSubRule map[string][]C.Rule, newRuleProvi
  	return
  }
  
++// Keep the count and timestamp atomic as a pair, including concurrent reads.
++var ruleUDPBlocks struct {
++	sync.Mutex
++	count, lastUnix int64
++}
++
++func recordRuleUDPBlock() {
++	ruleUDPBlocks.Lock()
++	ruleUDPBlocks.count++
++	ruleUDPBlocks.lastUnix = time.Now().Unix()
++	ruleUDPBlocks.Unlock()
++}
++
++// RuleUDPBlockStats reports process-local refusals, without traffic metadata.
++func RuleUDPBlockStats() (count, lastUnix int64) {
++	ruleUDPBlocks.Lock()
++	defer ruleUDPBlocks.Unlock()
++	return ruleUDPBlocks.count, ruleUDPBlocks.lastUnix
++}
++
 +// ReplaceRuleList publishes a policy overlay without rebuilding providers or sub-rules.
 +func ReplaceRuleList(newRules []C.Rule) {
 +	configMux.Lock()
@@ -959,7 +997,7 @@ index 9821fe56e1e54db3efee274440056f1e4e76ee26..095e657a53d4a8279b4c8fc8768beefb
  // Proxies return all proxies
  func Proxies() map[string]C.Proxy {
  	return proxies
-@@ -628,6 +635,11 @@ func handleTCPConn(connCtx C.ConnContext) {
+@@ -628,6 +655,11 @@ func handleTCPConn(connCtx C.ConnContext) {
  	peekMutex.Lock()
  	defer peekMutex.Unlock()
  	_ = conn.SetReadDeadline(time.Time{}) // reset
@@ -971,27 +1009,29 @@ index 9821fe56e1e54db3efee274440056f1e4e76ee26..095e657a53d4a8279b4c8fc8768beefb
  	handleSocket(conn, remoteConn)
  }
  
-@@ -689,8 +701,8 @@ func match(metadata *C.Metadata, helper C.RuleMatchHelper) (C.Proxy, C.Rule, error) {
+@@ -689,8 +721,9 @@ func match(metadata *C.Metadata, helper C.RuleMatchHelper) (C.Proxy, C.Rule, err
  				}
  
  				if metadata.NetWork == C.UDP && !adapter.SupportUDP() {
 -					log.Debugln("%s UDP is not supported", adapter.Name())
 -					continue
 +					// The first matching outbound owns this datagram. Never fall through to DIRECT.
++					recordRuleUDPBlock()
 +					return nil, rule, errors.New("ClashKill: matched outbound does not support UDP")
  				}
  
  				return adapter, rule, nil
 diff --git a/tunnel/rule_udp_test.go b/tunnel/rule_udp_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..06e2e8f8137fa9d2ad9ac4ee0193c5348e5441da
+index 0000000000000000000000000000000000000000..e9b9a0bbe466ef2c8c482c0b7853929e23c063e0
 --- /dev/null
 +++ b/tunnel/rule_udp_test.go
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,69 @@
 +package tunnel
 +
 +import (
 +	"testing"
++	"time"
 +
 +	C "github.com/metacubex/mihomo/constant"
 +	"github.com/metacubex/mihomo/rules/common"
@@ -1036,7 +1076,17 @@ index 0000000000000000000000000000000000000000..06e2e8f8137fa9d2ad9ac4ee0193c534
 +			if tc.tail != "" {
 +				rules = append(rules, common.NewMatch(tc.tail))
 +			}
++			before, last := RuleUDPBlockStats()
++			start := time.Now().Unix()
 +			got, matched, err := resolveMetadata(&C.Metadata{NetWork: tc.network, Type: C.INNER, Host: "guard.invalid"})
++			after, stamp := RuleUDPBlockStats()
++			if tc.want == nil {
++				if after != before+1 || stamp < start || stamp > time.Now().Unix() {
++					t.Fatalf("incorrect block stats: %d -> %d, timestamp %d", before, after, stamp)
++				}
++			} else if after != before || stamp != last {
++				t.Fatal("allowed route changed block stats")
++			}
 +			if got != tc.want || (err != nil) != (tc.want == nil) {
 +				t.Fatalf("selected %T, error %v", got, err)
 +			}

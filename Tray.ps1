@@ -1673,7 +1673,7 @@ function Close-LocalRead {
     $localRead.Async = $null
 }
 
-function Start-LocalRead([ValidateSet('Report','Copy','Repair')][string]$kind) {
+function Start-LocalRead([ValidateSet('Report','Copy','Repair','Blocks')][string]$kind) {
     if ($localRead.Pipeline -or $localRead.Prompt -or $pendingAction.Pipeline -or $state.Exiting) { return }
     try {
         $localRead.Kind = $kind
@@ -1683,8 +1683,9 @@ function Start-LocalRead([ValidateSet('Report','Copy','Repair')][string]$kind) {
         $localRead.Pipeline = $pipe
         $pipe.Runspace = $localRead.Runspace
         $read = {
-            param($repair, $session)
-            if (!$repair) {
+            param($action, $session)
+            if ($action -eq 'Blocks') { return Get-GuardEvidence $session }
+            if ($action -ne 'Repair') {
                 return Format-LocalReport (Get-ProtectionDiagnosis $IsZh $session) $IsZh
             }
             $view = Get-ModeReadback $true $true
@@ -1695,7 +1696,7 @@ function Start-LocalRead([ValidateSet('Report','Copy','Repair')][string]$kind) {
             }
             return @{ Snapshot=$view; Selection=$selection; CoreHash=$controller.Hash }
         }
-        [void]$pipe.AddScript($read.ToString(), $true).AddArgument($kind -eq 'Repair').AddArgument($appState.LastSource -eq 'session')
+        [void]$pipe.AddScript($read.ToString(), $true).AddArgument($kind).AddArgument($appState.LastSource -eq 'session')
         $localRead.Async = $pipe.BeginInvoke()
         $localTimer.Start()
         Update-TrayState
@@ -1756,6 +1757,7 @@ $localTimer.Add_Tick({
             Show-ActionStage (T '防护状态已变化，请重新检查。' 'Protection changed. Check again.')
             return
         }
+        if ($kind -eq 'Blocks') { Show-BlockReport $report; return }
         if ($kind -eq 'Repair') { Request-ManualTunRecovery $report; return }
         if ($report -isnot [string] -or !$report) { throw 'Missing diagnosis.' }
         if ($kind -eq 'Copy') {
@@ -1770,6 +1772,10 @@ $localTimer.Add_Tick({
     } finally {
         $localRead.Prompt = $false
         Update-TrayState
+        if ($localRead.RefreshBlocks) {
+            $localRead.RefreshBlocks = $false
+            Start-LocalRead 'Blocks'
+        }
     }
 })
 $diagnoseBtn.Add_Click({ Start-LocalRead 'Report' })

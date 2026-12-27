@@ -481,6 +481,310 @@ public sealed partial class ClashKillSwitch : IDisposable
         return VerifyHold(PersistentModeHold, true, PersistentModeFilterKey);
     }
 
+    // Only this process knows its randomly generated activation keys. Keep a
+    // bounded history for delayed events. Never infer ownership from a title.
+    private static readonly Guid[][] recentGuardTransitions = new Guid[16][];
+    private static int guardTransitionIndex;
+
+    private static void RememberGuardTransition(Guid sublayer, Guid[] keys)
+    {
+        try
+        {
+            var snapshot = new Guid[1 + keys.Length / 2];
+            snapshot[0] = sublayer;
+            for (int i = 1; i < keys.Length; i += 2) snapshot[1 + i / 2] = keys[i];
+            int slot = System.Threading.Interlocked.Increment(ref guardTransitionIndex) & 15;
+            System.Threading.Interlocked.Exchange(ref recentGuardTransitions[slot], snapshot);
+        }
+        catch (Exception) { } // Reporting must never abort a protection change.
+    }
+
+    // These builds do not all link PrivacyFilters.cs or AppGuard.Plan.cs.
+    private static readonly Guid reportBrowserBase = new Guid("09787715-c60a-4e94-bb0f-13b1e9043500");
+    private static readonly Guid reportAppPersistent = new Guid("0eab61bb-6874-4726-a348-8c3f7db5b8a7");
+    private static readonly Guid reportAppSession = new Guid("c51d616a-dcc3-44e0-ae0b-bcf2fe470f54");
+    private static readonly Guid reportAppNamespace = new Guid("a69cea08-fa47-4011-83bf-6e471016080e");
+
+    // Caller has verified FWP_ACTION_BLOCK. Return only fixed reporting codes.
+    private static string ClassifyGuardBlock(Guid sublayer, Guid key, string displayName)
+    {
+        if (key == Guid.Empty || sublayer == Guid.Empty || sublayer == ClaudeGuardSublayerKey) return null;
+        if (sublayer == SublayerKeyA || sublayer == SublayerKeyB)
+        {
+            switch (displayName)
+            {
+                case "Clash switch - Block other outbound connections": return "global";
+                case "Clash switch - Transport block other": return "global_transport4";
+                case "Clash switch - Transport6 block other": return "global_transport6";
+                case "Clash switch - IP block other": return "global_packet4";
+                case "Clash switch - IP6 block other": return "global_packet6";
+                case "Clash switch - Block LAN DNS UDP/53":
+                case "Clash switch - Block LAN DNS TCP/53":
+                case "Clash switch - Block LAN DNS6 UDP/53":
+                case "Clash switch - Block LAN DNS6 TCP/53":
+                case "Clash switch - Transport block DNS UDP/53":
+                case "Clash switch - Transport block DNS TCP/53":
+                case "Clash switch - Transport6 block DNS UDP/53":
+                case "Clash switch - Transport6 block DNS TCP/53": return "global_dns";
+                default: return null;
+            }
+        }
+        if (sublayer == RuleBoundary)
+        {
+            for (int i = 1; i <= RuleBoundaryLayers.Length; i++)
+                if (key == RuleBoundaryFilter(i * RuleFiltersPerLayer - 1)) return "rule";
+            for (int i = 0; i < RuleV6Layers.Length; i++)
+                if (key == RuleBoundaryFilter(RuleV6Start + i * 3 + 2)) return "rule_ipv6";
+            return null;
+        }
+        if (sublayer == ResidentLayer || sublayer == PersistentModeHold)
+        {
+            for (int i = 1; i < ModeHoldLayers.Length * 2; i += 2)
+            {
+                if (sublayer == ResidentLayer && key == ResidentKey(i)) return "resident";
+                if (sublayer == PersistentModeHold && key == PersistentModeFilterKey(i)) return "transition";
+            }
+            if (sublayer == ResidentLayer)
+                for (int i = 1; i < ResidentBootLayers.Length * 2; i += 2)
+                    if (key == ResidentBootKey(i)) return "resident";
+            return null;
+        }
+        if (sublayer == reportAppPersistent || sublayer == reportAppSession)
+        {
+            // ProductKeys.FilterKey stores hosting, identity kind, slot and rule in bytes 12..15.
+            byte[] id = key.ToByteArray(), ns = reportAppNamespace.ToByteArray();
+            for (int i = 0; i < 12; i++) if (id[i] != ns[i]) return null;
+            if (id[12] != (sublayer == reportAppPersistent ? 1 : 2) || id[15] >= 16) return null;
+            int slot = id[14], rule = id[15];
+            if (id[13] == 1)
+            {
+                if (slot == 63 && id[12] == 1 && rule < 8) return rule < 4 ? "account" : "guest";
+                if (slot < 32 && (rule == 1 || rule == 2 || rule == 4 || rule == 6 ||
+                    rule == 8 || rule == 9 || rule == 11 || rule == 13)) return "app";
+                return null;
+            }
+            if (id[13] != 2) return null;
+            if (slot == 2 && id[12] == 1)
+            {
+                if (rule == 1 || rule == 2) return "system_dns";
+                if (rule >= 4 && rule <= 7) return "dns_port";
+            }
+            if (slot == 1 && (rule == 1 || rule == 3 || rule == 4 || rule == 5)) return "proxy_port";
+            // Slot 0 rule numbers depend on the configured number of first hops.
+            if (slot == 0)
+            {
+                if (displayName == "Mihomo app protection - protected proxy block other IPv4" ||
+                    displayName == "Mihomo app protection - protected proxy block other IPv6") return "proxy_hop";
+                if (displayName == "Mihomo app protection - protected proxy block IPv4 accept" ||
+                    displayName == "Mihomo app protection - protected proxy block IPv6 accept") return "proxy";
+            }
+            return null;
+        }
+        if (displayName == "Clash Kill Switch browser UDP")
+        {
+            byte[] browser = reportBrowserBase.ToByteArray();
+            for (byte i = 0; i <= 6; i += 3)
+            {
+                browser[15] = i;
+                if (sublayer != new Guid(browser)) continue;
+                browser[15]++;
+                if (key == new Guid(browser)) return "browser";
+                browser[15]++;
+                return key == new Guid(browser) ? "browser" : null;
+            }
+        }
+        if (displayName == "Clash switch - Mode transition block")
+            for (int i = 0; i < recentGuardTransitions.Length; i++)
+            {
+                Guid[] snapshot = System.Threading.Volatile.Read(ref recentGuardTransitions[i]);
+                if (snapshot != null && snapshot[0] == sublayer && Array.IndexOf(snapshot, key, 1) >= 1)
+                    return "transition";
+            }
+        return null;
+    }
+
+    public sealed class GuardDropReport
+    {
+        public string Status = "unavailable";
+        public uint Error;
+        public int Scanned;
+        public bool Truncated;
+        public int Partial;
+        public GuardDrop[] Events = new GuardDrop[0];
+    }
+
+    public sealed class GuardDrop
+    {
+        public DateTime Utc;
+        public string App, Protocol, Reason;
+        public int RemotePort;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DropWindow
+    {
+        public long Start, End;
+        public uint Count;
+        public IntPtr Conditions;
+    }
+
+    // FWPM_NET_EVENT0, including FWPM_NET_EVENT_HEADER0. Each address union
+    // occupies 16 bytes aligned to 4. Do not decode or retain either address.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DropEvent
+    {
+        public long Stamp;
+        public uint Flags, Version;
+        public byte Protocol;
+        public Guid LocalStorage, RemoteStorage;
+        public ushort LocalPort, RemotePort;
+        public uint Scope;
+        public Blob App;
+        public IntPtr User;
+        public uint Type;
+        public IntPtr Detail;
+    }
+
+    [DllImport("fwpuclnt.dll")] private static extern uint FwpmEngineGetOption0(IntPtr engine, uint option, out IntPtr value);
+    [DllImport("fwpuclnt.dll")] private static extern uint FwpmNetEventCreateEnumHandle0(IntPtr engine, ref DropWindow window, out IntPtr handle);
+    [DllImport("fwpuclnt.dll")] private static extern uint FwpmNetEventEnum0(IntPtr engine, IntPtr handle, uint count, out IntPtr entries, out uint returned);
+    [DllImport("fwpuclnt.dll")] private static extern uint FwpmNetEventDestroyEnumHandle0(IntPtr engine, IntPtr handle);
+    [DllImport("fwpuclnt.dll")] private static extern uint FwpmFilterGetById0(IntPtr engine, ulong id, out IntPtr filter);
+
+    private static string DropAppName(Blob app)
+    {
+        if (app.Data == IntPtr.Zero || app.Size < 10 || app.Size > 65536 || (app.Size & 1) != 0) return "";
+        string name = Marshal.PtrToStringUni(app.Data, (int)app.Size / 2).TrimEnd('\0');
+        name = name.Substring(Math.Max(name.LastIndexOf('/'), name.LastIndexOf('\\')) + 1);
+        if (name.Length < 5 || name.Length > 80 || !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return "";
+        foreach (char c in name)
+            if (!Char.IsLetterOrDigit(c) && " ._()-+".IndexOf(c) < 0) return "";
+        return name;
+    }
+
+    private static bool DropDenied(uint code)
+    {
+        return code == 5 || code == 0x80070005;
+    }
+
+    private static string DropReason(IntPtr engine, ulong id, GuardDropReport report)
+    {
+        IntPtr item;
+        uint code = FwpmFilterGetById0(engine, id, out item);
+        if (code != 0 || item == IntPtr.Zero)
+        {
+            if (report.Error == 0 || DropDenied(code)) report.Error = code;
+            return null;
+        }
+        try
+        {
+            Filter filter = (Filter)Marshal.PtrToStructure(item, typeof(Filter));
+            if (filter.Id != id) return null;
+            if (filter.Action.Type != Block) return "";
+            return ClassifyGuardBlock(filter.Sublayer, filter.Key, filter.Display.Name) ?? "";
+        }
+        finally { FwpmFreeMemory0(ref item); }
+    }
+
+    private static uint ScanDrops(IntPtr engine, GuardDropReport report, List<GuardDrop> rows)
+    {
+        IntPtr option;
+        uint code = FwpmEngineGetOption0(engine, 0, out option); // FWPM_ENGINE_COLLECT_NET_EVENTS
+        if (code != 0) return code;
+        if (option == IntPtr.Zero) return 13;
+        try
+        {
+            Value value = (Value)Marshal.PtrToStructure(option, typeof(Value));
+            if (value.Type != 3) return 13; // FWP_UINT32
+            if (unchecked((uint)value.Data.ToInt64()) == 0) { report.Status = "disabled"; return 0; }
+        }
+        finally { FwpmFreeMemory0(ref option); }
+
+        DateTime end = DateTime.UtcNow;
+        DropWindow window = new DropWindow { Start = end.AddMinutes(-15).ToFileTimeUtc(), End = end.ToFileTimeUtc() };
+        IntPtr handle;
+        code = FwpmNetEventCreateEnumHandle0(engine, ref window, out handle);
+        if (code != 0) return code;
+        try
+        {
+            var reasons = new Dictionary<ulong, string>();
+            const uint page = 64;
+            while (report.Scanned < 1024)
+            {
+                IntPtr entries;
+                uint count;
+                code = FwpmNetEventEnum0(engine, handle, page, out entries, out count);
+                if (code != 0) return code;
+                try
+                {
+                    if (count > page || (count != 0 && entries == IntPtr.Zero)) return 13;
+                    for (int i = 0; i < count; ++i)
+                    {
+                        report.Scanned++;
+                        IntPtr entry = Marshal.ReadIntPtr(entries, i * IntPtr.Size);
+                        if (entry == IntPtr.Zero) { report.Partial++; continue; }
+                        DropEvent ev = (DropEvent)Marshal.PtrToStructure(entry, typeof(DropEvent));
+                        if (ev.Type != 3) continue; // FWPM_NET_EVENT_TYPE_CLASSIFY_DROP
+                        if (ev.Detail == IntPtr.Zero || ev.Stamp < window.Start || ev.Stamp > window.End)
+                        { report.Partial++; continue; }
+                        // FWPM_NET_EVENT_CLASSIFY_DROP0 starts with UINT64 filterId.
+                        ulong id = unchecked((ulong)Marshal.ReadInt64(ev.Detail));
+                        string reason;
+                        if (!reasons.TryGetValue(id, out reason))
+                        {
+                            reason = DropReason(engine, id, report);
+                            reasons.Add(id, reason);
+                        }
+                        if (reason == null) { report.Partial++; continue; }
+                        if (String.IsNullOrWhiteSpace(reason)) continue;
+                        int proto = (ev.Flags & 1) != 0 ? ev.Protocol : -1;
+                        rows.Add(new GuardDrop {
+                            Utc = DateTime.FromFileTimeUtc(ev.Stamp), Reason = reason,
+                            App = (ev.Flags & 32) != 0 ? DropAppName(ev.App) : "",
+                            Protocol = proto == 6 ? "TCP" : proto == 17 ? "UDP" : proto == 1 ? "ICMP" : proto == 58 ? "ICMPv6" : "",
+                            RemotePort = (ev.Flags & 16) != 0 && (proto == 6 || proto == 17) ? ev.RemotePort : 0
+                        });
+                    }
+                    if (count < page) return 0;
+                }
+                finally { if (entries != IntPtr.Zero) FwpmFreeMemory0(ref entries); }
+            }
+            report.Truncated = true; // Scan limit reached, completeness unknown.
+            return 0;
+        }
+        finally { FwpmNetEventDestroyEnumHandle0(engine, handle); }
+    }
+
+    public static GuardDropReport ReadGuardDrops()
+    {
+        var report = new GuardDropReport();
+        var rows = new List<GuardDrop>();
+        try
+        {
+            IntPtr engine;
+            uint code = FwpmEngineOpen0(null, 10, IntPtr.Zero, IntPtr.Zero, out engine);
+            if (code == 0)
+            {
+                try { code = ScanDrops(engine, report, rows); }
+                finally { FwpmEngineClose0(engine); }
+            }
+            if (code != 0) report.Error = code;
+            if (report.Status != "disabled")
+                report.Status = DropDenied(report.Error) ? "denied" :
+                    code != 0 ? (report.Scanned == 0 ? "unavailable" : "partial") :
+                    report.Truncated ? "truncated" : report.Partial > 0 ? "partial" :
+                    rows.Count == 0 ? "empty" : "ok";
+        }
+        catch (Exception ex)
+        {
+            report.Error = unchecked((uint)ex.HResult);
+            report.Status = report.Scanned == 0 ? "unavailable" : "partial";
+        }
+        rows.Sort(delegate(GuardDrop a, GuardDrop b) { return b.Utc.CompareTo(a.Utc); });
+        report.Events = rows.ToArray();
+        return report;
+    }
+
     private Guid[] activationFilterKeys;
     // Same monotonic clock as the sender. Later verification must not move the first boundary.
     public long ActivationCommittedTicks { get; private set; }
@@ -1345,6 +1649,7 @@ public sealed partial class ClashKillSwitch : IDisposable
             for (int i = 0; i < activationFilterKeys.Length; i++) activationFilterKeys[i] = Guid.NewGuid();
         }
         Guid key = activationKey;
+        if (!validate) RememberGuardTransition(key, activationFilterKeys);
         var sublayer = new Sublayer {
             Key = key,
             Display = new Display { Name = "Clash Kill Switch mode transition" },

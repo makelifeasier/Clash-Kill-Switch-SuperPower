@@ -584,6 +584,79 @@ function Test-ModeCoreOffline {
 
 # Only local status and configuration reads. No policy, address, node name, path,
 # connection identifier or free-form exception is part of the returned report.
+# Read only on demand. Keep untrusted messages, addresses, paths and policy
+# contents out of the report. A missing source is never a zero measurement.
+function Get-GuardEvidence([bool]$SessionApp) {
+    $snapshot = @{ Drops=$null; UdpCount=$null; Last=$null; Browsers=$null; IPv6=$null; App=$null; Session=$SessionApp }
+    try { $snapshot.Drops = [ClashKillSwitch]::ReadGuardDrops() } catch {}
+    $root = Split-Path -Parent $script:SettingsPath
+    try {
+        if (!$MihomoConfig -and !(Test-Path -LiteralPath (Join-Path $root 'client.local.json'))) {
+            $core = Get-InstalledModeProtectionCore
+            $client = Get-MihomoClientContext
+            if ($client.Pipe -and $core.Hash -cmatch '\A[A-Fa-f0-9]{64}\z') {
+                $cap = (Invoke-MihomoPipeRequest $client.Pipe '/clashkill-interlock' -ExpectedCoreHash $core.Hash) | ConvertFrom-Json
+                $count = $cap.udpBlockedCount
+                $stamp = $cap.udpBlockedLastUnix
+                if ($cap.version -eq 1 -and ($count -is [int] -or $count -is [long]) -and
+                    ($stamp -is [int] -or $stamp -is [long]) -and $count -ge 0 -and $stamp -ge 0 -and
+                    (($count -eq 0) -eq ($stamp -eq 0))) {
+                    $when = [DateTimeOffset]::FromUnixTimeSeconds($stamp)
+                    if ($when -le [DateTimeOffset]::UtcNow) {
+                        $snapshot.UdpCount = $count
+                        if ($count) { $snapshot.Last = $when.LocalDateTime }
+                    }
+                }
+            }
+        }
+    } catch {}
+    try {
+        $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\ClashKillSwitch\Privacy')
+        $policies = @{}
+        if ($key) {
+            try {
+                for ($i=0; $i -lt 4; $i++) {
+                    $id = 'Browser' + $i
+                    if ($null -ne $key.GetValue($id+'Pending')) { $policies[$i] = -1 }
+                    elseif ($null -ne $key.GetValue($id)) { $policies[$i] = $key.GetValue($id) }
+                }
+                $snapshot.IPv6 = $key.GetValue('IPv6')
+            } finally { $key.Dispose() }
+        }
+        $snapshot.Browsers = $policies
+    } catch {}
+    try {
+        $exe = Join-Path $root 'MihomoAppGuard.exe'
+        if (Test-ProtectedExecutablePath $exe -RequireTrustedAncestors) {
+            $argsText = if ($SessionApp) { '--status --session' } else { '--status' }
+            $start = [Diagnostics.ProcessStartInfo]::new($exe, $argsText)
+            $start.UseShellExecute = $false
+            $start.CreateNoWindow = $true
+            $start.RedirectStandardOutput = $true
+            $start.RedirectStandardError = $true
+            $proc = [Diagnostics.Process]::Start($start)
+            try {
+                $output = $proc.StandardOutput.ReadToEndAsync()
+                $discard = $proc.StandardError.ReadToEndAsync()
+                if ($proc.WaitForExit(3500)) {
+                    if ($proc.ExitCode -eq 0 -and $output.Wait(300)) {
+                        $reply = $output.Result | ConvertFrom-Json
+                        if ($reply.Ok -is [bool] -and $reply.Ok) {
+                            $snapshot.App = $reply.Status | Select-Object Hosting,PolicyEnabled,RulesActive,Inconsistent,StrictExit,
+                                StrictState,StrictReason,StrictIsolated,SystemDnsRouteVerified,DnsListenerVerified,
+                                IsolationDedicatedMachine,IsolationImageVerified,StrictTransitions
+                            $dns = if ($reply.Status.Dns -is [string] -and $reply.Status.Dns -cmatch '\ASYSTEM_DNS_(RESTRICTED|CLOSED|UNVERIFIED):') { $Matches[1] }
+                            $snapshot.App | Add-Member -NotePropertyName DnsState -NotePropertyValue $dns
+                        }
+                    }
+                } else { $proc.Kill() } # Only our read-only status client.
+            } finally { $proc.Dispose() }
+        }
+    } catch {}
+    $snapshot.At = [DateTime]::Now
+    return $snapshot
+}
+
 function Get-ProtectionDiagnosis([bool]$Chinese, [bool]$SessionApp = $false, [bool]$ConsoleOnly = $false) {
     $root = Split-Path -Parent $script:SettingsPath
     if ($ConsoleOnly -and !(Test-Path -LiteralPath (Join-Path $root 'MihomoAppGuard.exe'))) {

@@ -135,7 +135,15 @@ Use **Always-on** locally with upstream IP pinning and packet blocking enabled a
 
 **Automatic switching.** With the matching bundled core and TUN, changing between Rule and Global in Clash Verge Rev 2.6.0 also changes protection. The core requests a block first. The tray checks the saved mode, live mode, selected proxy and Windows filters before releasing traffic. Keep a fixed proxy selected in GLOBAL. The initial core upgrade restarts Verge once. Changing modes closes old connections without restarting Verge.
 
-Global pins the upstream. Rule lets the verified Mihomo core route traffic. DIRECT destinations can see the direct address. Both always-on modes block physical IPv6. The Rule lease ends with the service and the Global lease ends with the tray session. A new network adapter may need a fresh handoff. Check **Diagnostics → Protection History** for the most recent 24 service state changes. Entries stay in memory and exclude addresses, sites and proxy names.
+Global pins the upstream. Rule lets the verified Mihomo core route traffic. DIRECT destinations can see the direct address. Both always-on modes block physical IPv6. The Rule lease ends with the service and the Global lease ends with the tray session. A new network adapter may need a fresh handoff.
+
+### Diagnosing blocked connections
+
+Open **Diagnostics → Block History** and refresh after reproducing the issue. Start with the cause and timestamp, then compare the local program, protocol and remote port if supplied by Windows. The report reads up to 1,024 Windows network events from the last 15 minutes and only attributes drops to identifiable product filters. Missing permissions, disabled collection, retired filters and scan limits can leave gaps. A request may produce several events or none.
+
+The new bundled core separately reports the UDP fallback refusal count and latest time since startup. Settings show potential browser, DNS and app restrictions. Browser policies can prevent traffic before it reaches the network. History shows up to 24 mode changes and 24 strict grant revocation triggers in memory, reset on the respective process restart.
+
+Reports are read on demand. They do not change audit settings or write a browsing log. **Copy redacted report** excludes program names, paths, event ports, sites, IPs and nodes.
 
 Close sensitive apps before restoring ordinary connectivity. Use the tray to disable the relevant protection. If the tray is unavailable, the **Release Resident Strict Protection** Start menu shortcut, when installed, removes the always-on block. This can immediately allow direct traffic. Other filters may still apply. [Detailed recovery instructions](installer/Recovery.md)
 

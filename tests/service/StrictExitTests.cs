@@ -786,8 +786,11 @@ namespace MihomoAppGuard.Tests
                 f.Guard.RunEgressCheck();
                 f.AssertState("Isolated", false);
                 Equal("ExitMismatch", (string)f.Guard.BuildStatus()["StrictReason"], "split across CONNECT hosts");
+                var events = (string[])f.Guard.BuildStatus()["StrictTransitions"];
+                True(events.Length == 1 && events[0].EndsWith(" ExitMismatch"), "one redacted revocation trigger");
                 proxy.BusinessReply = null;
                 f.Open();
+                Equal(events[0], ((string[])f.Guard.BuildStatus()["StrictTransitions"])[0], "reason survives recovery");
             }
             var single = StrictPolicy();
             single.Verification.BusinessHost = null;

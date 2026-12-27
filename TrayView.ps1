@@ -574,11 +574,58 @@ Set-SecondaryButtonStyle $checkUpdateBtn
 $checkUpdateBtn.SetBounds(201, 250, 170, 34)
 $diagnosticsPage.Controls.Add($checkUpdateBtn)
 $eventsBtn = [Windows.Forms.Button]::new()
-$eventsBtn.Text = T '保护记录' 'Protection History'
+$eventsBtn.Text = T '拦截与保护记录' 'Block History'
 Set-SecondaryButtonStyle $eventsBtn
 $eventsBtn.SetBounds(388, 250, 170, 34)
 $diagnosticsPage.Controls.Add($eventsBtn)
-$eventsBtn.Add_Click({
+$eventsBtn.Add_Click({ Start-LocalRead 'Blocks' })
+
+function Get-BlockReason([string]$code) {
+    switch -CaseSensitive ($code) {
+        global { T '全局保护 · 出站连接未命中放行规则。检查 TUN、固定节点和允许的网络范围。' 'Global · No outbound permission. Check TUN, the pinned node and network scope.' }
+        global_transport4 { T '全局保护 · IPv4 传输未获放行。检查实际网卡、TUN 和上游锁定。' 'Global · IPv4 transport blocked. Check the interface, TUN and upstream pin.' }
+        global_transport6 { T '全局保护 · IPv6 传输受限。检查目标是否只有 IPv6 地址。' 'Global · IPv6 transport blocked. Check whether the destination is IPv6-only.' }
+        global_packet4 { T '全局保护 · IPv4 数据包未命中放行规则。检查上游地址是否改变，待保护就绪后重连。' 'Global · IPv4 packet blocked. Check for upstream address changes and reconnect once ready.' }
+        global_packet6 { T '全局保护 · IPv6 数据包被拦。检查 TUN 路由以及目标是否支持 IPv4。' 'Global · IPv6 packet blocked. Check TUN routing and IPv4 availability.' }
+        global_dns { T '全局 DNS 防护 · 拦截了直连 53 端口的解析请求。检查代理 DNS 接管。' 'Global DNS · Direct port 53 traffic blocked. Check proxy DNS handling.' }
+        resident { T '常驻严格保护 · 未取得联网许可。检查服务、TUN 和节点，待首页确认接管后重试。' 'Always-on · No online permit. Check service, TUN and node. Retry once protection is ready.' }
+        transition { T '切换或待命 · 联网被暂时阻断。在首页确认模式、核心和 TUN 已就绪后重试。' 'Transition or standby · Access held. Check mode, core and TUN on Home before retrying.' }
+        rule { T '规则保护 · 连接未通过允许的接口或程序。检查应用是否绑定了物理网卡，确认 TUN 路由。' 'Rule · Interface or program not allowed. Check physical adapter binding and TUN routes.' }
+        rule_ipv6 { T '规则保护 · 物理网卡 IPv6 受到限制。检查隧道路由和目标的 IPv4 支持。' 'Rule · Physical IPv6 restricted. Check tunnel routes and destination IPv4 support.' }
+        browser { T '浏览器严格保护 · 该程序的 UDP 被拦，可能影响通话和 HTTP/3。检查服务能否改用 TCP 或中继。' 'Strict browser · UDP blocked. Calls or HTTP/3 may be affected. Check TCP or relay support.' }
+        app { T '指定应用 · 连接超出应用许可，或临时授权未生效。检查应用代理端口及严格核验结果。' 'App · Connection outside the permitted scope or no active grant. Check the local proxy port and verification.' }
+        proxy { T '专用代理 · 入站连接未获放行。检查监听地址及应用的本地代理设置。' 'Dedicated proxy · Inbound access denied. Check the listener and local proxy settings.' }
+        proxy_hop { T '专用代理 · 未获准连接这个首跳。检查上游地址、端口与当前授权。' 'Dedicated proxy · First hop not permitted. Check upstream address, port and current grant.' }
+        proxy_port { T '代理端口保护 · 访问者无此端口的使用许可。检查程序身份、监听端口和授权。' 'Proxy port · Caller not allowed. Check app identity, listener port and grant.' }
+        system_dns { T '系统 DNS · 解析服务出站受限。核对专用解析器是否在本机 53 端口监听。' 'System DNS · Resolver egress restricted. Check the dedicated loopback listener on port 53.' }
+        dns_port { T '专用 DNS 端口 · 请求未获许可。检查系统 DNS 客户端及专用解析服务。' 'DNS port · Request not permitted. Check the Windows DNS client and dedicated resolver.' }
+        account { T '专用账户隔离 · 该身份无此连接许可。核对登录账户、主程序及受管启动状态。' 'Account isolation · Identity not permitted. Check the account, executable and managed launch.' }
+        guest { T '整台客机隔离 · 其他账户和服务同样受限。请在客机本地控制台核对受管应用。' 'Guest isolation · Other accounts and services are also restricted. Check the managed app from the guest console.' }
+        default { T '未识别的防护类型，无法确定原因。' 'Unrecognized protection type. Cause unknown.' }
+    }
+}
+
+function Get-StrictExplanation([string]$reason) {
+    switch -CaseSensitive ($reason) {
+        { $_ -in 'ExitMismatch','Mismatch' } { T '出口核验结果不符。核对业务站、观测站和预期出口。' 'Exit mismatch. Check the business site, observer and expected address.'; break }
+        FirstHopMismatch { T '实际首跳不在允许范围内。核对上游地址和端口。' 'First hop mismatch. Check upstream address and port.' }
+        FirstHopUnverified { T '无法确认首跳。检查专用代理的上游连接。' 'First hop unverified. Check the dedicated upstream connection.' }
+        { $_ -in 'Timeout','VerificationExpired','StaleProbe' } { T '核验超时或许可已过期。检查核验站连通性，等待重新核验。' 'Check timed out or grant expired. Check observer connectivity and wait for verification.'; break }
+        { $_ -in 'BusinessCheckRequired','NotConfigured','MissingExpectation' } { T '核验条件不完整。检查业务回显地址、观测站及预期 IP。' 'Incomplete verification settings. Check both echo endpoints and the expected IP.'; break }
+        { $_ -in 'TlsFailure','HttpError','Malformed' } { T '核验站证书、HTTP 响应或回显格式异常。请核对两个 HTTPS 地址。' 'Unexpected certificate, HTTP response or echo format. Check both HTTPS URLs.'; break }
+        { $_ -in 'ProxyConfigChanged','ProxyChanged','ProxyUnavailable','ProxyRefused' } { T '专用代理变更或不可用。检查进程、配置和本地监听端口。' 'Dedicated proxy changed or unavailable. Check the process, configuration and listener.'; break }
+        { $_ -in 'DnsRouteFailure','DnsUnverified' } { T '系统 DNS 路由或监听未核实。检查专用解析器。' 'DNS route or listener unverified. Check the dedicated resolver.'; break }
+        { $_ -in 'IdentityChanged','IdentityUnavailable','IsolationAccountChanged','IsolationImageMismatch','PackageTagFailure' } { T '应用或账户身份未通过核验。核对账户、程序来源、摘要和应用包。' 'Identity check failed. Verify account, program origin, digest and package.'; break }
+        { $_ -in 'OwnershipConflict','ReapplyRequired','RulesIncomplete','RulesUnverified','RulesRepaired' } { T '规则或端口归属需复核。请在应用保护中检查冲突和规则状态。' 'Review port ownership, conflicts and filters in App Protection.'; break }
+        { $_ -in 'BaseReadbackFailed','RevocationRetry','ProxyStopFailed','PermitReadbackFailed','CloseIsolatedImage' } { T '无法确认隔离完成。先退出敏感应用，再检查保护服务。' 'Isolation unconfirmed. Exit sensitive apps and check the protection service.'; break }
+        { $_ -in 'PolicyChange','Disabling','Stopping' } { T '策略变更或服务停止，原许可需要撤销。' 'Policy change or shutdown requires revocation of the previous grant.'; break }
+        { $_ -in 'VerificationRequired','RecoveryCheckRequired' } { T '等待连续两轮核验成功。' 'Waiting for two consecutive successful checks.'; break }
+        Verified { T '最近一次核验匹配。是否放行以当前授权状态为准。' 'Last check matched. Access depends on the current grant.' }
+        default { T '原因尚未确认。请在应用保护中检查核验结果。' 'Cause unconfirmed. Review the verification results in App Protection.' }
+    }
+}
+
+function Get-ProtectionTimeline($current, $app) {
     $names = @{
         started=(T '服务已启动' 'Service started')
         stopping=(T '服务正在停止' 'Service stopping')
@@ -595,28 +642,240 @@ $eventsBtn.Add_Click({
         standby=(T '断网待命' 'Offline standby')
         off=(T '已关闭模式保护' 'Mode protection off')
     }
-    $current = $state.ModeProtection
-    $hint = if ($state.ModeUnavailable -or !$current.Ok) {
-        T '暂时无法读取服务，请检查 MihomoAppGuard。' 'Check the MihomoAppGuard service.'
-    } elseif ($current.Held -or $state.ActivationHold) {
-        T '保持阻断。请检查配套核心、TUN 与固定节点，然后在首页重试。' 'Traffic blocked. Check the core, TUN and fixed node, then retry.'
-    } elseif ($current.Resident -and !$current.ResidentActive) {
-        T '常驻待命。请开启 TUN，再选择规则或全局保护。' 'Offline standby. Enable TUN and select Rule or Global.'
-    } elseif ($current.Mode -eq 'rule') {
-        T '规则分流由 Clash 决定。DIRECT 网站可以看到直连地址。' 'Clash decides routing. DIRECT sites can see the direct address.'
-    } else { $statusLabel.Text }
-    $lines = @($hint, '', (T '仅保留本次服务最近 24 次变化，不记录网站、IP 或节点。' 'Last 24 changes in memory. No sites, addresses or nodes.'), '')
-    $history = @($current.Events)
+$history = @($current.Events)
     [array]::Reverse($history)
+    T '服务最近 24 次状态变化 · 本机时间' 'Last 24 service transitions · Local time'
+    $found = $false
     foreach ($entry in $history) {
-        if ($entry -cmatch '^([0-9]{2}:[0-9]{2}:[0-9]{2}) ([a-z-]+)$' -and $names.ContainsKey($Matches[2])) {
-            $lines += $Matches[1] + '    ' + $names[$Matches[2]]
+        if ($entry -cmatch '\A([0-9]{2}:[0-9]{2}:[0-9]{2}) ([a-z-]+)\z' -and $names.ContainsKey($Matches[2])) {
+            $Matches[1] + '    ' + $names[$Matches[2]]
+            $found = $true
         }
     }
-    if ($lines.Count -eq 4) { $lines += T '暂无记录' 'No records yet' }
-    [void][Windows.Forms.MessageBox]::Show($form,($lines -join [Environment]::NewLine),$eventsBtn.Text,'OK','Information')
-})
+    if (!$found) { T '暂无可用记录' 'No records available' }
+    ''
+    T '严格应用保护 · 最近 24 次撤权触发原因' 'Strict app protection · Last 24 grant revocation triggers'
+    T '这里记录触发原因，隔离是否成功请核对当前状态。' 'Triggers do not confirm successful isolation. Check current status.'
+    $found = $false
+    foreach ($entry in $app.StrictTransitions) {
+        if ($entry -is [string] -and $entry -cmatch '\A(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) ([a-zA-Z]+)\z') {
+            $Matches[1] + '    ' + (Get-StrictExplanation $Matches[2])
+            $found = $true
+        }
+    }
+    if (!$found) { T '暂无可用记录' 'No records available' }
+}
 
+function Format-BlockReport($snapshot, $trayState) {
+    $nl = [Environment]::NewLine
+    $groups = [ordered]@{}
+    $details = [Collections.Generic.List[string]]::new()
+    foreach ($row in $snapshot.Drops.Events) {
+        if ($row.Utc -isnot [datetime] -or $row.Reason -cnotmatch '\A[a-z0-9_]{1,32}\z') { continue }
+        $when = $row.Utc.ToLocalTime().ToString('HH:mm:ss')
+        $protocol = if ($row.Protocol -cin 'TCP','UDP','ICMP','ICMPv6') { $row.Protocol } else { '—' }
+        $port = if ($row.RemotePort -gt 0 -and $row.RemotePort -le 65535) { ' / ' + [int]$row.RemotePort } else { '' }
+        $name = if ($row.App -match '\A[\p{L}\p{Nd} ._()+-]{1,76}\.exe\z') { $row.App } else { T '程序未知' 'Unknown app' }
+        if (!$groups.Contains($row.Reason)) {
+            $groups[$row.Reason] = @{ Total=0; Latest=$when; Names=@(); Why=(Get-BlockReason $row.Reason) }
+        }
+        $g = $groups[$row.Reason]
+        $g.Total++
+        if ($g.Names.Count -lt 3 -and $name -notin $g.Names) { $g.Names += $name }
+        $details.Add("$when    $name    $protocol$port" + $nl + $g.Why)
+    }
+    $status = switch ($snapshot.Drops.Status) {
+        'denied' { T 'Windows 拒绝读取部分或全部网络事件。请核对托盘权限。' 'Windows denied access to some or all events. Check tray permissions.' }
+        'disabled' { T 'Windows 未开启网络事件采集，无法查看系统拦截。' 'Windows network event collection is off. Filter events are unavailable.' }
+        'truncated' { T '已到单次读取上限，部分事件可能未显示。' 'Scan limit reached. Some events may be missing.' }
+        'partial' { T '部分事件无法核对，可能因规则已撤销或信息不完整。' 'Partial results. Some filters have expired or records are incomplete.' }
+        'empty' { T '可读取的事件中未找到本产品的拦截。' 'No matching product blocks in the available events.' }
+        'ok' { T '已按 Windows 过滤器核对拦截记录。' 'Events matched to Windows filters.' }
+        default { T '暂时无法读取 Windows 网络事件。' 'Windows network events unavailable.' }
+    }
+    if ($snapshot.Drops.Error) { $status += ' (0x{0:X8})' -f [uint32]$snapshot.Drops.Error }
+    $title = (T 'Windows 筛选平台 · 近 15 分钟' 'Windows Filtering Platform · Last 15 minutes') + '    ' + $details.Count + (T ' 条记录' ' events')
+    $coverage = T '仅列出仍能核对归属的过滤器。记录数不等于访问次数，未记录也不能证明请求已放行。' 'Only filters that can still be identified are shown. Event counts are not request counts. Missing records do not prove access.'
+    $overview = @($title, $status)
+    $share = @($snapshot.At.ToString('yyyy-MM-dd HH:mm:ss zzz'), $title, $status)
+    foreach ($g in $groups.Values) {
+        $brief = $g.Latest + '    × ' + $g.Total
+        $overview += @('', $brief + '    ' + ($g.Names -join ', '), $g.Why)
+        $share += @('', $brief, $g.Why)
+    }
+    $udp = if ($null -eq $snapshot.UdpCount) {
+        T 'UDP 防回落 · 无法读取统计。请确认正在使用新版配套核心和受信本机管道。' 'UDP fallback · Statistics unavailable. Check the bundled core version and trusted local pipe.'
+    } elseif (!$snapshot.UdpCount) {
+        T 'UDP 防回落 · 本次核心启动后尚无拒绝记录。' 'UDP fallback · No refusals since core startup.'
+    } else {
+        (T 'UDP 防回落 · 本次核心启动后拒绝 {0} 次，最近一次 {1}。' 'UDP fallback · {0} refusals since core startup, latest {1}.') -f $snapshot.UdpCount,$snapshot.Last.ToString('yyyy-MM-dd HH:mm:ss')
+        T '规则命中的出站不支持 UDP，核心已停止继续匹配。检查该节点或代理组是否支持 UDP，或让应用使用 TCP。' 'The matched outbound lacks UDP support. Routing stopped. Check node or group UDP support or use TCP in the app.'
+    }
+    $overview += @('') + @($udp) + @('', $coverage)
+    $share += @('') + @($udp) + @('', $coverage)
+    if (!$details.Count) { $overview += @('', (T '可在“当前限制”中查看浏览器、应用和 DNS 设置。' 'See Settings for browser, app and DNS restrictions.')) }
+    $events = @($title,$status,(T '本机时间    程序    协议 / 远端端口（若有）' 'Local time    Program    Protocol / remote port when known'),'',($details -join ($nl+$nl)), $coverage)
+    $notes = @(T '以下是当前状态或保存的设置，不能单独证明某次访问被拦。' 'These are current states or saved settings. They cannot identify a specific blocked request.')
+    $current = $trayState.ModeProtection
+    $hint = if ($trayState.ActivationHold -or $trayState.Standby -or $trayState.ModeTransitionHold -or $current.Held) {
+        Get-BlockReason 'transition'
+    } elseif ($trayState.ModeUnavailable -or !$current.Ok) {
+        T '整机状态未读到。请检查 MihomoAppGuard 服务。' 'Machine status unavailable. Check MihomoAppGuard.'
+    } elseif ($current.Resident -and !$current.ResidentActive) {
+        Get-BlockReason 'resident'
+    } elseif ($current.Mode -eq 'rule') {
+        T '规则模式 · 普通应用应经 TUN 或本地代理。明确的 DIRECT 规则仍可直连。' 'Rule · Apps should use TUN or the local proxy. Explicit DIRECT rules can still connect directly.'
+    } elseif ($current.Mode -eq 'global' -or $trayState.Session) {
+        T '全局保护 · 检查上游锁定、实际网卡、IPv6 和局域网 DNS 限制。' 'Global · Review upstream pinning, network interface, IPv6 and LAN DNS limits.'
+    } else { T '请在首页核对整机保护状态。' 'Check machine protection on Home.' }
+    $notes += @('', $hint, '', (T '应用与系统 DNS' 'Applications and system DNS'))
+    $s = $snapshot.App
+    $scope = if ($snapshot.Session) { 'Session' } else { 'Persistent' }
+    if (!$s -or $s.Hosting -cne $scope -or $s.PolicyEnabled -isnot [bool]) {
+        $notes += T '应用状态未读到。请到应用保护页刷新。' 'App state unavailable. Refresh App Protection.'
+    } elseif (!$s.PolicyEnabled) {
+        $notes += T '当前管理方式下未启用应用保护。' 'App protection is off in this scope.'
+    } else {
+        if ($s.Inconsistent -or !$s.RulesActive) { $notes += T '应用规则未核实。请暂停敏感访问。' 'App rules unverified. Pause sensitive activity.' }
+        else { $notes += T '受保护程序只能按授权范围联网。检查本地代理端口、应用身份和首跳。' 'App access is restricted. Check proxy port, identity and first hop.' }
+        if ($s.StrictExit) {
+            $notes += switch ($s.StrictState) {
+                'IsolationFailed' { T '严格隔离未确认。请先退出敏感应用。' 'Strict isolation unconfirmed. Exit sensitive apps.' }
+                'Ready' { T '严格核验最近就绪。' 'Last strict check ready.' }
+                default {
+                    if ($s.StrictIsolated) { T '应用当前处于隔离中。' 'The app is isolated.' }
+                    Get-StrictExplanation $s.StrictReason
+                }
+            }
+        }
+        if ($s.IsolationDedicatedMachine) { $notes += T '专用客机 · 其他账户和系统服务也受限制，可能影响 DNS 和远程管理。' 'Dedicated guest · Other accounts and services are restricted, including DNS and remote management.' }
+        elseif ($s.IsolationImageVerified -is [bool]) { $notes += T '专用账户 · 仅核准的主程序可获得代理许可，其他程序及助手受限。' 'Dedicated account · Only the approved image can receive proxy access. Helpers remain restricted.' }
+        $notes += switch ($s.DnsState) {
+            'RESTRICTED' { T '系统 DNS 仅通过本机专用解析器。' 'System DNS is restricted to the dedicated local resolver.' }
+            'CLOSED' { T '系统 DNS 暂时关闭，可能影响其他应用。请检查严格授权、DNS 路由和本机 53 端口。' 'System DNS closed. Other apps may be affected. Check the strict grant, DNS route and local port 53.' }
+            'UNVERIFIED' { T '系统 DNS 防护未核实。请检查应用规则与解析器。' 'System DNS protection unverified. Check app filters and resolver.' }
+        }
+    }
+    $notes += @('', (T '浏览器与 IPv6 · 保存的选项' 'Browser and IPv6 · Saved options'))
+    if ($null -eq $snapshot.Browsers) { $notes += T '无法读取浏览器保护设置。' 'Browser settings unavailable.' }
+    elseif (!$snapshot.Browsers.Count) { $notes += T '无浏览器管理记录。' 'No browser policy records.' }
+    foreach ($index in 0..3) {
+        if (!$snapshot.Browsers -or !$snapshot.Browsers.ContainsKey($index)) { continue }
+        $label = @('Chrome','Edge','Brave','Firefox')[$index]
+        $n = $snapshot.Browsers[$index]
+        if ($n -isnot [int] -or $n -lt 1 -or $n -gt 1512 -or $n%100 -ge 20 -or $n%10 -gt 2) {
+            $notes += $label + ' · ' + (T '策略待核实' 'Check pending policy')
+            continue
+        }
+        $level = $n % 10
+        $flags = [Math]::Floor($n / 100)
+        $options = @()
+        if ($level -eq 1) { $options += T '限制 WebRTC' 'WebRTC restricted' }
+        if ($level -eq 2) {
+            $options += if ($index -eq 3) { T '禁用 WebRTC 点对点连接' 'Peer connections off' }
+                else { T '严格限制 UDP（影响通话与 HTTP/3）' 'Strict UDP block (calls and HTTP/3 affected)' }
+        }
+        if ($flags -band 1) { $options += T '禁用 QUIC' 'QUIC off' }
+        if ($flags -band 2) { $options += T '禁用浏览器 DoH' 'Browser DoH off' }
+        if ($flags -band 4) { $options += T '禁用 DNS 预读取' 'DNS prefetch off' }
+        if (($flags -band 8) -or !$options.Count) { $options += T '请核对策略' 'Review policy' }
+        $notes += $label + ' · ' + ($options -join ' / ')
+    }
+    if ($snapshot.Browsers.Count) {
+        $notes += T '完全重启浏览器后核对策略页。浏览器内部取消的请求可能根本没有到达 Windows 网络层。' 'Restart the browser fully and check its policy page. Requests suppressed inside a browser may never reach Windows.'
+    }
+    if ($snapshot.IPv6 -eq 1) { $notes += T '在规则和全局模式下限制 IPv6 直连。' 'Direct IPv6 restricted in Rule and Global.' }
+    if ($snapshot.IPv6 -eq 2) { $notes += T '已选择 Windows 级 IPv6 限制。检查重启状态和 IPv4 可用性。' 'Windows IPv6 restriction selected. Check reboot state and IPv4 availability.' }
+    $history = @(Get-ProtectionTimeline $current $s)
+    $share += @('') + $notes + @('') + $history
+    return @{ Overview=($overview -join $nl); Details=($events -join $nl); Settings=($notes -join $nl)
+        Timeline=($history -join $nl); Redacted=($share -join $nl); At=$snapshot.At }
+}
+
+function New-BlockReportWindow($report) {
+    $win = [Windows.Forms.Form]::new()
+    $win.Text = T '拦截与保护记录' 'Blocks and Protection History'
+    $win.ShowInTaskbar = $false
+    $win.MinimizeBox = $false
+    $win.StartPosition = 'CenterParent'
+    $win.BackColor = $winBg
+    $win.ForeColor = $textPrimary
+    $win.Font = $form.Font
+    $scale = [Math]::Max(1.0, $form.Font.Height / 17.0)
+    $area = [Windows.Forms.Screen]::FromControl($form).WorkingArea
+    $win.MinimumSize = [Drawing.Size]::new([Math]::Min(510,$area.Width),[Math]::Min(340,$area.Height))
+    $win.ClientSize = [Drawing.Size]::new([Math]::Min(720*$scale,$area.Width-40), [Math]::Min(525*$scale,$area.Height-75))
+    $pad = [int](14*$scale)
+    $win.Padding = [Windows.Forms.Padding]::new($pad)
+    $header = [Windows.Forms.Label]::new()
+    $header.Dock = 'Top'
+    $header.Height = $win.Font.Height*2
+    $header.AutoEllipsis = $true
+    $header.Text = (T '本机快照    ' 'Local snapshot    ') + $report.At.ToString('yyyy-MM-dd HH:mm:ss zzz')
+    $book = [Windows.Forms.TabControl]::new()
+    $book.Dock = 'Fill'
+    $names = @((T '拦截原因' 'Causes'), (T '事件明细' 'Events'), (T '当前限制' 'Settings'), (T '状态变化' 'History'))
+    $fields = 'Overview','Details','Settings','Timeline'
+    for ($i=0; $i -lt $fields.Count; $i++) {
+        $page = [Windows.Forms.TabPage]::new($names[$i])
+        $page.BackColor = $cardBg
+        $page.Padding = [Windows.Forms.Padding]::new($pad)
+        $box = [Windows.Forms.TextBox]::new()
+        $box.Multiline = $true
+        $box.ReadOnly = $true
+        $box.Dock = 'Fill'
+        $box.ScrollBars = 'Vertical'
+        $box.WordWrap = $true
+        $box.BorderStyle = 'None'
+        $box.BackColor = $cardBg
+        $box.ForeColor = $textPrimary
+        $box.AccessibleName = $names[$i]
+        $box.Text = $report[$fields[$i]]
+        $box.SelectionStart = 0
+        $page.Controls.Add($box)
+        $book.TabPages.Add($page)
+    }
+    $bar = [Windows.Forms.FlowLayoutPanel]::new()
+    $bar.Dock = 'Bottom'
+    $bar.AutoSize = $true
+    $bar.FlowDirection = 'RightToLeft'
+    $bar.Padding = [Windows.Forms.Padding]::new(0,$pad,0,0)
+    $close = [Windows.Forms.Button]::new()
+    $close.Text = T '关闭' 'Close'
+    $close.DialogResult = 'Cancel'
+    $refresh = [Windows.Forms.Button]::new()
+    $refresh.Text = T '刷新' 'Refresh'
+    $refresh.DialogResult = 'Retry'
+    $share = [Windows.Forms.Button]::new()
+    $share.Text = T '复制脱敏报告' 'Copy redacted report'
+    foreach ($button in $close,$refresh,$share) {
+        Set-SecondaryButtonStyle $button
+        $button.AutoSize = $true
+        $button.Padding = [Windows.Forms.Padding]::new(9,3,9,3)
+        $bar.Controls.Add($button)
+    }
+    # The copy action never includes the program names or port details shown locally.
+    $share.Tag = @($report.Redacted,(T '已复制脱敏报告' 'Report copied'),(T '复制失败，请重试' 'Copy failed. Retry.'))
+    $share.Add_Click({
+        try {
+            [Windows.Forms.Clipboard]::SetText($this.Tag[0])
+            $this.Text = $this.Tag[1]
+        } catch { $this.Text = $this.Tag[2] }
+    })
+    $win.CancelButton = $close
+    $win.Controls.Add($book)
+    $win.Controls.Add($header)
+    $win.Controls.Add($bar)
+    return $win
+}
+
+function Show-BlockReport($snapshot) {
+    $report = Format-BlockReport $snapshot $state
+    $win = New-BlockReportWindow $report
+    try {
+        if ($win.ShowDialog($form) -eq [Windows.Forms.DialogResult]::Retry) { $localRead.RefreshBlocks = $true }
+    } finally { $win.Dispose() }
+}
 
 $footerDivider = [Windows.Forms.Panel]::new()
 $footerDivider.BackColor = $cardBorder
@@ -768,6 +1027,7 @@ function Update-TrayState {
     $diagnoseBtn.Enabled = !$busy -and !$localRead.Pipeline -and !$localRead.Prompt
     $recoverBtn.Enabled = $diagnoseBtn.Enabled -and $managedModeInstalled -and !$MihomoConfig
     $copyBtn.Enabled = $diagnoseBtn.Enabled
+    $eventsBtn.Enabled = $diagnoseBtn.Enabled
     $validateBtn.Enabled = !$busy
     $probeBtn.Enabled = !$busy
     $probeItem.Enabled = !$busy
