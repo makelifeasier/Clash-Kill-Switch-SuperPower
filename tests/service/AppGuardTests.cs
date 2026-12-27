@@ -1346,7 +1346,7 @@ namespace MihomoAppGuard.Tests
             public string ObserverReply = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n198.51.100.7\n";
             public bool Silent;
             public int Connections;
-            public string LastConnectLine;
+            public volatile string LastConnectLine;
             public int Port { get { return ((IPEndPoint)listener.LocalEndpoint).Port; } }
 
             public FixtureProxy()

@@ -39,6 +39,20 @@ namespace MihomoAppGuard
         private readonly Uri observer;
         private readonly int timeoutMs;
         private readonly Func<Stream, string, Stream> secureWrap;
+        internal CancellationToken ProbeCancellation { get; set; }
+
+        // Cancellation runs under the policy lock. Close only this probe's
+        // loopback socket on a worker, without delaying permit revocation.
+        private static void CancelRead(object state)
+        {
+            ThreadPool.QueueUserWorkItem(delegate(object socket)
+            {
+                try { ((TcpClient)socket).Close(); }
+                catch (ObjectDisposedException) { }
+                catch (SocketException) { }
+                catch (IOException) { }
+            }, state);
+        }
 
         /// <param name="secureWrap">Production passes null (SslStream with default certificate validation).
         /// Offline tests pass an identity wrapper to exercise CONNECT and parsing against loopback fixtures.</param>
@@ -68,11 +82,14 @@ namespace MihomoAppGuard
         {
             if (observer == null) return new EgressResult { Verdict = EgressVerdict.NotConfigured, Detail = "No egress observer configured." };
             var clock = Stopwatch.StartNew();
+            CancellationToken cancellation = ProbeCancellation;
             string body;
             try
             {
                 using (var client = new TcpClient(AddressFamily.InterNetwork))
+                using (cancellation.Register(CancelRead, client))
                 {
+                    cancellation.ThrowIfCancellationRequested();
                     client.NoDelay = true;
                     IAsyncResult connect = client.BeginConnect(IPAddress.Loopback, proxyPort, null, null);
                     if (!connect.AsyncWaitHandle.WaitOne(Remaining(clock)))
@@ -87,12 +104,14 @@ namespace MihomoAppGuard
                     raw.ReadTimeout = timeoutMs;
                     raw.WriteTimeout = timeoutMs;
                     string authority = observer.Host + ":" + observer.Port.ToString(CultureInfo.InvariantCulture);
+                    cancellation.ThrowIfCancellationRequested();
                     Write(raw, "CONNECT " + authority + " HTTP/1.1\r\nHost: " + authority + "\r\nProxy-Connection: close\r\n\r\n");
                     string connectHead = ReadHead(raw, clock);
                     if (connectHead == null) return Fail(EgressVerdict.Malformed, "The protected proxy returned an incomplete CONNECT response.");
                     if (!IsSuccessfulStatus(connectHead))
                         return Fail(EgressVerdict.ProxyRefused, "The protected proxy refused the tunnel (" + StatusCode(connectHead) + ").");
 
+                    cancellation.ThrowIfCancellationRequested();
                     Stream secure;
                     try
                     {
@@ -116,6 +135,7 @@ namespace MihomoAppGuard
                         Remaining(clock);
                         if (observeTunnel != null) observeTunnel();
                         Remaining(clock);
+                        cancellation.ThrowIfCancellationRequested();
                         Write(secure, "GET " + observer.PathAndQuery + " HTTP/1.1\r\nHost: " + observer.Host +
                             "\r\nUser-Agent: MihomoAppGuard-verify\r\nAccept: text/plain, application/json\r\nConnection: close\r\n\r\n");
                         byte[] response = ReadResponse(secure, clock);

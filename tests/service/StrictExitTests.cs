@@ -666,6 +666,51 @@ namespace MihomoAppGuard.Tests
             }
         }
 
+        // The fixture models the proxy's accepted loopback endpoint in the
+        // owner table. The CONNECT and the stalled read use a real TCP socket.
+        private sealed class LoopbackObserver : EgressObserver
+        {
+            private readonly FakeSockets sockets;
+            internal LoopbackObserver(int port, FakeSockets sockets)
+                : base(port, new Uri("https://observer.invalid/ip"), 5000, null) { this.sockets = sockets; }
+
+            public override EgressResult Check(IList<string> ips, Func<IPEndPoint, bool> peer, Action tunnel)
+            {
+                return base.Check(ips, delegate(IPEndPoint ep) {
+                    int original = sockets.Rows[1].RemotePort;
+                    try
+                    {
+                        sockets.Rows[1].RemotePort = ep.Port;
+                        return peer(ep);
+                    }
+                    finally { sockets.Rows[1].RemotePort = original; }
+                }, tunnel);
+            }
+        }
+
+        private static void DisableDuringConnect()
+        {
+            using (var f = new StrictFixture())
+            using (var proxy = new FixtureProxy { Silent = true })
+            {
+                f.Guard.Apply(StrictPolicy());
+                f.Open();
+                f.Options.ObserverFactory = (port, timeout, url) => new LoopbackObserver(proxy.Port, f.Sockets);
+                var worker = new Thread(new ThreadStart(f.Guard.RunEgressCheck)) { IsBackground = true };
+                worker.Start();
+                True(SpinWait.SpinUntil(() => proxy.LastConnectLine != null, 3000), "CONNECT reached loopback proxy");
+                f.Guard.Disable();
+                True(worker.Join(1000), "disable left a strict probe waiting for CONNECT");
+                f.AssertState("Off", false);
+                Equal(0, f.Proxy.Pid, "disabled proxy still running");
+                Equal(0, f.Rules.InstalledKeys.Count, "old rules reappeared");
+
+                f.Options.ObserverFactory = (port, timeout, url) => f.Observer;
+                f.Guard.Apply(StrictPolicy());
+                f.Open();
+            }
+        }
+
         private static void StrictTunnelContinuity()
         {
             foreach (var fault in new[] { "noHop", "restart", "drift", "late", "cancelled" })
@@ -822,6 +867,7 @@ namespace MihomoAppGuard.Tests
             Run("strict: active permits expire at three seconds", StrictLeaseDeadline);
             Run("strict: secondary cleanup cannot restore access", StrictCleanupFallback);
             Run("strict: no GET on a cancelled or unverified tunnel", StrictTunnelContinuity);
+            Run("strict: disable interrupts a stalled CONNECT and allows fresh recovery", DisableDuringConnect);
             Run("strict: rejected headers never wait for the response body", StrictRejectedHeaders);
             Run("strict: watchdog revokes before a blocked observer returns", StrictBlockedObserver);
             Run("strict status across probe completion", StrictStatusAcrossProbeCompletion);

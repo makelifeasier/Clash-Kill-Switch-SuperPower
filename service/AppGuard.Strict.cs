@@ -19,6 +19,7 @@ namespace MihomoAppGuard
         private Timer strictTimer, strictWake;
         private int strictWatching;
         private long checkingEpoch = -1, probeDeadline;
+        private CancellationTokenSource activeProbe;
         private DateTime probeUntilUtc;
         private bool stopping, leased, revokeFailed;
         private int successfulChecks, verifiedPid, verifiedRestart;
@@ -102,6 +103,13 @@ namespace MihomoAppGuard
         private void ResetStrictLocked()
         {
             epoch++;
+            // The worker owns disposal. Never wait for its network I/O here.
+            if (activeProbe != null)
+            {
+                try { activeProbe.Cancel(); }
+                // Socket cancellation is best effort. Always continue to WFP revocation.
+                catch (AggregateException) { SetError("Could not schedule strict observer shutdown."); }
+            }
             successfulChecks = verifiedPid = verifiedRestart = 0;
             verifiedExit = -1;
             validThrough = nextProbe = probeDeadline = lastMatchStart = 0;
@@ -363,6 +371,7 @@ namespace MihomoAppGuard
                 int pid, restart;
                 long start;
                 DateTime startUtc;
+                CancellationToken cancellation;
                 lock (writeGate)
                 {
                     if (!CurrentStrict(plan) || checkingEpoch >= 0 ||
@@ -375,6 +384,8 @@ namespace MihomoAppGuard
                     if (!StrictEligibleLocked(plan, pid, !scheduled)) return;
                     checkingEpoch = generation;
                     ownsProbe = true;
+                    activeProbe = new CancellationTokenSource();
+                    cancellation = activeProbe.Token;
                     lock (stateGate) pairedHopMatch = false;
                     activeStart = Stopwatch.GetTimestamp();
                     start = strictClock.ElapsedMilliseconds;
@@ -390,8 +401,14 @@ namespace MihomoAppGuard
                 FirstHopResult hop = null;
                 Func<System.Net.IPEndPoint, bool> acceptPeer = delegate(System.Net.IPEndPoint client)
                 {
-                    return supervisor.Pid == pid && supervisor.RestartCount == restart && executor.Inspect(plan).Complete &&
-                        SocketClassifier.HasProxyConnection(IpHelperSocketTable.Connections(sockets, pid), pid, p.ProtectedProxy.Port, client);
+                    if (cancellation.IsCancellationRequested || supervisor.Pid != pid || supervisor.RestartCount != restart ||
+                        !executor.Inspect(plan).Complete ||
+                        !SocketClassifier.HasProxyConnection(IpHelperSocketTable.Connections(sockets, pid), pid, p.ProtectedProxy.Port, client))
+                        return false;
+                    // Identity readback can span disable, reapply, or a proxy restart.
+                    lock (writeGate)
+                        return CurrentStrict(plan) && generation == epoch && supervisor.Pid == pid &&
+                            supervisor.RestartCount == restart && !supervisor.ConfigDrift;
                 };
                 Action observeTunnel = delegate
                 {
@@ -425,6 +442,7 @@ namespace MihomoAppGuard
                 };
                 VerificationSettings verification = p.Verification;
                 EgressObserver observer = options.ObserverFactory(p.ProtectedProxy.Port, timeout, new Uri(verification.ObserverUrl));
+                observer.ProbeCancellation = cancellation;
                 EgressResult result = observer.Check(verification.ExpectedExitIps, acceptPeer, observeTunnel);
                 if (verification.CrossCheckUrl != null && result.Verdict == EgressVerdict.Match &&
                     result.ExpectedIndex >= 0 && result.ExpectedIndex < verification.ExpectedExitIps.Count &&
@@ -447,6 +465,7 @@ namespace MihomoAppGuard
                     int first = result.ExpectedIndex;
                     hop = null;
                     observer = options.ObserverFactory(p.ProtectedProxy.Port, remaining, new Uri(verification.CrossCheckUrl));
+                    observer.ProbeCancellation = cancellation;
                     result = observer.Check(verification.ExpectedExitIps, acceptPeer, observeTunnel);
                     if (result.Verdict == EgressVerdict.Match && result.ExpectedIndex != first)
                         result = new EgressResult { Verdict = EgressVerdict.Mismatch, Detail = "The two observer routes disagree." };
@@ -557,6 +576,8 @@ namespace MihomoAppGuard
             {
                 if (ownsProbe) lock (writeGate)
                 {
+                    if (activeProbe != null) activeProbe.Dispose();
+                    activeProbe = null;
                     checkingEpoch = -1;
                     probeDeadline = activeStart = activeReturn = 0;
                     if (CurrentStrict(plan) && generation == epoch) ArmStrictLocked();
