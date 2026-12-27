@@ -6,6 +6,7 @@ using System.Text;
 using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace MihomoAppGuard
 {
@@ -512,6 +513,52 @@ namespace MihomoAppGuard.Tests
             }
         }
 
+        private static void StrictStatusAcrossProbeCompletion()
+        {
+            using (var f = new StrictFixture())
+            using (var inFlight = new ManualResetEvent(false))
+            using (var resume = new ManualResetEvent(false))
+            {
+                f.Guard.Apply(StrictPolicy());
+                f.Open();
+                f.Observer.During = delegate { inFlight.Set(); resume.WaitOne(5000); };
+                var probe = new Thread(new ThreadStart(f.Guard.RunEgressCheck));
+                bool completedDuringRead = false;
+                Thread reader = Thread.CurrentThread;
+                probe.Start();
+                try
+                {
+                    True(inFlight.WaitOne(3000), "verification started");
+                    // Finish the check between the paired proof read and the strict status read.
+                    f.Options.DesktopPorts = delegate {
+                        if (Thread.CurrentThread == reader)
+                        {
+                            resume.Set();
+                            completedDuringRead = probe.Join(3000);
+                        }
+                        return f.Ports;
+                    };
+                    var status = f.Guard.BuildStatus();
+                    True(completedDuringRead, "probe completed during status assembly");
+                    Equal("Pending", (string)status["StrictState"], "mixed snapshot must not report readiness");
+                    Equal("VerificationRequired", (string)status["StrictReason"], "missing proof must not be labelled verified");
+                    True(!(bool)status["LaunchPathVerified"] && !(bool)status["ProxyPathVerified"],
+                        "mixed snapshot gives no launch or path proof");
+                    True(f.Rules.LeaseActive && !(bool)status["StrictIsolated"], "status read must not change the lease");
+                }
+                finally
+                {
+                    resume.Set();
+                    probe.Join(5000);
+                    f.Options.DesktopPorts = () => f.Ports;
+                    f.Observer.During = null;
+                }
+                var fresh = f.Guard.BuildStatus();
+                True((string)fresh["StrictState"] == "Ready" && (bool)fresh["LaunchPathVerified"],
+                    "fresh status read reflects the matching probe");
+            }
+        }
+
         private static void StrictScheduledProbe()
         {
             using (var f = new StrictFixture())
@@ -740,6 +787,7 @@ namespace MihomoAppGuard.Tests
             Run("strict: no GET on a cancelled or unverified tunnel", StrictTunnelContinuity);
             Run("strict: rejected headers never wait for the response body", StrictRejectedHeaders);
             Run("strict: watchdog revokes before a blocked observer returns", StrictBlockedObserver);
+            Run("strict status across probe completion", StrictStatusAcrossProbeCompletion);
             Run("strict: serialized schedule and retained observation timeline", StrictScheduledProbe);
             Run("strict: deadline interrupts recovery and unconfirmed removal", StrictDeadlineDuringRecovery);
             Run("strict: exit evidence is limited to the observer request", StrictObserverScope);

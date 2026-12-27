@@ -590,6 +590,10 @@ namespace MihomoAppGuard
                     leased && !ready ? "Pending" :
                     checkingEpoch == epoch || (!leased && fresh && successfulChecks > 0) ? "Checking" :
                     ready ? "Ready" : "Isolated";
+                // A probe can finish after BuildStatus captured the paired proof. Never
+                // advertise readiness based on a newer lease and an older, denied proof.
+                bool missingProof = state == "Ready" && !(bool)s["LaunchPathVerified"];
+                if (missingProof) state = "Pending";
                 s["StrictState"] = state;
                 if (current)
                 {
@@ -604,7 +608,8 @@ namespace MihomoAppGuard
                 s["StrictIsolated"] = intact && !leased && !revokeFailed;
                 s["StrictReason"] = !strict ? "" : revokeFailed ? strictReason :
                     !intact ? "RulesUnverified" : supervisor.ConfigDrift ? "ProxyConfigChanged" :
-                    validThrough != 0 && !fresh ? "VerificationExpired" : strictReason;
+                    validThrough != 0 && !fresh ? "VerificationExpired" :
+                    missingProof ? "VerificationRequired" : strictReason;
                 s["StrictValidUntilUtc"] = current && validThrough != 0 ? validUntil.ToString("u", CultureInfo.InvariantCulture) : "";
                 s["StrictSuccesses"] = fresh ? successfulChecks : 0;
                 if ((strict && state != "Ready") || conflicts.Count != 0 || !ReferenceEquals(plan, effectivePlan))

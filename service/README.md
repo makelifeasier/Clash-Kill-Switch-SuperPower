@@ -205,6 +205,10 @@ Read `Status.StrictExit`, `StrictState` (`Off`, `Isolated`, `Checking`, `Ready`,
 `RulesActive` can be true during isolation. `StrictIsolated` requires verified blocking rules and no
 active dynamic lease. `IsolationFailed` means the service could not confirm the expected restrictions.
 Treat any state other than `Ready` as unavailable for strict safe launch.
+If a probe finishes while the service is reading status, the captured launch proof can still
+be absent. The service then reports `Pending` with `VerificationRequired` and clears both
+path proofs for that response. A fresh status read must independently confirm readiness.
+Reading status does not extend the lease or grant permission.
 
 Before the observer GET, the strict check rejects a stale generation, a changed proxy, an
 expired deadline or an unconfirmed live first hop. An HTTP error header ends observation
