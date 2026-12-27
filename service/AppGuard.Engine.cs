@@ -809,7 +809,7 @@ namespace MihomoAppGuard
         private bool TrustedListener(ProtectedProxySettings proxy, int pid)
         {
             return pid > 0 && supervisor.Pid == pid && !supervisor.ConfigDrift &&
-                SocketClassifier.CheckListener(sockets.Snapshot(), proxy.Port, proxy.Executable, sockets.ImageOf, pid).Verdict == ListenerVerdict.Owned;
+                SocketClassifier.CheckListener(IpHelperSocketTable.Listeners(sockets, proxy.Port), proxy.Port, proxy.Executable, sockets.ImageOf, pid).Verdict == ListenerVerdict.Owned;
         }
 
         private bool SystemDnsListenerReady(int pid)

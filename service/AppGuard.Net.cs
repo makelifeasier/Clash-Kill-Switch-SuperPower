@@ -53,11 +53,30 @@ namespace MihomoAppGuard
 
         public List<SocketRow> Snapshot()
         {
+            return Snapshot(0, 0);
+        }
+
+        internal static List<SocketRow> Listeners(ISocketTable sockets, int port)
+        {
+            var live = sockets as IpHelperSocketTable;
+            return live == null ? sockets.Snapshot() : live.Snapshot(SocketRow.StateListen, port);
+        }
+
+        internal static List<SocketRow> Connections(ISocketTable sockets, int pid)
+        {
+            var live = sockets as IpHelperSocketTable;
+            return live == null ? sockets.Snapshot() : live.Snapshot(SocketRow.StateEstablished, pid);
+        }
+
+        // Each check still reads fresh owner tables for both families. For
+        // TCP-only checks retain UDP query failures without allocating UDP rows.
+        private List<SocketRow> Snapshot(int state, int selector)
+        {
             var rows = new List<SocketRow>();
-            ReadTcp(AfInet, rows);
-            ReadTcp(AfInet6, rows);
-            ReadUdp(AfInet, rows);
-            ReadUdp(AfInet6, rows);
+            ReadTcp(AfInet, rows, state, selector);
+            ReadTcp(AfInet6, rows, state, selector);
+            ReadUdp(AfInet, state == 0 ? rows : null);
+            ReadUdp(AfInet6, state == 0 ? rows : null);
             return rows;
         }
 
@@ -79,11 +98,18 @@ namespace MihomoAppGuard
 
         private static IntPtr ReadTable(TableReader reader)
         {
-            int size = 0;
+            // Avoid a separate size-only enumeration for typical tables.
+            int size = 16 * 1024;
             for (int attempt = 0; attempt < 5; attempt++)
             {
                 IntPtr mem = size == 0 ? IntPtr.Zero : Marshal.AllocHGlobal(size);
-                uint r = reader(mem, ref size);
+                uint r;
+                try { r = reader(mem, ref size); }
+                catch
+                {
+                    if (mem != IntPtr.Zero) Marshal.FreeHGlobal(mem);
+                    throw;
+                }
                 if (r == 0 && mem != IntPtr.Zero) return mem;
                 if (mem != IntPtr.Zero) Marshal.FreeHGlobal(mem);
                 if (r != ErrorInsufficientBuffer && !(r == 0 && mem == IntPtr.Zero)) throw new Win32Exception((int)r);
@@ -92,7 +118,7 @@ namespace MihomoAppGuard
             throw new InvalidOperationException("Socket table kept growing.");
         }
 
-        private static void ReadTcp(int af, List<SocketRow> rows)
+        private static void ReadTcp(int af, List<SocketRow> rows, int state, int selector)
         {
             IntPtr table = ReadTable(delegate(IntPtr t, ref int s) { return GetExtendedTcpTable(t, ref s, false, af, TcpTableOwnerPidAll, 0); });
             try
@@ -102,24 +128,26 @@ namespace MihomoAppGuard
                 IntPtr p = IntPtr.Add(table, 4);
                 for (int i = 0; i < count; i++, p = IntPtr.Add(p, rowSize))
                 {
-                    var row = new SocketRow { Protocol = SocketProtocol.Tcp };
+                    int current = Marshal.ReadInt32(p, af == AfInet ? 0 : 48);
+                    if (state != 0 && current != state) continue;
+                    int port = Port(Marshal.ReadInt32(p, af == AfInet ? 8 : 20));
+                    int pid = Marshal.ReadInt32(p, af == AfInet ? 20 : 52);
+                    // Keep all PIDs on a listener port, and all peers for a
+                    // monitored process (including a mismatched remote address).
+                    if (state == SocketRow.StateListen && port != selector) continue;
+                    if (state == SocketRow.StateEstablished && pid != selector) continue;
+                    var row = new SocketRow { Protocol = SocketProtocol.Tcp, State = current, LocalPort = port, Pid = pid };
                     if (af == AfInet)
                     {
-                        row.State = Marshal.ReadInt32(p, 0);
                         row.LocalAddress = new IPAddress((uint)Marshal.ReadInt32(p, 4));
-                        row.LocalPort = Port(Marshal.ReadInt32(p, 8));
                         row.RemoteAddress = new IPAddress((uint)Marshal.ReadInt32(p, 12));
                         row.RemotePort = Port(Marshal.ReadInt32(p, 16));
-                        row.Pid = Marshal.ReadInt32(p, 20);
                     }
                     else
                     {
                         row.LocalAddress = new IPAddress(Bytes(p, 0, 16), (uint)Marshal.ReadInt32(p, 16));
-                        row.LocalPort = Port(Marshal.ReadInt32(p, 20));
                         row.RemoteAddress = new IPAddress(Bytes(p, 24, 16), (uint)Marshal.ReadInt32(p, 40));
                         row.RemotePort = Port(Marshal.ReadInt32(p, 44));
-                        row.State = Marshal.ReadInt32(p, 48);
-                        row.Pid = Marshal.ReadInt32(p, 52);
                     }
                     rows.Add(row);
                 }
@@ -132,6 +160,7 @@ namespace MihomoAppGuard
             IntPtr table = ReadTable(delegate(IntPtr t, ref int s) { return GetExtendedUdpTable(t, ref s, false, af, UdpTableOwnerPid, 0); });
             try
             {
+                if (rows == null) return;
                 int count = Marshal.ReadInt32(table);
                 int rowSize = af == AfInet ? 12 : 28;
                 IntPtr p = IntPtr.Add(table, 4);

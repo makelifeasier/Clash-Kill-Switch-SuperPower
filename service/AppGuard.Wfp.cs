@@ -867,12 +867,38 @@ namespace MihomoAppGuard
                 if (Classify(f.Key, f.Sublayer, provider) != Ownership.NotOwned)
                     owned.Add(new OwnedFilter { Key = f.Key, Sublayer = f.Sublayer, Provider = provider, Flags = f.Flags });
                 return false;
-            });
+            }, true);
             return owned;
         }
 
+        // OffsetOf uses the native layout (including pointer-size alignment).
+        // Read only the first DWORD of each possible owner GUID for a fast
+        // negative test. Never infer ownership from a prefix match. Every
+        // candidate still goes through Classify, including the legacy exception.
+        private static readonly int SublayerOffset = Marshal.OffsetOf(typeof(Filter), "Sublayer").ToInt32();
+        private static readonly int ProviderOffset = Marshal.OffsetOf(typeof(Filter), "ProviderKey").ToInt32();
+        private static readonly int KeyPrefix = Prefix(ProductKeys.FilterKey(Hosting.Persistent, PlanIdentityKind.Selected, 0, 0));
+        private static readonly int SessionLayerPrefix = Prefix(ProductKeys.SessionSublayer);
+        private static readonly int PersistentLayerPrefix = Prefix(ProductKeys.PersistentSublayer);
+        private static readonly int PrototypeLayerPrefix = Prefix(ProductKeys.PrototypeSublayer);
+        private static readonly int SessionProviderPrefix = Prefix(ProductKeys.SessionProvider);
+        private static readonly int PersistentProviderPrefix = Prefix(ProductKeys.PersistentProvider);
+
+        private static int Prefix(Guid key) { return BitConverter.ToInt32(key.ToByteArray(), 0); }
+
+        private static bool PossibleProductFilter(IntPtr item)
+        {
+            if (Marshal.ReadInt32(item) == KeyPrefix) return true;
+            int layer = Marshal.ReadInt32(item, SublayerOffset);
+            if (layer == SessionLayerPrefix || layer == PersistentLayerPrefix || layer == PrototypeLayerPrefix) return true;
+            IntPtr provider = Marshal.ReadIntPtr(item, ProviderOffset);
+            if (provider == IntPtr.Zero) return false;
+            int prefix = Marshal.ReadInt32(provider);
+            return prefix == PersistentProviderPrefix || prefix == SessionProviderPrefix;
+        }
+
         // The predicate sees native pointers only while the enumeration page is live.
-        private static bool VisitFilters(IntPtr engine, Predicate<Filter> visit)
+        private static bool VisitFilters(IntPtr engine, Predicate<Filter> visit, bool productOnly = false)
         {
             IntPtr handle;
             Check(FwpmFilterCreateEnumHandle0(engine, IntPtr.Zero, out handle), "Create filter enumeration");
@@ -889,6 +915,7 @@ namespace MihomoAppGuard
                         {
                             IntPtr item = Marshal.ReadIntPtr(entries, i * IntPtr.Size);
                             if (item == IntPtr.Zero) continue;
+                            if (productOnly && !PossibleProductFilter(item)) continue;
                             if (visit((Filter)Marshal.PtrToStructure(item, typeof(Filter)))) return true;
                         }
                     }

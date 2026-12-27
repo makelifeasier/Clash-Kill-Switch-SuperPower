@@ -13,6 +13,43 @@ namespace MihomoAppGuard
     // Exercise the native filter encoder and strict readback without opening WFP.
     public sealed partial class WfpRuleExecutor
     {
+        internal static void TestProductCandidates()
+        {
+            var allocations = new List<IntPtr>();
+            IntPtr item = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Filter)));
+            try
+            {
+                Action<Guid, Guid, Guid, bool, Ownership> check = (key, layer, provider, candidate, owner) =>
+                {
+                    var f = new Filter { Key = key, Sublayer = layer, Flags = FilterFlagDisabled,
+                        ProviderKey = provider == Guid.Empty ? IntPtr.Zero : AllocGuid(provider, allocations) };
+                    Marshal.StructureToPtr(f, item, false);
+                    if (PossibleProductFilter(item) != candidate || Classify(key, layer, provider) != owner)
+                        throw new Exception("Unexpected filter candidate or ownership: " + key + "/" + layer + "/" + provider);
+                };
+                Guid none = Guid.Empty;
+                foreach (Guid key in ProductKeys.AllPossibleFilterKeys(Hosting.Persistent))
+                    check(key, none, none, true, Ownership.Persistent);
+                foreach (Guid key in ProductKeys.AllPossibleFilterKeys(Hosting.Session))
+                    check(key, none, none, true, Ownership.Session);
+                check(none, ProductKeys.SessionSublayer, none, true, Ownership.Session);
+                check(none, ProductKeys.PersistentSublayer, none, true, Ownership.Persistent);
+                check(none, ProductKeys.PrototypeSublayer, none, true, Ownership.Prototype);
+                check(none, none, ProductKeys.SessionProvider, true, Ownership.Session);
+                check(none, none, ProductKeys.PersistentProvider, true, Ownership.Persistent);
+                check(none, LegacyDesktopSublayer, ProductKeys.SessionProvider, true, Ownership.NotOwned);
+                check(none, none, none, false, Ownership.NotOwned);
+                byte[] collision = ProductKeys.AllPossibleFilterKeys(Hosting.Session).First().ToByteArray();
+                collision[6] ^= 1;
+                check(new Guid(collision), none, none, true, Ownership.NotOwned);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(item);
+                foreach (IntPtr p in allocations) Marshal.FreeHGlobal(p);
+            }
+        }
+
         internal static void TestLegacyOwnership(RulePlan plan)
         {
             var ids = plan.Identities.Select(i => new byte[] { 1, 2, 3, 4 }).ToList();

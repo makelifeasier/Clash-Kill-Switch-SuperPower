@@ -65,6 +65,8 @@ namespace MihomoAppGuard.Tests
                 Run("system DNS: explicit service scope and resolver reservation", SystemDnsPlan);
                 Run("system DNS: fence and route rollback order", SystemDnsRollbackOrder);
                 Run("ownership: cleanup classification", OwnershipClassification);
+                Run("ownership: native enumeration retains every possible product match", WfpRuleExecutor.TestProductCandidates);
+                Run("socket tables: fresh listener and peer queries on loopback", SocketTableQueries);
                 Run("engine: missing policy leaves rules untouched", EngineMissingPolicy);
                 Run("engine: failed transaction keeps last effective protection", EngineFailedTransaction);
                 Run("engine: save failure rolls back rules", EngineSaveFailureRollback);
@@ -717,6 +719,44 @@ namespace MihomoAppGuard.Tests
             RulePlan v = ValidPlan(Hosting.Persistent, AppA);
             v.Filters[0].Layer = PlanLayer.ConnectV6;
             Throws<InvalidOperationException>(() => RulePlanner.AssertInvariants(v), "IPv4 address on IPv6 layer");
+        }
+
+        private static void SocketTableQueries()
+        {
+            var table = new IpHelperSocketTable();
+            int pid = Process.GetCurrentProcess().Id;
+            foreach (IPAddress ip in new[] { IPAddress.Loopback, IPAddress.IPv6Loopback })
+            {
+                if (ip.Equals(IPAddress.IPv6Loopback) && !Socket.OSSupportsIPv6) continue;
+                var listener = new TcpListener(ip, 0);
+                int port;
+                try
+                {
+                    listener.Start();
+                    port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                    var listening = IpHelperSocketTable.Listeners(table, port);
+                    True(listening.All(r => r.State == SocketRow.StateListen && r.LocalPort == port)
+                        && listening.Any(r => r.LocalAddress.Equals(ip) && r.Pid == pid), "listener " + ip);
+                    using (var client = new TcpClient(ip.AddressFamily))
+                    using (var udp = new UdpClient(new IPEndPoint(ip, 0)))
+                    {
+                        client.Connect(ip, port);
+                        using (var peer = listener.AcceptTcpClient())
+                        {
+                            var peers = IpHelperSocketTable.Connections(table, pid);
+                            True(peers.All(r => r.State == SocketRow.StateEstablished && r.Pid == pid)
+                                && peers.Any(r => r.RemotePort == port && r.RemoteAddress.Equals(ip))
+                                && peers.Any(r => r.LocalPort == port && r.LocalAddress.Equals(ip)), "both peers " + ip);
+                            int udpPort = ((IPEndPoint)udp.Client.LocalEndPoint).Port;
+                            True(table.Snapshot().Any(r => r.Protocol == SocketProtocol.Udp && r.Pid == pid
+                                && r.LocalPort == udpPort && r.LocalAddress.Equals(ip)), "full UDP audit " + ip);
+                        }
+                    }
+                }
+                finally { listener.Stop(); }
+                True(!IpHelperSocketTable.Listeners(table, port).Any(r => r.Pid == pid && r.LocalAddress.Equals(ip)),
+                    "no stale listener " + ip);
+            }
         }
 
         private static void OwnershipClassification()

@@ -51,7 +51,7 @@ namespace MihomoAppGuard
                 // During a host handover the same dedicated image may already be
                 // listening. Once supervised, require this precise PID as well.
                 int pid = supervisor.Pid;
-                List<SocketRow> listeners = sockets.Snapshot();
+                List<SocketRow> listeners = IpHelperSocketTable.Listeners(sockets, proxy.Port);
                 ListenerResult owner = SocketClassifier.CheckListener(listeners, proxy.Port, proxy.Executable, sockets.ImageOf, pid);
                 if (owner.Verdict == ListenerVerdict.Foreign)
                 {
@@ -255,7 +255,7 @@ namespace MihomoAppGuard
             if (!TrustedListener(effective.ProtectedProxy, pid)) return "ProxyUnavailable";
             if (plan.ProtectSystemDns && (!dnsRouteVerified || !SystemDnsListenerReady(pid))) return "DnsUnverified";
             if (!SameIdentities(executor.Inspect(plan), effectiveAppIds)) return "RulesIncomplete";
-            FirstHopResult hop = SocketClassifier.CheckFirstHop(sockets.Snapshot(), pid, effective.ProtectedProxy.FirstHops);
+            FirstHopResult hop = SocketClassifier.CheckFirstHop(IpHelperSocketTable.Connections(sockets, pid), pid, effective.ProtectedProxy.FirstHops);
             if (hop.Verdict == FirstHopVerdict.Mismatch) return "FirstHopMismatch";
             // Rule readback and socket enumeration may span the old deadline.
             if (validThrough != 0 && !Fresh()) return "VerificationExpired";
@@ -391,11 +391,11 @@ namespace MihomoAppGuard
                 Func<System.Net.IPEndPoint, bool> acceptPeer = delegate(System.Net.IPEndPoint client)
                 {
                     return supervisor.Pid == pid && supervisor.RestartCount == restart && executor.Inspect(plan).Complete &&
-                        SocketClassifier.HasProxyConnection(sockets.Snapshot(), pid, p.ProtectedProxy.Port, client);
+                        SocketClassifier.HasProxyConnection(IpHelperSocketTable.Connections(sockets, pid), pid, p.ProtectedProxy.Port, client);
                 };
                 Action observeTunnel = delegate
                 {
-                    hop = SocketClassifier.CheckFirstHop(sockets.Snapshot(), pid, p.ProtectedProxy.FirstHops);
+                    hop = SocketClassifier.CheckFirstHop(IpHelperSocketTable.Connections(sockets, pid), pid, p.ProtectedProxy.FirstHops);
                     // TLS setup may have outlived the policy, proxy or observation.
                     // Once the tunnel is unusable, waiting for a GET cannot repair
                     // its first-hop sample. Do not send it or disturb a newer lease.
