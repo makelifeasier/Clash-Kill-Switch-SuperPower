@@ -64,7 +64,7 @@
             <a href="#claude">Claude 联动</a>
           </div>
         </div>
-        <p class="case"><a href="#results">重启待命实测</a>　44,766 次发送尝试，接收端记录 <span>0 个外发 IP 包。</span></p>
+        <p class="case"><a href="#results">v1.9.0 重启待命实测</a>　44,766 次发送尝试，接收端记录 <span>0 个外发 IP 包。</span></p>
         <p class="safety">免费开源 · 安装器暂未签名，请从本项目下载。</p>
       </div>
       <figure>
@@ -73,7 +73,7 @@
           <div class="figure-links">          <a href="../images/protection-zh.png?v=@CACHE@" data-caption="Clash Kill Switch 规则保护与切换到全局保护按钮" aria-current="true">保护</a>
           <a href="../images/options-zh.png?v=@CACHE@" data-caption="配套核心、上游 IP 锁定和包层拦截设置">防护选项</a>
           <a href="../images/appearance-zh.png?v=@CACHE@" data-caption="Clash Kill Switch 的语言与字体设置">界面设置</a></div>
-          @TAG@ 界面截图，状态为模拟数据。
+          界面示例，状态为模拟数据。
         </figcaption>
       </figure>
     </header>
@@ -93,7 +93,7 @@
         <p class="eyebrow">WINDOWS FILTERING PLATFORM · MIHOMO</p>
         <h2>功能与 @TAG@ 的变化</h2>
         <dl>
-          <div id="update"><dt>@TAG@ 新增一键更新</dt><dd>从 v1.8.0 或更早版本升级，先下载并运行一次安装器。以后在托盘或「诊断」点击<strong>「检查更新」</strong>并确认。程序会核对项目签名清单和安装包，保留设置并重开托盘。保护占用时暂缓安装，下载可保留 30 分钟。文件占用中断更新时，安装器会尝试恢复原版。</dd></div>
+          <div id="update"><dt>一键更新</dt><dd>从 v1.8.0 或更早版本升级，先下载并运行一次安装器。以后在托盘或「诊断」点击<strong>「检查更新」</strong>并确认。程序会核对项目签名清单和安装包，保留设置并重开托盘。保护占用时暂缓安装，下载可保留 30 分钟。文件占用中断更新时，安装器会尝试恢复原版。</dd></div>
           <div><dt>规则模式也能常驻</dt><dd>使用配套核心时，常驻保护可以跟随规则和全局切换。常驻默认关闭，开启后退出托盘或重启可能保持离线。规则分流仍允许 DIRECT。</dd></div>
           <div><dt>隧道突然中断</dt><dd><strong>全局保护</strong>锁定代理上游 IP，通过包层拦截限制 TUN 消失后从物理网卡意外直连。固定节点可使用普通核心。</dd></div>
           <div><dt>在规则与全局之间切换</dt><dd>配套核心就绪后，点击<strong>「切换到全局保护」</strong>或<strong>「切换到规则保护」</strong>。程序先断流，再通过 Clash Verge Rev 的托盘菜单切换。确认原进程和节点未变、保存与运行模式一致、TUN 和防火墙规则生效后才恢复联网。</dd></div>
@@ -102,17 +102,17 @@
           <div><dt>浏览器隐私与 IPv6</dt><dd>提供 WebRTC、QUIC、浏览器 DoH、DNS 预取和 IPv6 选项。可分别调整。严格限制可能影响视频会议。</dd></div>
           <div class="companion-link" id="claude"><dt>Clash 切换模式时，Claude 怎么办？</dt><dd>另装 <a href="#companion">Claude Desktop Protection</a> 并开启联动后，若整机保护暂未就绪，专项会断开中继。整机恢复后，专项重新核验本地规则、Cage 进程和出口，通过后才允许重连。<a href="#companion">查看两个开关的区别和设置方法 ↓</a></dd></div>
         </dl>
-        <p class="muted">严格出口保护放行期间以每秒核验一轮为目标，许可有效 3 秒。配置第二观测站时两站结果须一致。核验只反映该次请求的实际出口，两次检查之间仍有时间差。</p>
+        <p class="muted">严格出口保护放行期间以每秒核验一轮为目标，许可有效 3 秒。须配置主站和不同域名的业务 HTTPS 来源 IP 回显，两站结果须一致。核验只反映该次请求的实际出口，两次检查之间仍有时间差。</p>
         <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.zh-CN.md#同类项目对比">查看 12 款同类工具对比 ↗</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/service/README.md">应用保护技术说明（英文）↗</a></div>
       </section>
       <section class="evidence" id="results">
-        <div class="tally"><div class="metric">31<span>/</span>31</div><strong>个验收阶段通过</strong></div>
+        <div class="tally"><div class="metric">31<span>/</span>31</div><strong>个验收阶段通过（v1.9.0）</strong></div>
         <div>
-          <p class="eyebrow">WINDOWS 11 x64　 /　 @TAG@</p>
+          <p class="eyebrow">WINDOWS 11 x64　 /　 v1.9.0</p>
           <h2>重启待命期间，未观察到外发 IP 包</h2>
           <p>四路探针尝试发送 <strong>44,766 次</strong>。独立接收端在待命前后都收到了对照数据。另测 224 项协议检查、21 个浏览器样本和 4 类故障恢复。</p>
           <p class="muted">维护者在同一台电脑的两台虚拟机上实测，包含公网 IPv4、IPv6 对照。首次开启到确认阻断约 7.32 毫秒，期间没有采到发送尝试。请等保护就绪后再打开敏感应用。</p>
-          <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/docs/acceptance/@TAG@.zh-CN.md">完整验收与限制 ↗</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/docs/acceptance/@TAG@.json">数据摘要 (JSON)</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/tests/public/README.md">测试方法 ↗</a></div>
+          <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/docs/acceptance/v1.9.0.zh-CN.md">完整验收与限制 ↗</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/docs/acceptance/v1.9.0.json">数据摘要 (JSON)</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/tests/public/README.md">测试方法 ↗</a></div>
         </div>
       </section>
       <section id="setup">

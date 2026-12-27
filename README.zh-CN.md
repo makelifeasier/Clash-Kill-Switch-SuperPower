@@ -1,6 +1,6 @@
 # Clash Kill Switch · Windows 11 上的 Clash 断线保护
 
-[English](README.md) · **简体中文** · [官网](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/) · [三步安装](#开始使用) · [验收报告](docs/acceptance/v1.9.0.zh-CN.md) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com) · [留言板](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)
+[English](README.md) · **简体中文** · [官网](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/) · [三步安装](#开始使用) · [v1.9.0 验收报告](docs/acceptance/v1.9.0.zh-CN.md) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com) · [留言板](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)
 
 **Clash Verge Rev 的整机断线保护、应用出口核验和浏览器隐私控制，一套工具就能管理。** 规则分流与全局代理都能开启常驻保护。切换时先断流，确认原节点、TUN 和 Windows 筛选平台（WFP）规则就绪后再联网。配套核心就绪后，日常切换无需重启。
 
@@ -8,7 +8,9 @@
 
 **使用 Claude？** [与 Claude Desktop Protection 联动](#claude-专项保护联动)后，整机保护暂未就绪时，专项会断开中继，恢复并复核线路后才允许重连。两款工具也可各自独立使用。
 
-**[下载 v1.9.0 · Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe)** · [更新说明与源码](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.9.0) · [安装与恢复](installer/使用与应急恢复.md)
+v1.10.0 的下载、校验和源码链接在该版本发布后可用。所附验收报告仅适用于 v1.9.0。
+
+**[下载 v1.10.0 · Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.10.0/Clash-Kill-Switch-v1.10.0-win-x64-Setup.exe)** · [更新说明与源码](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.10.0) · [安装与恢复](installer/使用与应急恢复.md)
 
 官方版本永久免费，按 [GPLv3](LICENSE) 开源。Windows 安装器暂未签名，请从本项目下载。你需要自己的代理线路。**规则模式会执行 DIRECT**，命中直连规则的目标可能看到你的直连 IP。希望所有公网流量只走指定上游，请用全局保护并保持上游 IP 锁定和包层拦截。
 
@@ -39,7 +41,7 @@
 ## 开始使用
 
 1. **打开 Clash Verge Rev。** 确认代理可用，开启 TUN。日常分流选「规则」，全局模式请选择固定节点。
-2. **安装 Clash Kill Switch。** [下载安装包](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe)，双击运行，确认管理员提示，保留默认安装位置。
+2. **安装 Clash Kill Switch。** [下载安装包](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.10.0/Clash-Kill-Switch-v1.10.0-win-x64-Setup.exe)，双击运行，确认管理员提示，保留默认安装位置。
 3. **从托盘开启保护。** 首次安装默认关闭。在「保护」页选择与 Verge 一致的规则或全局保护。等界面显示相应保护已开启，再打开敏感应用。
 
 程序会自动匹配受支持的核心。首次适配时，可能会提示你确认重启 Verge。需要跨重启保护时，单独开启「常驻严格保护」。
@@ -50,10 +52,10 @@
 安装器尚无 Windows 数字签名。如需核对文件，在下载目录打开 PowerShell，运行以下命令。
 
 ```powershell
-Get-FileHash .\Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe -Algorithm SHA256
+Get-FileHash .\Clash-Kill-Switch-v1.10.0-win-x64-Setup.exe -Algorithm SHA256
 ```
 
-对照[校验清单](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/SHA256SUMS.txt)中同名文件的 SHA-256。如果不一致，请勿运行安装包。
+对照[校验清单](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.10.0/SHA256SUMS.txt)中同名文件的 SHA-256。如果不一致，请勿运行安装包。
 
 </details>
 
@@ -95,13 +97,13 @@ Get-FileHash .\Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe -Algorithm SHA256
 
 ## 规则保护与自动维护配套核心
 
-v1.9.0 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定服务配套核心。首次适配这一组合无需下载。仍在使用 2.5.10 / v1.19.33 的用户可按需获取已核准的旧版配套包。[更新说明](CHANGELOG.md) · [核验与发布流程](core/UPDATES.md)
+v1.10.0 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定服务配套核心。首次适配这一组合无需下载。仍在使用 2.5.10 / v1.19.33 的用户可按需获取已核准的旧版配套包。[更新说明](CHANGELOG.md) · [核验与发布流程](core/UPDATES.md)
 
 使用配套核心、开启 TUN 并启用一种保护后，点「切换到全局保护」或「切换到规则保护」。确认后会暂时断网，通过 Clash Verge Rev 2.6.0 的托盘菜单切换，并关闭旧代理连接。客户端、服务和核心保持运行，远程会话可能需要重新连接。请为 GLOBAL 选择固定节点。首次使用时 Windows 可能短暂展开隐藏图标。程序核对原进程、节点、保存模式、运行模式、TUN 和防火墙规则后才恢复联网。无法识别菜单时会保持阻断，请收起已打开的菜单、确认 Verge 托盘图标可用后重试。
 
-切到全局需要开启上游 IP 锁定和包层拦截，并选择可用的代理节点。v1.9.0 支持带常驻的规则与全局双向切换。切换中断时，先检查配套核心、TUN 和节点，按界面提示重试或切回原保护。未确认接管前保持阻断，请勿直接解除阻断。
+切到全局需要开启上游 IP 锁定和包层拦截，并选择可用的代理节点。v1.10.0 支持带常驻的规则与全局双向切换。切换中断时，先检查配套核心、TUN 和节点，按界面提示重试或切回原保护。未确认接管前保持阻断，请勿直接解除阻断。
 
-**v1.9.0 的 TUN 自动恢复**　如果 Clash Verge 仍要求开启 TUN，但网卡或路由持续不可用，托盘会在阻断流量后尝试恢复。需要配套核心和已核验的规则保护或全局保护，全局模式还需锁定上游并启用包层拦截。恢复时可能重启 Clash Verge，核对原模式、节点和防护规则后才解除阻断。手动关闭 TUN 后不会擅自打开。每次故障只自动尝试一次，两次自动尝试至少间隔 5 分钟。
+**v1.10.0 的 TUN 自动恢复**　如果 Clash Verge 仍要求开启 TUN，但网卡或路由持续不可用，托盘会在阻断流量后尝试恢复。需要配套核心和已核验的规则保护或全局保护，全局模式还需锁定上游并启用包层拦截。恢复时可能重启 Clash Verge，核对原模式、节点和防护规则后才解除阻断。手动关闭 TUN 后不会擅自打开。每次故障只自动尝试一次，两次自动尝试至少间隔 5 分钟。
 
 1. 在 Clash Verge 中选择 Rule 并开启 TUN，再点首页「选择规则保护」。核心已就绪时直接复用。首次切换前会询问本次授权，也可从「防护选项」手动启用或恢复原核心。
 2. 经常使用规则保护、能接受短时断网的用户可以在「防护选项」启用「自动维护配套核心」。默认关闭。旧版的授权只适用于同版恢复，升级后请点「自动维护（仅同版）」重新确认跨版本更新。关闭开关会保留当前核心。
@@ -113,7 +115,7 @@ v1.9.0 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定
 
 ## 常驻严格保护（默认关闭）
 
-**v1.9.0**　安装与本版匹配的配套核心后，规则与全局共用一个常驻开关。在保护已经就绪时，通过 Clash Verge 2.6.0 的模式菜单或 Kill Switch 发起切换，先阻断外网，再核验实际模式、保存的模式、TUN、节点选择与 Windows 防护。切换会关闭原代理连接。日常切换无需重启，首次换装配套核心需要重启一次 Clash Verge。旧核心没有此联动能力。
+**v1.10.0**　安装与本版匹配的配套核心后，规则与全局共用一个常驻开关。在保护已经就绪时，通过 Clash Verge 2.6.0 的模式菜单或 Kill Switch 发起切换，先阻断外网，再核验实际模式、保存的模式、TUN、节点选择与 Windows 防护。切换会关闭原代理连接。日常切换无需重启，首次换装配套核心需要重启一次 Clash Verge。旧核心没有此联动能力。
 
 | 当前状态 | 联网范围 |
 | --- | --- |
@@ -209,7 +211,7 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 ## 从源码验证
 
-[v1.9.0 标签](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/tree/v1.9.0)和[源码包](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/mihomo-kill-switch-windows-v1.9.0-source.zip)对应实测安装器。使用本版前请阅读[正式版发布说明](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.9.0)。
+发布后请核对 [v1.10.0 标签](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/tree/v1.10.0)和[源码包](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.10.0/mihomo-kill-switch-windows-v1.10.0-source.zip)与安装器构建记录是否一致。使用本版前请阅读[正式版发布说明](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.10.0)。
 
 构建时请在 Windows x64 干净检出目录使用 Windows PowerShell 5.1、.NET Framework 4.x 和安装在 Program Files 下的 x64 .NET SDK 10.0.301（运行时 10.0.9）。普通用户无需安装 SDK。配套核心可按 [core](core/MIHOMO-NOTICE.md) 的上游版本和构建脚本生成。使用已验证的核心时，指定同时包含 `verge-mihomo.exe` 和 `managed-core.sha256` 的目录。
 

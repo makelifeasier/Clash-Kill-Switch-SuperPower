@@ -64,7 +64,7 @@
             <a href="#claude">Claude integration</a>
           </div>
         </div>
-        <p class="case"><a href="#results">Reboot standby test</a> · 44,766 attempts, 0 outbound IP packets observed.</p>
+        <p class="case"><a href="#results">v1.9.0 reboot standby test</a> · 44,766 attempts, 0 outbound IP packets observed.</p>
         <p class="safety">Free · GPLv3 · Unsigned installer. Download from this project.</p>
       </div>
       <figure>
@@ -73,7 +73,7 @@
           <div class="figure-links">          <a href="images/protection-en.png?v=@CACHE@" data-caption="Clash Kill Switch showing verified Rule protection and the Switch to Global button" aria-current="true">Protection</a>
           <a href="images/options-en.png?v=@CACHE@" data-caption="Managed core, upstream IP pinning and packet blocking options">Options</a>
           <a href="images/appearance-en.png?v=@CACHE@" data-caption="Language and font settings in Clash Kill Switch">Appearance</a></div>
-          Interface in @TAG@ · Simulated session
+          Interface example · Simulated session
         </figcaption>
       </figure>
     </header>
@@ -102,17 +102,17 @@
           <div><dt>Browser privacy and IPv6</dt><dd>Controls cover WebRTC, QUIC, browser DoH, DNS prefetch and IPv6. Choose each independently. Strict settings can affect calls.</dd></div>
           <div class="companion-link" id="claude"><dt>What happens to Claude during a switch?</dt><dd>With <a href="#companion">Claude Desktop Protection</a> installed and linked, the companion drops its relay if PC protection loses readiness. Once ready, it rechecks local rules, Cage and the exit before allowing reconnection. <a href="#companion">Set up the two switches ↓</a></dd></div>
         </dl>
-        <p class="muted">Active strict checks target a one-second interval with a three-second lease. If a second host is configured, both results must agree. Each probe observes its own route, and the exit can change between checks.</p>
+        <p class="muted">Active strict checks target a one-second interval with a three-second lease. The primary observer and the required HTTPS IP echo on a distinct business domain must agree. Each probe observes its own route, and the exit can change between checks.</p>
         <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.md#compare-12-tools">Compare 12 tools ↗</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/service/README.md">How App Protection works ↗</a></div>
       </section>
       <section class="evidence" id="results">
-        <div class="tally"><div class="metric">31<span>/</span>31</div><strong>test stages passed</strong></div>
+        <div class="tally"><div class="metric">31<span>/</span>31</div><strong>test stages passed in v1.9.0</strong></div>
         <div>
-          <p class="eyebrow">WINDOWS 11 x64　 /　 @TAG@</p>
+          <p class="eyebrow">WINDOWS 11 x64　 /　 v1.9.0</p>
           <h2>No outbound IP packets observed during reboot standby</h2>
           <p>Four probes made <strong>44,766 send attempts</strong>. The receiver saw the positive controls before and after standby. The suite also covered 224 protocol checks, 21 browser samples and four recovery scenarios.</p>
           <p class="muted">Maintainer test with two VMs on one PC and live public IPv4 and IPv6 controls. No probe started a send during the 7.32 ms before the first block was confirmed. Wait for readiness before opening sensitive apps.</p>
-          <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/docs/acceptance/@TAG@.md">Test report and limits ↗</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/docs/acceptance/@TAG@.json">Results (JSON)</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/tests/public/README.md">Method ↗</a></div>
+          <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/docs/acceptance/v1.9.0.md">Test report and limits ↗</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/docs/acceptance/v1.9.0.json">Results (JSON)</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/tests/public/README.md">Method ↗</a></div>
         </div>
       </section>
       <section id="setup">

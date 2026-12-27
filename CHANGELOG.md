@@ -2,6 +2,16 @@
 
 [Releases](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases) · [English setup](installer/Recovery.md) · [简体中文](README.zh-CN.md)
 
+## v1.10.0
+
+普通应用保护无需填写业务回显地址。启用可选的严格出口保护后，需要主观测站和业务域名下的 HTTPS 来源 IP 回显。两站须不同域名，连续两轮返回相同的预期 IP 才临时放行。旧配置须补填业务地址，否则保持隔离。核验只覆盖这两条请求，无法保证其他目标或两次核验之间的出口。整机保护不增加公网轮询。
+
+停用时会取消尚未完成的核验连接。安装器在停服超时后保留恢复旧服务的责任，回退前检查服务归属和保护状态。此版还优化了全局模式的 TCP 下载和严格模式空闲时的资源使用。
+
+Basic app protection needs no business URL. Optional strict protection requires a primary observer and an HTTPS IP echo on the business domain. Both hosts must be distinct and report the same expected IP twice in succession. Existing policies stay blocked until you supply the business URL. The checks only cover those requests. Other traffic may take a different route, and exits can change between checks. Whole-PC protection adds no public polling.
+
+Disabling protection cancels pending verification connections. If a service stop times out during an upgrade, Setup retains the restart request and checks service ownership and protection before recovery. This version also optimizes Global TCP downloads and idle resource use in strict mode.
+
 ## v1.9.0
 
 **[下载正式版](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v1.9.0) · [Download for Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/Clash-Kill-Switch-v1.9.0-win-x64-Setup.exe)** · [SHA-256](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v1.9.0/SHA256SUMS.txt) · [中文验收报告](docs/acceptance/v1.9.0.zh-CN.md) · [Test report](docs/acceptance/v1.9.0.md)

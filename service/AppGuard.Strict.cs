@@ -472,7 +472,6 @@ namespace MihomoAppGuard
                         if (pid != supervisor.Pid || restart != supervisor.RestartCount) { IsolateLocked("ProxyChanged"); return; }
                     }
                     int first = result.ExpectedIndex;
-                    hop = null;
                     hop = null; // Require a fresh first-hop sample for the business tunnel.
                     observer = options.ObserverFactory(p.ProtectedProxy.Port, remaining, new Uri(verification.CrossCheckUrl));
                     observer.ProbeCancellation = cancellation;

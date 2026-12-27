@@ -4,6 +4,8 @@
 
 > **复核 v1.9.0**　从[签名标签](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/tree/v1.9.0)核对源码和安装器。主分支的[验收报告](../docs/acceptance/v1.9.0.zh-CN.md)记录实测包摘要、对应提交和五个附件的摘要。构建输入以签名标签为准。
 
+v1.9.0 原始摘要保留在对应标签的 `release/version.json`。安装器 SHA-256 为 `CBB231F02CA6D6C24F36D2FC74622DC2FCF5E16AE0631F7E3C59F778864250A8`，产品树 SHA-256 为 `ABF83C2C9B9C50174943DA0C7D82761BA52A2B2B9C40E06E83D9525A85701BDC`。v1.10.0 须单独构建并核对摘要及验收记录。
+
 ## 1. 固定候选包
 
 - 使用同一次离线构建的 `setup-check.exe`、`payload`、`verify-offline.json`、摘要和测试二进制。保留完整构建目录。实机结果、独立接收端和测试系统记录保存在仓库外。
