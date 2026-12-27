@@ -127,6 +127,8 @@ Strict mode also checks the proxy process and first hop. Configure a trusted HTT
 
 Global and Rule protection do not require public IP probes. Without a confirmed core interlock, a Global session normally checks TUN about every three seconds and the controller every third cycle. Disabling pinning also disables IPv4 packet blocking and can allow direct connections. Global restricts public IPv6 over physical adapters and direct LAN DNS on TCP/UDP port 53. An IPv6-only upstream may be unreachable.
 
+**UDP in Rule mode.** If a rule selects an outbound that lacks UDP support, the Mihomo v1.19.35 companion core bundled with this release rejects the UDP traffic without trying any later rule, including `DIRECT`. Explicit `DIRECT` matches and UDP-capable proxies work as before. Older builds need a core update for this behavior.
+
 ### Always-on and recovery
 
 Use **Always-on** locally with upstream IP pinning and packet blocking enabled and direct LAN access disabled. Version 2.0.0 can enable Always-on with an existing verified Rule or Global session. Disabling the mode enters offline standby. Verify the selected mode again after a reboot. DNS or address assignment can be limited while offline.

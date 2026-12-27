@@ -6,6 +6,11 @@ implement the Global and Rule protection interlock and adaptive TCP download
 buffers for eligible Windows Global connections. The patch and Windows
 build script are included in the project source.
 
+In Rule mode, this Mihomo v1.19.35 build rejects UDP traffic when the
+matched outbound lacks UDP support. It skips all subsequent rules,
+including DIRECT. Explicit DIRECT matches and UDP-capable proxies keep
+their original behavior. Older builds require a core update for this change.
+
 This executable is distributed under the GNU General Public License,
 version 3, as reproduced in MIHOMO-LICENSE.txt. Upstream copyright and
 component notices are retained in the corresponding source bundle.

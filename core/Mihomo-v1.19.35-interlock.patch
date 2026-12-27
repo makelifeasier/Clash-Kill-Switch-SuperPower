@@ -942,7 +942,7 @@ index 6d37d4802bfe4e5caef8fc224479a1225c38ab8e..bda4d49938f0275ad90d4e984c6c28d5
  		r.Mount("/proxies", proxyRouter())
  		r.Mount("/group", groupRouter())
 diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
-index 9821fe56e1e54db3efee274440056f1e4e76ee26..2d9ff0f412da79a1a366a504ee299d5ed8fff001 100644
+index 9821fe56e1e54db3efee274440056f1e4e76ee26..095e657a53d4a8279b4c8fc8768beefb422229d6 100644
 --- a/tunnel/tunnel.go
 +++ b/tunnel/tunnel.go
 @@ -215,6 +215,13 @@ func UpdateRules(newRules []C.Rule, newSubRule map[string][]C.Rule, newRuleProvi
@@ -971,3 +971,78 @@ index 9821fe56e1e54db3efee274440056f1e4e76ee26..2d9ff0f412da79a1a366a504ee299d5e
  	handleSocket(conn, remoteConn)
  }
  
+@@ -689,8 +701,8 @@ func match(metadata *C.Metadata, helper C.RuleMatchHelper) (C.Proxy, C.Rule, error) {
+ 				}
+ 
+ 				if metadata.NetWork == C.UDP && !adapter.SupportUDP() {
+-					log.Debugln("%s UDP is not supported", adapter.Name())
+-					continue
++					// The first matching outbound owns this datagram. Never fall through to DIRECT.
++					return nil, rule, errors.New("ClashKill: matched outbound does not support UDP")
+ 				}
+ 
+ 				return adapter, rule, nil
+diff --git a/tunnel/rule_udp_test.go b/tunnel/rule_udp_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..06e2e8f8137fa9d2ad9ac4ee0193c5348e5441da
+--- /dev/null
++++ b/tunnel/rule_udp_test.go
+@@ -0,0 +1,58 @@
++package tunnel
++
++import (
++	"testing"
++
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/rules/common"
++)
++
++type clashKillOutbound struct {
++	C.Proxy
++	kind C.AdapterType
++	udp  bool
++}
++
++func (p *clashKillOutbound) Name() string                     { return "test" }
++func (p *clashKillOutbound) Type() C.AdapterType              { return p.kind }
++func (p *clashKillOutbound) SupportUDP() bool                 { return p.udp }
++func (p *clashKillOutbound) Unwrap(*C.Metadata, bool) C.Proxy { return nil }
++
++func TestClashKillRuleUDP(t *testing.T) {
++	oldRules, oldProxies, oldMode := rules, proxies, mode
++	defer func() { rules, proxies, mode = oldRules, oldProxies, oldMode }()
++	direct := &clashKillOutbound{kind: C.Direct, udp: true}
++	tcpOnly := &clashKillOutbound{kind: C.Http}
++	udpOK := &clashKillOutbound{kind: C.Socks5, udp: true}
++	proxies = map[string]C.Proxy{"DIRECT": direct, "TCP": tcpOnly, "UDP": udpOK, "GLOBAL": udpOK}
++	for _, tc := range []struct {
++		name        string
++		network     C.NetWork
++		mode        TunnelMode
++		first, tail string
++		want        C.Proxy
++	}{
++		{"block_explicit_fallback", C.UDP, Rule, "TCP", "DIRECT", nil},
++		{"block_implicit_fallback", C.UDP, Rule, "TCP", "", nil},
++		{"no_rematch", C.UDP, Rule, "TCP", "UDP", nil},
++		{"explicit_direct", C.UDP, Rule, "DIRECT", "TCP", direct},
++		{"udp_proxy", C.UDP, Rule, "UDP", "DIRECT", udpOK},
++		{"tcp_proxy", C.TCP, Rule, "TCP", "DIRECT", tcpOnly},
++		{"global", C.UDP, Global, "TCP", "DIRECT", udpOK},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			mode = tc.mode
++			rules = []C.Rule{common.NewMatch(tc.first)}
++			if tc.tail != "" {
++				rules = append(rules, common.NewMatch(tc.tail))
++			}
++			got, matched, err := resolveMetadata(&C.Metadata{NetWork: tc.network, Type: C.INNER, Host: "guard.invalid"})
++			if got != tc.want || (err != nil) != (tc.want == nil) {
++				t.Fatalf("selected %T, error %v", got, err)
++			}
++			if tc.mode == Rule && matched != rules[0] {
++				t.Fatal("lost first matching rule")
++			}
++		})
++	}
++}

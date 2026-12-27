@@ -75,8 +75,8 @@ try {
     $env:TEMP = Join-Path $work 'temp'
     $env:TMP = $env:TEMP
     [void](New-Item -ItemType Directory -Path $env:TEMP)
-    & $go test -mod=readonly -tags with_gvisor ./hub/route -run '^TestClashKill' -count=1
-    if ($LASTEXITCODE) { throw 'The mode interlock tests failed.' }
+    & $go test -mod=readonly -tags with_gvisor ./hub/route ./tunnel -run '^TestClashKill' -count=1
+    if ($LASTEXITCODE) { throw 'The mode interlock or UDP routing tests failed.' }
     # Run just our relay tests with the pinned offline module set. The
     # upstream network test suite has additional test-only dependencies.
     & $go test -mod=readonly -tags with_gvisor -run '^TestClashKillGlobal' -count=1 ./common/net/sing.go ./common/net/bufconn.go ./common/net/relay_global.go ./common/net/relay_global_test.go
