@@ -4,7 +4,7 @@
 
 > **复核 v1.9.0**　从[签名标签](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/tree/v1.9.0)核对源码和安装器。主分支的[验收报告](../docs/acceptance/v1.9.0.zh-CN.md)记录实测包摘要、对应提交和五个附件的摘要。构建输入以签名标签为准。
 
-v1.9.0 原始摘要保留在对应标签的 `release/version.json`。安装器 SHA-256 为 `CBB231F02CA6D6C24F36D2FC74622DC2FCF5E16AE0631F7E3C59F778864250A8`，产品树 SHA-256 为 `ABF83C2C9B9C50174943DA0C7D82761BA52A2B2B9C40E06E83D9525A85701BDC`。v2.0.0 须单独构建并核对摘要及验收记录。
+v1.9.0 原始摘要保留在对应标签的 `release/version.json`。安装器 SHA-256 为 `CBB231F02CA6D6C24F36D2FC74622DC2FCF5E16AE0631F7E3C59F778864250A8`，产品树 SHA-256 为 `ABF83C2C9B9C50174943DA0C7D82761BA52A2B2B9C40E06E83D9525A85701BDC`。v2.0.0 的[验收例外](../docs/acceptance/v2.0.0.zh-CN.md)仅适用于当时的安装器。v2.0.1 须单独构建并核对摘要及验收记录。v2.0.1 尚未使用同一安装包完成双机公网双栈测试、72 小时连续运行测试和完整 RC 验收。
 
 ## 1. 固定候选包
 
@@ -21,7 +21,7 @@ v1.9.0 原始摘要保留在对应标签的 `release/version.json`。安装器 S
 
 ```powershell
 $work = 'D:\Release'
-$stage = "$work\v200"
+$stage = "$work\v201"
 $python = (Get-Command python.exe).Source
 & $python -I -B .\tools\distribution.py --candidate "$work\candidate" --catalog "$work\catalog\core-v1.json" --output $stage
 if ($LASTEXITCODE) { throw 'Assembly failed' }

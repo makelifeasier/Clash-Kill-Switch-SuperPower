@@ -6,9 +6,9 @@
 
 浏览器照常按规则分流，工作软件只走你指定的代理。代理一掉线，SuperPower 就在 Windows 网络层拦住工作软件发起的直连请求。
 
-**[下载 v2.0.0 · Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe)** · [更新说明与源码](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v2.0.0) · [安装与恢复](installer/使用与应急恢复.md)
+**[下载 v2.0.1 · Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.1/Clash-Kill-Switch-v2.0.1-win-x64-Setup.exe)** · [更新说明与源码](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v2.0.1) · [安装与恢复](installer/使用与应急恢复.md)
 
-永久免费 · [GPLv3](LICENSE) 开源 · v2.0.0 发布后开放下载。Windows 安装器尚未签名，请从本项目下载。
+永久免费 · [GPLv3](LICENSE) 开源 · v2.0.1 发布后开放下载。Windows 安装器尚未签名，请从本项目下载。
 
 ## 按你的规则分流，拦住意外直连。
 
@@ -47,7 +47,11 @@
 - **防护优先。** 保护占用时只下载，不自动停用。验证过的文件最多在内存保留 30 分钟，方便时再点「安装更新」。文件占用导致替换失败时，安装器尝试还原旧版。
 - **核心与程序分开。** 「自动维护配套核心」只负责适配 Clash Verge。Claude Desktop Protection 仍单独安装和更新。[完整更新记录](CHANGELOG.md)
 
+**v2.0.1 修复**　最小化到托盘后，桌面不再残留白条。升级程序后，即使 Clash Verge Rev 仍为 2.6.0，托盘也能在防护空闲时自动更新已核验的旧版配套联锁核心。仅限已同时授权自动维护和跨版本更新的用户，无需重新设置。换核会短暂断网并重启 Clash Verge Rev。请自行恢复保护，确认就绪后再打开敏感应用。
+
 ## 保护真正生效了吗？
+
+v2.0.1 尚未使用同一安装包完成双机公网双栈测试、72 小时连续运行测试和完整 RC 验收。
 
 ### v2.0.0 组件实测
 
@@ -67,7 +71,7 @@
 准备好自己的代理线路。日常分流选「规则」，命中 DIRECT 的网站会看到你的直连 IP。想让公网流量只走指定上游，选「全局」，并保持上游 IP 锁定和包层拦截开启。
 
 1. **打开 Clash Verge Rev。** 确认代理可用，开启 TUN。日常分流选「规则」，全局模式请选择固定节点。
-2. **安装 Clash Kill Switch。** [下载安装包](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe)，双击运行，确认管理员提示，保留默认安装位置。
+2. **安装 Clash Kill Switch。** [下载安装包](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.1/Clash-Kill-Switch-v2.0.1-win-x64-Setup.exe)，双击运行，确认管理员提示，保留默认安装位置。
 3. **从托盘开启保护。** 首次安装默认关闭。在「保护」页选择与 Verge 一致的规则或全局保护。等界面显示相应保护已开启，再打开敏感应用。
 
 程序会自动匹配受支持的核心。首次适配时，可能会提示你确认重启 Verge。需要跨重启保护时，单独开启「常驻严格保护」。
@@ -78,10 +82,10 @@
 安装器尚无 Windows 数字签名。如需核对文件，在下载目录打开 PowerShell，运行以下命令。
 
 ```powershell
-Get-FileHash .\Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe -Algorithm SHA256
+Get-FileHash .\Clash-Kill-Switch-v2.0.1-win-x64-Setup.exe -Algorithm SHA256
 ```
 
-对照[校验清单](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/SHA256SUMS.txt)中同名文件的 SHA-256。如果不一致，请勿运行安装包。
+对照[校验清单](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.1/SHA256SUMS.txt)中同名文件的 SHA-256。如果不一致，请勿运行安装包。
 
 </details>
 
@@ -123,15 +127,15 @@ Get-FileHash .\Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe -Algorithm SHA256
 
 ## 规则保护与自动维护配套核心
 
-v2.0.0 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定服务配套核心。首次适配这一组合无需下载。仍在使用 2.5.10 / v1.19.33 的用户可按需获取已核准的旧版配套包。[更新说明](CHANGELOG.md) · [核验与发布流程](core/UPDATES.md)
+v2.0.1 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定服务配套核心。首次适配这一组合无需下载。仍在使用 2.5.10 / v1.19.33 的用户可按需获取已核准的旧版配套包。[更新说明](CHANGELOG.md) · [核验与发布流程](core/UPDATES.md)
 
 **规则模式下的 UDP。** 如果命中规则所选的出站不支持 UDP，本版打包的 Mihomo v1.19.35 配套核心会拒绝该 UDP 流量，不再尝试后续的 `DIRECT` 或其他规则。明确命中 `DIRECT` 的流量和支持 UDP 的代理仍按原方式处理。旧版核心需更新后才有此保护。
 
 使用配套核心、开启 TUN 并启用一种保护后，点「切换到全局保护」或「切换到规则保护」。确认后会暂时断网，通过 Clash Verge Rev 2.6.0 的托盘菜单切换，并关闭旧代理连接。客户端、服务和核心保持运行，远程会话可能需要重新连接。请为 GLOBAL 选择固定节点。首次使用时 Windows 可能短暂展开隐藏图标。程序核对原进程、节点、保存模式、运行模式、TUN 和防火墙规则后才恢复联网。无法识别菜单时会保持阻断，请收起已打开的菜单、确认 Verge 托盘图标可用后重试。
 
-切到全局需要开启上游 IP 锁定和包层拦截，并选择可用的代理节点。v2.0.0 支持带常驻的规则与全局双向切换。切换中断时，先检查配套核心、TUN 和节点，按界面提示重试或切回原保护。未确认接管前保持阻断，请勿直接解除阻断。
+切到全局需要开启上游 IP 锁定和包层拦截，并选择可用的代理节点。v2.0.1 支持带常驻的规则与全局双向切换。切换中断时，先检查配套核心、TUN 和节点，按界面提示重试或切回原保护。未确认接管前保持阻断，请勿直接解除阻断。
 
-**v2.0.0 的 TUN 自动恢复**　如果 Clash Verge 仍要求开启 TUN，但网卡或路由持续不可用，托盘会在阻断流量后尝试恢复。需要配套核心和已核验的规则保护或全局保护，全局模式还需锁定上游并启用包层拦截。恢复时可能重启 Clash Verge，核对原模式、节点和防护规则后才解除阻断。手动关闭 TUN 后不会擅自打开。每次故障只自动尝试一次，两次自动尝试至少间隔 5 分钟。
+**v2.0.1 的 TUN 自动恢复**　如果 Clash Verge 仍要求开启 TUN，但网卡或路由持续不可用，托盘会在阻断流量后尝试恢复。需要配套核心和已核验的规则保护或全局保护，全局模式还需锁定上游并启用包层拦截。恢复时可能重启 Clash Verge，核对原模式、节点和防护规则后才解除阻断。手动关闭 TUN 后不会擅自打开。每次故障只自动尝试一次，两次自动尝试至少间隔 5 分钟。
 
 1. 在 Clash Verge 中选择 Rule 并开启 TUN，再点首页「选择规则保护」。核心已就绪时直接复用。首次切换前会询问本次授权，也可从「防护选项」手动启用或恢复原核心。
 2. 经常使用规则保护、能接受短时断网的用户可以在「防护选项」启用「自动维护配套核心」。默认关闭。旧版的授权只适用于同版恢复，升级后请点「自动维护（仅同版）」重新确认跨版本更新。关闭开关会保留当前核心。
@@ -143,7 +147,7 @@ v2.0.0 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定
 
 ## 常驻严格保护（默认关闭）
 
-**v2.0.0**　安装与本版匹配的配套核心后，规则与全局共用一个常驻开关。在保护已经就绪时，通过 Clash Verge 2.6.0 的模式菜单或 Kill Switch 发起切换，先阻断外网，再核验实际模式、保存的模式、TUN、节点选择与 Windows 防护。切换会关闭原代理连接。日常切换无需重启，首次换装配套核心需要重启一次 Clash Verge。旧核心没有此联动能力。
+**v2.0.1**　安装与本版匹配的配套核心后，规则与全局共用一个常驻开关。在保护已经就绪时，通过 Clash Verge 2.6.0 的模式菜单或 Kill Switch 发起切换，先阻断外网，再核验实际模式、保存的模式、TUN、节点选择与 Windows 防护。切换会关闭原代理连接。日常切换无需重启，首次换装配套核心需要重启一次 Clash Verge。旧核心没有此联动能力。
 
 | 当前状态 | 联网范围 |
 | --- | --- |
@@ -226,7 +230,7 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 选型时，先区分两种情况。隧道断开时，防火墙需要拦住意外直连。代理仍在运行但出口变化时，仅检查 TUN 是否在线无法发现差异。
 
-下表按整机、应用和浏览器三个层面，对照各工具在断线、切换和恢复时的处理方式。本项目按 v2.0.0 更新，其他 12 款工具以 2026 年 12 月 16 日查阅的公开资料为准。
+下表按整机、应用和浏览器三个层面，对照各工具在断线、切换和恢复时的处理方式。本项目按 v2.0.1 更新，其他 12 款工具以 2026 年 12 月 16 日查阅的公开资料为准。
 
 | 项目 | 保护对象或工作方式 | 关键动作与取舍 |
 | --- | --- | --- |
@@ -250,7 +254,7 @@ Global 和 Rule 的本地防护不依赖公网出口检测。应用保护仍会�
 
 ## 从源码验证
 
-发布后请核对 [v2.0.0 标签](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/tree/v2.0.0)和[源码包](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/mihomo-kill-switch-windows-v2.0.0-source.zip)与安装器构建记录是否一致。使用本版前请阅读[正式版发布说明](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v2.0.0)。
+发布后请核对 [v2.0.1 标签](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/tree/v2.0.1)和[源码包](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.1/mihomo-kill-switch-windows-v2.0.1-source.zip)与安装器构建记录是否一致。使用本版前请阅读[正式版发布说明](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v2.0.1)。
 
 构建时请在 Windows x64 干净检出目录使用 Windows PowerShell 5.1、.NET Framework 4.x 和安装在 Program Files 下的 x64 .NET SDK 10.0.301（运行时 10.0.9）。普通用户无需安装 SDK。配套核心可按 [core](core/MIHOMO-NOTICE.md) 的上游版本和构建脚本生成。使用已验证的核心时，指定同时包含 `verge-mihomo.exe` 和 `managed-core.sha256` 的目录。
 

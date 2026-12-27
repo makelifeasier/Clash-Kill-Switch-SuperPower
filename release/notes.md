@@ -2,6 +2,10 @@
 
 Clash Kill Switch SuperPower 是为 Clash Verge Rev 打造的 Windows 11 开源防泄漏工具。
 
+**v2.0.1 修复**　最小化到托盘后，桌面不再残留白条。升级程序后，即使 Clash Verge Rev 仍为 2.6.0，托盘也能在防护空闲时自动更新已核验的旧版配套联锁核心。仅限已同时授权自动维护和跨版本更新的用户，无需重新设置。换核会短暂断网并重启 Clash Verge Rev。请自行恢复保护，确认就绪后再打开敏感应用。
+
+v2.0.1 尚未使用同一安装包完成双机公网双栈测试、72 小时连续运行测试和完整 RC 验收。
+
 v2.0.0 支持用独立账户隔离应用。遇到不支持 UDP 的代理，新版核心会拦住这条请求，防止它转为直连。想知道连接为什么被拦，打开托盘里的「拦截与保护记录」就能查看。
 
 - **给应用一个专用账户。** 选定程序后，SuperPower 会核对账户、程序路径、SHA-256 和出口 IP。核验通过，程序才能连接专用代理。该账户下的其他程序也会受到联网限制。
@@ -31,6 +35,10 @@ v2.0.0 支持用独立账户隔离应用。遇到不支持 UDP 的代理，新�
 ### Clash Kill Switch SuperPower @TAG@ · Keep your routing rules. Block unintended direct connections.
 
 Clash Kill Switch SuperPower is an open-source leak protection tool for Clash Verge Rev on Windows 11.
+
+**Fixes in v2.0.1**　Minimizing to the tray no longer leaves a white bar on the desktop. After an app upgrade, the tray can update a verified older companion core even if Clash Verge Rev stays on 2.6.0. This requires both automatic core maintenance and permission for cross-version updates. The tray waits until protection is idle and keeps your settings. Replacing the core briefly interrupts connectivity and restarts Clash Verge Rev. Re-enable protection and verify its status before reopening sensitive apps.
+
+Testing of the same v2.0.1 installer on two machines over public IPv4 and IPv6, the 72-hour run and full RC acceptance are still incomplete.
 
 In v2.0.0, you can isolate an app under its own account. If a proxy can’t handle UDP, the updated core blocks the request before it can fall back to a direct connection. Open Blocks and Protection History in the tray to see why a connection was blocked.
 

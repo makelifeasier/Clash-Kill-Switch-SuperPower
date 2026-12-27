@@ -403,7 +403,7 @@ function Get-ManagedCoreCompatibility {
         if ($record -and $record.Phase -eq 'Enabled') {
             if (!(Test-ManagedCorePair $paths $record $identity.Hash)) { return 'Changed' }
             # A damaged download must not prevent restoring a known original.
-            try { $package = Get-InstalledModeProtectionCore } catch { return 'RecoveryPending' }
+            try { $package = Get-ManagedCoreUpdateTarget $record } catch { return 'RecoveryPending' }
             if ($identity.Hash -ine $package.Hash) {
                 try {
                     Assert-ManagedCoreSource $paths $record @{Identity=$identity;Version=$record.Verge} $record.Original
@@ -698,7 +698,7 @@ function Invoke-ManagedCoreChange([bool]$enable, [string]$ExpectedOriginal = '',
         $prior = Get-ManagedCoreRecord $paths
         $approved = $null
         if ($enable) {
-            try { $approved = Get-InstalledModeProtectionCore }
+            try { $approved = Get-ManagedCoreUpdateTarget $prior }
             catch { $approved = Get-InstalledModeProtectionCore -Bundled }
         }
         try {

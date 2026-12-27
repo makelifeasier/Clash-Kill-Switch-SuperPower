@@ -204,6 +204,12 @@ function Get-ModeProtectionController {
     function Get-CoreImageHash { $vendorHash }
     function Get-InstalledModeProtectionCore([switch]$Bundled) { @{Hash=$targetHash} }
     Check ((Get-ManagedCoreCompatibility) -eq 'Changed') 'registered v1.9.0 requires migration'
+    function Get-InstalledModeProtectionCore([switch]$Bundled) {
+        if ($Bundled) { return @{Hash=$targetHash} }
+        return @{Hash=$old}
+    }
+    Check ((Get-ManagedCoreCompatibility) -eq 'Changed') 'cached old selection must not hide the new bundle'
+    Check ((Get-ManagedCoreUpdateTarget $registered).Hash -ceq $targetHash) 'prefer exact bundled successor'
     Assert-ManagedCoreSource @{} $registered $baseline $vendorHash
     $prefs=@{AutoMaintainCore=$true;AllowCoreUpdates=$true}
     Check (Test-CoreMaintenanceGrant $registered '2.6.0' $vendorHash $targetHash.ToLowerInvariant() $prefs) 'signed bundle with explicit update grant'

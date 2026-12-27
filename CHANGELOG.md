@@ -2,6 +2,12 @@
 
 [Releases](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases) · [English setup](installer/Recovery.md) · [简体中文](README.zh-CN.md)
 
+## v2.0.1
+
+最小化到托盘后，桌面不再残留白条。升级程序后，即使 Clash Verge Rev 仍为 2.6.0，托盘也能在防护空闲时自动更新已核验的旧版配套联锁核心。仅限已同时授权自动维护和跨版本更新的用户，无需重新设置。换核会短暂断网并重启 Clash Verge Rev。请自行恢复保护，确认就绪后再打开敏感应用。
+
+Minimizing to the tray no longer leaves a white bar on the desktop. After an app upgrade, the tray can update a verified older companion core even if Clash Verge Rev stays on 2.6.0. This requires both automatic core maintenance and permission for cross-version updates. The tray waits until protection is idle and keeps your settings. Replacing the core briefly interrupts connectivity and restarts Clash Verge Rev. Re-enable protection and verify its status before reopening sensitive apps.
+
 ## v2.0.0
 
 v2.0.0 支持用独立账户隔离应用。遇到不支持 UDP 的代理，新版核心会拦住这条请求，防止它转为直连。想知道连接为什么被拦，打开托盘里的「拦截与保护记录」就能查看。 [故障实测](README.zh-CN.md#保护真正生效了吗)

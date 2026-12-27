@@ -236,6 +236,10 @@ Check (!$events.Count) 'no side effects when the live controller changed'
         Check ($reply.Outcome -eq 'Restored' -and $test.Live -ceq $stock -and $test.Writes -eq 1 -and !$test.Unsafe) 'interrupted migration restores verified vendor'
         $receipt.Phase='Enabled'
         $receipt.Managed=$old
+        function Get-InstalledModeProtectionCore([switch]$Bundled) {
+            if ($Bundled) { return @{Hash=$managed} }
+            return @{Hash=$old}
+        }
         $test.Live=$old
         $test.Writes=0
         $grant=@{AutoMaintainCore=$true;AllowCoreUpdates=$false}

@@ -95,6 +95,8 @@
         <p class="eyebrow">WINDOWS FILTERING PLATFORM · MIHOMO</p>
         <h2>Features and changes in @TAG@</h2>
         <dl>
+          <div><dt>Minimize to tray</dt><dd>Minimizing to the tray no longer leaves a white bar on the desktop.</dd></div>
+          <div><dt>Companion core updates</dt><dd>After an app upgrade, the tray can update a verified older companion core even if Clash Verge Rev stays on 2.6.0. This requires both automatic core maintenance and permission for cross-version updates. The tray waits until protection is idle and keeps your settings. Replacing the core briefly interrupts connectivity and restarts Clash Verge Rev. Re-enable protection and verify its status before reopening sensitive apps.</dd></div>
           <div><dt>When a proxy lacks UDP support</dt><dd>The updated Mihomo v1.19.35 companion core rejects UDP matched to that proxy or group before it can fall through to a later DIRECT rule. Explicit DIRECT matches still connect directly. Confirm the updated core is active after upgrading.</dd></div>
           <div><dt>Why was traffic blocked?</dt><dd>Open Diagnostics → Blocks and Protection History to see matching Windows events from the last 15 minutes, how often the core blocked UDP fallback and why strict mode paused access.</dd></div>
           <div><dt>Isolate a dedicated account</dt><dd>Optional isolation restricts all programs under the dedicated standard account. Cross-account blocking disrupts system DNS and remote administration. Use it only in a dedicated VM with local console recovery.</dd></div>

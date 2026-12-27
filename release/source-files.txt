@@ -197,6 +197,7 @@ tools/Sign-AppUpdate.ps1
 tools/Sign-CoreCatalog.ps1
 tools/Test-BuildProvenance.ps1
 tools/Test-Distribution.ps1
+tools/Test-PublishedAcceptance.ps1
 tools/Test-ReleaseDocuments.ps1
 tools/Test-ReleaseSync.ps1
 tools/Test-UpdateExpiry.ps1
