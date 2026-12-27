@@ -11,6 +11,9 @@ $appState = @{
     SessionHost   = $null      # session host started by this tray
     AppliedForm   = $null
     ActiveIsolationSid = $null
+    ActiveDedicatedMachine = $false
+    InvalidDedicatedMachine = $false
+    HasDedicatedMachineField = $false
     PendingForm   = $null
     PendingFile   = $null
     WasSession    = $false
@@ -310,16 +313,27 @@ $chkDedicatedAccount = [Windows.Forms.CheckBox]::new()
 $chkDedicatedAccount.SetBounds(14, 872, 490, 26)
 $chkDedicatedAccount.Text = T '我确认仅此程序使用该账户，已独立核对 SHA-256。' 'I verified SHA-256 and this account is not shared.'
 $appEditCard.Controls.Add($chkDedicatedAccount)
+$chkDedicatedMachine = [Windows.Forms.CheckBox]::new()
+$chkDedicatedMachine.SetBounds(14, 904, 490, 26)
+$chkDedicatedMachine.Text = T '危险：隔离整台专用虚拟机（默认关闭）' 'Danger: isolate the entire dedicated VM (off by default)'
+$appEditCard.Controls.Add($chkDedicatedMachine)
+$machineHint = [Windows.Forms.Label]::new()
+$machineHint.SetBounds(14, 936, 490, 140)
+$machineHint.ForeColor = $warnAmber
+$machineHint.Text = T '仅限能从本地控制台恢复的专用虚拟机。禁止用于日常主机。除受保护的本地代理路径外，将阻断此 Windows 环境中所有身份和服务的其他 IPv4/IPv6 连接，包括 DNS 和远程网络管理。不能同时启用系统 DNS 保护。要解除整机限制，请先关闭应用保护。' 'Only for a dedicated VM recoverable from a local console. Never use on your everyday PC. Outside the protected local proxy path, this blocks all other IPv4/IPv6 connections for every identity and service in Windows, including DNS and remote network management. Incompatible with system DNS protection. Use Disable to remove the machine restriction.'
+$appEditCard.Controls.Add($machineHint)
 
 $appIsolationFields = @($appEditCard.Controls | Where-Object { $_.Top -gt $chkShowIsolation.Bottom })
 function Update-IsolationFields {
-    $hasData = !!($appSidBox.Text -or $appDigestBox.Text)
+    $hasData = !!($appSidBox.Text -or $appDigestBox.Text -or $chkDedicatedMachine.Checked)
+    $chkDedicatedMachine.Enabled = !$appState.Busy -and !$appState.ActiveDedicatedMachine
     if ($hasData) { $chkShowIsolation.Checked = $true }
     $chkShowIsolation.Enabled = !$appState.Busy -and !$hasData
-    $last = if ($chkShowIsolation.Checked) { $chkDedicatedAccount } else { $chkShowIsolation }
+    $last = if ($chkShowIsolation.Checked) { $machineHint } else { $chkShowIsolation }
     $appEditCard.Height = $last.Bottom + [int](12 * $appEditCard.Width / 520.0)
     foreach ($field in $appIsolationFields) { $field.Visible = $chkShowIsolation.Checked }
 }
+$chkDedicatedMachine.Add_CheckedChanged({ $chkDedicatedAccount.Checked = $false; Update-IsolationFields })
 $chkShowIsolation.Add_CheckedChanged({ Update-IsolationFields })
 $appSidBox.Add_TextChanged({ $chkDedicatedAccount.Checked = $false; Update-IsolationFields })
 $appDigestBox.Add_TextChanged({ $chkDedicatedAccount.Checked = $false; Update-IsolationFields })
@@ -362,6 +376,12 @@ $chkAppHosting.Add_CheckedChanged({ Update-AppHostingHint })
 function Load-AppPolicyIntoUi {
     try {
         $p = Read-StoredAppPolicy
+        $iso = $p.Isolation
+        $present = if ($iso -is [Collections.IDictionary]) { $iso.Contains('DedicatedMachine') } else { $null -ne $iso -and $null -ne $iso.PSObject.Properties['DedicatedMachine'] }
+        $appState.HasDedicatedMachineField = $present
+        $appState.InvalidDedicatedMachine = $present -and $iso.DedicatedMachine -isnot [bool]
+        $chkDedicatedMachine.Checked = $iso.DedicatedMachine -is [bool] -and $iso.DedicatedMachine
+        $appState.ActiveDedicatedMachine = $p.Enabled -and $chkDedicatedMachine.Checked
         $appSidBox.Text = "$($p.Isolation.AccountSid)"
         $appDigestBox.Text = "$($p.Isolation.ImageSha256)"
         $chkDedicatedAccount.Checked = $false
@@ -415,6 +435,7 @@ function Load-AppPolicyIntoUi {
         }
     } finally {
         Update-AppHostingHint
+        Update-IsolationFields
     }
 }
 
@@ -477,7 +498,16 @@ function Build-AppPolicyFromUi {
     if ($appState.ActiveIsolationSid -and (!$policy.Enabled -or $sid -cne $appState.ActiveIsolationSid -or !$digest)) {
         throw (T '请先使用“关闭应用保护”再移除或更换隔离账户。' 'Use Disable before removing or changing the isolation account.')
     }
-    if ($sid -or $digest) {
+    if ($appState.InvalidDedicatedMachine) {
+        throw (T '隔离配置 DedicatedMachine 必须为布尔值。请先修复配置。' 'Invalid DedicatedMachine value. Correct the policy to use a Boolean first.')
+    }
+    if ($appState.ActiveDedicatedMachine -and (!$policy.Enabled -or !$chkDedicatedMachine.Checked)) {
+        throw (T '请先关闭应用保护再解除整机隔离。' 'Use Disable before removing machine isolation.')
+    }
+    if ($chkDedicatedMachine.Checked -and $policy.ProtectSystemDns) {
+        throw (T '专用虚拟机整机隔离与系统 DNS 保护不能同时启用。' 'Dedicated VM isolation and system DNS protection cannot be combined.')
+    }
+    if ($sid -or $digest -or $chkDedicatedMachine.Checked) {
         if (!$policy.Enabled -or !$policy.ServiceHosting -or !$verification.StrictExit -or !$verification.BusinessHost -or
             $apps.Count -ne 1 -or $apps[0].Role -ne 'Application' -or $apps[0].Path -notmatch '^[A-Za-z]:\\.+\.exe$') {
             throw (T '账户隔离须开启应用保护、服务托管和严格双站核验，只选一个 Win32 主程序。' 'Enable protection, service hosting and strict dual checks. Select one Win32 application only.')
@@ -487,6 +517,9 @@ function Build-AppPolicyFromUi {
             throw (T '请填写专用本地用户 SID 和 64 位十六进制 SHA-256。' 'Enter a dedicated local user SID and a 64-digit hexadecimal SHA-256.')
         }
         $policy.Isolation = [ordered]@{ AccountSid = $sid; ImageSha256 = $digest }
+        if ($chkDedicatedMachine.Checked -or $appState.HasDedicatedMachineField) {
+            $policy.Isolation.DedicatedMachine = $chkDedicatedMachine.Checked
+        }
     }
     return $policy
 }
@@ -523,6 +556,9 @@ function Confirm-AppIsolation($policy) {
         throw (T '只能使用已启用的其他本地普通账户。不能使用本人或管理员账户。' 'Choose a different enabled local standard user. Your account and administrators are not allowed.')
     }
     $msg = T '此账户默认全账户禁网，只有下列程序能通过受保护代理联网。其他用户运行同一程序也会被阻断。确认应用？' 'This blocks the entire account except the app below through the protected proxy. The same app is blocked for other users. Apply?'
+    if ($policy.Isolation.DedicatedMachine) {
+        $msg = $machineHint.Text + [Environment]::NewLine + (T '危险！远程管理可能立即中断。确认可以本地恢复，且要隔离整台专用虚拟机，仅允许以下应用使用受保护代理？' 'Danger! Remote management may disconnect immediately. Confirm you can recover locally and want to isolate the entire dedicated VM, allowing only this app through the protected proxy.')
+    }
     $msg += [Environment]::NewLine + (@($account.Name, $sid, $policy.Applications[0].Path, $policy.Isolation.ImageSha256) -join [Environment]::NewLine)
     return Show-AppIsolationPrompt $msg
 }
@@ -750,6 +786,11 @@ function Format-AppStatus($reply, [string]$fallback) {
         if ($appState.ActiveIsolationSid -and $s.IsolationAccountSid -cne $appState.ActiveIsolationSid) {
             $lines += T '当前服务未确认已配置的隔离账户。' 'The service has not confirmed the configured isolation account.'
         }
+        if ($s.IsolationDedicatedMachine -is [bool] -and $s.IsolationDedicatedMachine) {
+            $lines += T '专用虚拟机整机隔离已配置。' 'Dedicated VM isolation configured.'
+        } elseif ($appState.ActiveDedicatedMachine) {
+            $lines += T '服务未确认整机隔离。' 'Machine isolation unconfirmed by service.'
+        }
         if ($s.IsolationAccountSid) {
             $imageState = if ($s.IsolationImageVerified -is [bool] -and $s.IsolationImageVerified) { T '主程序已核验' 'image verified' } else { T '主程序未确认，请核对 SHA-256' 'image unconfirmed, check SHA-256' }
             $lines += (T '隔离账户 ' 'Isolated user ') + "$($s.IsolationAccountSid)  $imageState"
@@ -892,7 +933,7 @@ $appVerifyBtn.Add_Click({
 })
 
 $appDisableBtn.Add_Click({
-    $msg = T '关闭应用保护会移除所选程序的出站限制，它们将可以直接联网。若已启用账户隔离，也将解除该账户的禁网限制。确定关闭吗？' 'Disabling Application Protection removes the restrictions on the selected programs; they will be able to connect directly. This also removes any account isolation. Disable?'
+    $msg = T '关闭应用保护会移除所选程序的出站限制，它们将可以直接联网。若已启用账户隔离，也将解除该账户及可能存在的专用虚拟机整机限制。确定关闭吗？' 'Disabling Application Protection removes the restrictions on the selected programs; they will be able to connect directly. This also removes any account and dedicated VM isolation. Disable?'
     if ([Windows.Forms.MessageBox]::Show($msg, $appName, 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
     $a = @('--disable'); if ($appState.LastSource -eq 'session') { $a += '--session' }
     Start-AppGuardStep $a (T '正在关闭应用保护…' 'Disabling Application Protection...') {
@@ -901,6 +942,10 @@ $appDisableBtn.Add_Click({
         if ($r.ExitCode -eq 0) {
             $chkAppEnable.Checked = $false
             $appState.ActiveIsolationSid = $null
+            $appState.ActiveDedicatedMachine = $false
+            $appState.InvalidDedicatedMachine = $false
+            $appState.HasDedicatedMachineField = $false
+            $chkDedicatedMachine.Checked = $false
             $appSidBox.ReadOnly = $false
             $chkDedicatedAccount.Checked = $false
             if ($appState.LastSource -eq 'session') { Stop-AppSessionHost; $appState.LastSource = 'service' }
@@ -917,10 +962,13 @@ function Complete-AppApply($r) {
     if ($appState.PendingFile) { Remove-Item -LiteralPath $appState.PendingFile -Force -ErrorAction SilentlyContinue }
     if ($r.ExitCode -eq 0) {
         $appState.AppliedForm = $appState.PendingForm
+        $appState.ActiveDedicatedMachine = $chkDedicatedMachine.Checked
         $appState.ActiveIsolationSid = $appSidBox.Text.Trim()
         $appSidBox.ReadOnly = !!$appState.ActiveIsolationSid
         $chkDedicatedAccount.Checked = $false
-        $msg = if ($appState.ActiveIsolationSid -and ($reply.Status.IsolationAccountSid -cne $appState.ActiveIsolationSid -or $reply.Status.IsolationImageVerified -isnot [bool] -or !$reply.Status.IsolationImageVerified)) {
+        $msg = if ($appState.ActiveDedicatedMachine -and ($reply.Status.IsolationDedicatedMachine -isnot [bool] -or !$reply.Status.IsolationDedicatedMachine)) {
+            T '服务未确认整机隔离，请检查实际规则。' 'Machine isolation unconfirmed. Check effective rules.'
+        } elseif ($appState.ActiveIsolationSid -and ($reply.Status.IsolationAccountSid -cne $appState.ActiveIsolationSid -or $reply.Status.IsolationImageVerified -isnot [bool] -or !$reply.Status.IsolationImageVerified)) {
             T '账户隔离或主程序未确认，请检查服务版本、账户和 SHA-256。' 'Isolation or image unconfirmed. Check the service version, account and SHA-256.'
         } elseif ($reply.Status.StrictExit -and ($reply.Status.StrictObserverCount -ne 2 -or $reply.Status.StrictReason -eq 'BusinessCheckRequired')) {
             T '未确认双站核验。请检查服务版本和业务回显地址。' 'Two checks unconfirmed. Check the service version and business IP echo URL.'
@@ -943,7 +991,25 @@ function Complete-AppApply($r) {
 }
 
 # Plain script blocks (no GetNewClosure) so tray functions and controls stay in scope; step context lives in $appState.
+function Test-DedicatedMachineSupport($result) {
+    $reply = ConvertFrom-AppGuardReply $result.Output
+    return $result.ExitCode -eq 0 -and $reply.Ok -is [bool] -and $reply.Ok -and
+        $reply.Status.SupportsDedicatedMachine -is [bool] -and $reply.Status.SupportsDedicatedMachine
+}
+
 $appApplyBtn.Add_Click({
+    if (!$chkDedicatedMachine.Checked) { Invoke-AppPolicyApply; return }
+    Start-AppGuardStep @('--status') (T '正在确认服务支持整机隔离…' 'Checking service support for machine isolation...') {
+        param($result)
+        if (!(Test-DedicatedMachineSupport $result)) {
+            Show-ActionStage (T '未应用。服务未明确支持专用虚拟机整机隔离。' 'Not applied. Service support for dedicated VM isolation is unconfirmed.')
+            return
+        }
+        Invoke-AppPolicyApply
+    }
+})
+
+function Invoke-AppPolicyApply {
     try {
         $policy = Build-AppPolicyFromUi
         if (!(Confirm-AppIsolation $policy)) { return }
@@ -979,7 +1045,7 @@ $appApplyBtn.Add_Click({
     }
     # Send apply first. Process enumeration and user interaction must not delay the block.
     if ($policy.Enabled) { Show-RunningWarning $policy.Applications }
-})
+}
 
 $appStatusTimer = [Windows.Forms.Timer]::new()
 $appStatusTimer.Interval = 15000

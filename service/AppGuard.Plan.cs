@@ -10,7 +10,7 @@ namespace MihomoAppGuard
 {
     public enum PlanLayer { ConnectV4, ConnectV6, RecvAcceptV4, RecvAcceptV6, ListenV4, ListenV6, BindV4, BindV6 }
     public enum PlanAction { Permit, Block }
-    public enum PlanField { AppId, RemoteAddressV4, RemoteAddressV6, RemotePort, LocalPort, Protocol, LoopbackFlag, PackageSid, DnsClient, PackageTag, AccountSid }
+    public enum PlanField { AppId, RemoteAddressV4, RemoteAddressV6, RemotePort, LocalPort, Protocol, LoopbackFlag, PackageSid, DnsClient, PackageTag, AccountSid, VerifierSid, NonLoopbackFlag }
     public enum Hosting { Persistent, Session }
 
     public sealed class PlanCondition
@@ -32,7 +32,7 @@ namespace MihomoAppGuard
         public List<PlanCondition> Conditions = new List<PlanCondition>();
     }
 
-    public enum PlanIdentityKind { Selected = 1, ProtectedProxy = 2 }
+    public enum PlanIdentityKind { Selected = 1, ProtectedProxy = 2, Verifier = 3 }
 
     public sealed class PlanIdentity
     {
@@ -49,6 +49,7 @@ namespace MihomoAppGuard
         public Guid SublayerKey;
         public int ProxyPort;
         public bool ProtectSystemDns;
+        public bool DedicatedMachine;
         public List<PlanIdentity> Identities = new List<PlanIdentity>();
         public List<PlanFilter> Filters = new List<PlanFilter>();
         // The persistent plan always denies selected applications in strict mode.
@@ -126,7 +127,7 @@ namespace MihomoAppGuard
         /// <summary>
         /// Selected identities may only open TCP to 127.0.0.1:proxyPort and accept loopback connections.
         /// The protected proxy may only reach its configured first hops and accept loopback connections.
-        /// Only the protected proxy image may listen on proxyPort. Nothing else on the machine matches.
+        /// Only the protected proxy image may listen on proxyPort. A dedicated machine also denies all other outbound connects.
         /// </summary>
         internal const string ChatGptPackageTag = "MihomoAppGuardOpenAI";
         internal const string ClaudePackageTag = "MihomoAppGuardClaude";
@@ -252,6 +253,29 @@ namespace MihomoAppGuard
                 foreach (var layer in new[] { PlanLayer.ConnectV4, PlanLayer.ConnectV6, PlanLayer.RecvAcceptV4, PlanLayer.RecvAcceptV6 })
                     Add(plan, hosting, PlanIdentityKind.Selected, ProductKeys.MaxSlots - 1, slot++, layer, PlanAction.Block,
                         12, "isolated account default deny " + layer, user);
+                if (policy.Isolation.DedicatedMachine)
+                {
+                    plan.DedicatedMachine = true;
+                    // Shared services can send on behalf of any caller. Deny the
+                    // actual socket regardless of who caused it to be opened.
+                    foreach (var layer in new[] { PlanLayer.ConnectV4, PlanLayer.ConnectV6 })
+                        Add(plan, hosting, PlanIdentityKind.Selected, IsolationPolicy.FenceSlot, slot++, layer,
+                            PlanAction.Block, 11, "dedicated machine deny " + layer);
+                    foreach (var layer in new[] { PlanLayer.RecvAcceptV4, PlanLayer.RecvAcceptV6 })
+                        Add(plan, hosting, PlanIdentityKind.Selected, IsolationPolicy.FenceSlot, slot++, layer,
+                            PlanAction.Block, 11, "dedicated machine deny external " + layer,
+                            new PlanCondition { Field = PlanField.NonLoopbackFlag });
+
+                    // Verification precedes the lease. Only the service image
+                    // under LocalSystem may initiate the loopback probe.
+                    int verifier = plan.Identities.Count;
+                    plan.Identities.Add(new PlanIdentity { Kind = PlanIdentityKind.Verifier, Path = IsolationPolicy.VerifierPath });
+                    Add(plan, hosting, PlanIdentityKind.Selected, IsolationPolicy.FenceSlot, slot, PlanLayer.ConnectV4,
+                        PlanAction.Permit, 15, "dedicated machine verifier", App(verifier),
+                        new PlanCondition { Field = PlanField.VerifierSid, Tag = IsolationPolicy.SystemSid },
+                        Loop(), Addr(PlanField.RemoteAddressV4, loopback4), Num(PlanField.Protocol, TcpProtocol),
+                        Num(PlanField.RemotePort, port));
+                }
             }
             if (policy.Verification.StrictExit)
             {
@@ -288,6 +312,39 @@ namespace MihomoAppGuard
             return layer == PlanLayer.ConnectV6 || layer == PlanLayer.RecvAcceptV6 || layer == PlanLayer.ListenV6 || layer == PlanLayer.BindV6;
         }
 
+        // Only these four reserved, persistent denies may lack an application identity.
+        internal static bool IsMachineBlock(RulePlan plan, PlanFilter filter)
+        {
+            if (!plan.DedicatedMachine || plan.Hosting != Hosting.Persistent || plan.ProtectSystemDns ||
+                filter.Weight != 11 || filter.Action != PlanAction.Block) return false;
+            int offset;
+            switch (filter.Layer)
+            {
+                case PlanLayer.ConnectV4: offset = 4; break;
+                case PlanLayer.ConnectV6: offset = 5; break;
+                case PlanLayer.RecvAcceptV4: offset = 6; break;
+                case PlanLayer.RecvAcceptV6: offset = 7; break;
+                default: return false;
+            }
+            return filter.Key == ProductKeys.FilterKey(Hosting.Persistent, PlanIdentityKind.Selected, IsolationPolicy.FenceSlot, offset)
+                && (offset < 6 ? filter.Conditions.Count == 0 :
+                    filter.Conditions.Count == 1 && filter.Conditions[0].Field == PlanField.NonLoopbackFlag);
+        }
+
+        private static bool IsVerifierPermit(RulePlan plan, PlanFilter f)
+        {
+            return plan.DedicatedMachine && plan.Hosting == Hosting.Persistent &&
+                f.Key == ProductKeys.FilterKey(Hosting.Persistent, PlanIdentityKind.Selected, IsolationPolicy.FenceSlot, 8) &&
+                f.Layer == PlanLayer.ConnectV4 && f.Action == PlanAction.Permit && f.Weight == 15 &&
+                f.Conditions.Count == 6 && f.Conditions.Exists(c => c.Field == PlanField.VerifierSid && c.Tag == IsolationPolicy.SystemSid) &&
+                f.Conditions.Exists(c => c.Field == PlanField.AppId && c.IdentitySlot == 2 && plan.Identities.Count == 3 &&
+                    plan.Identities[2].Kind == PlanIdentityKind.Verifier && plan.Identities[2].Path == IsolationPolicy.VerifierPath) &&
+                f.Conditions.Exists(c => c.Field == PlanField.LoopbackFlag) &&
+                f.Conditions.Exists(c => c.Field == PlanField.RemoteAddressV4 && c.Address != null && new IPAddress(c.Address).Equals(IPAddress.Loopback)) &&
+                f.Conditions.Exists(c => c.Field == PlanField.Protocol && c.Number == TcpProtocol) &&
+                f.Conditions.Exists(c => c.Field == PlanField.RemotePort && c.Number == plan.ProxyPort);
+        }
+
         /// <summary>Structural invariants checked before any WFP call and by the offline tests.</summary>
         public static void AssertInvariants(RulePlan plan)
         {
@@ -303,11 +360,20 @@ namespace MihomoAppGuard
                     throw new InvalidOperationException("Unsafe verification lease.");
                 combined.Add(lease);
             }
+            if (plan.DedicatedMachine && (plan.Filters.FindAll(f => IsMachineBlock(plan, f)).Count != 4 ||
+                (plan.Filters.Exists(f => f.Action == PlanAction.Permit) && !plan.Filters.Exists(f => IsVerifierPermit(plan, f)))))
+                throw new InvalidOperationException("Incomplete dedicated machine isolation.");
             foreach (PlanFilter f in combined)
             {
                 if (!keys.Add(f.Key)) throw new InvalidOperationException("Duplicate filter key " + f.Key);
                 if (!ProductKeys.IsProductFilterKey(f.Key)) throw new InvalidOperationException("Filter key outside product namespace: " + f.Name);
                 if (f.Weight > 15) throw new InvalidOperationException("Weight out of range: " + f.Name);
+                if (IsMachineBlock(plan, f)) continue;
+                if (f.Conditions.Exists(c => c.Field == PlanField.NonLoopbackFlag) ||
+                    (f.Conditions.Exists(c => c.Field == PlanField.VerifierSid ||
+                        (c.IdentitySlot >= 0 && c.IdentitySlot < plan.Identities.Count &&
+                         plan.Identities[c.IdentitySlot].Kind == PlanIdentityKind.Verifier)) && !IsVerifierPermit(plan, f)))
+                    throw new InvalidOperationException("Invalid dedicated machine exception.");
                 bool hasApp = false, hasProtectedPort = false, hasTcp = false, hasDnsPort = false;
                 foreach (PlanCondition c in f.Conditions)
                 {
@@ -414,9 +480,11 @@ namespace MihomoAppGuard
                 {
                     case PlanField.AppId:
                     case PlanField.PackageSid: if (req.IdentitySlot != c.IdentitySlot) return false; break;
+                    case PlanField.VerifierSid:
                     case PlanField.AccountSid: if (req.AccountSid != c.Tag) return false; break;
                     case PlanField.PackageTag: if (req.PackageTag != c.Tag) return false; break;
                     case PlanField.DnsClient: if (!req.DnsClient) return false; break;
+                    case PlanField.NonLoopbackFlag: if (req.Loopback) return false; break;
                     case PlanField.LoopbackFlag: if (!req.Loopback) return false; break;
                     case PlanField.Protocol: if (req.Protocol != c.Number) return false; break;
                     case PlanField.RemotePort: if (req.RemotePort != c.Number) return false; break;

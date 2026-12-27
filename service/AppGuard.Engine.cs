@@ -377,7 +377,7 @@ namespace MihomoAppGuard
                 plan.Identities.Where(identity => identity.PackageFamily != null).Select(identity => identity.PackageFamily);
         }
 
-        // The proxy has not been trusted yet. Only block selected identities; never
+        // The proxy has not been trusted yet. Keep the requested deny scope; never
         // grant access to a proxy or reserve a system port while checking its files.
         private static RulePlan InitialBlock(RulePlan plan, int selectedCount)
         {
@@ -385,9 +385,11 @@ namespace MihomoAppGuard
                 Hosting = plan.Hosting, ProviderKey = plan.ProviderKey, SublayerKey = plan.SublayerKey,
                 PolicyFingerprint = "initial-block:" + plan.PolicyFingerprint,
                 Identities = plan.Identities.GetRange(0, selectedCount),
+                DedicatedMachine = plan.DedicatedMachine,
                 Filters = plan.Filters.FindAll(f => f.Action == PlanAction.Block &&
-                    f.Conditions.Count == 1 && (f.Conditions[0].Field == PlanField.AccountSid ||
-                    (f.Conditions[0].IdentitySlot >= 0 && f.Conditions[0].IdentitySlot < selectedCount)))
+                    (RulePlanner.IsMachineBlock(plan, f) ||
+                     (f.Conditions.Count == 1 && (f.Conditions[0].Field == PlanField.AccountSid ||
+                     (f.Conditions[0].IdentitySlot >= 0 && f.Conditions[0].IdentitySlot < selectedCount)))))
             };
             RulePlanner.AssertInvariants(block);
             return block;
@@ -407,9 +409,10 @@ namespace MihomoAppGuard
                     throw new PolicyException("Explicitly disable the existing specialized policy before migration.");
                 if (effective.Enabled && effective.Isolation != null &&
                     (next.Isolation == null || next.Isolation.AccountSid != effective.Isolation.AccountSid ||
+                     next.Isolation.DedicatedMachine != effective.Isolation.DedicatedMachine ||
                      next.Applications.Count != 1 || effective.Applications.Count != 1 ||
                      !String.Equals(effective.Applications[0].Path, next.Applications[0].Path, StringComparison.OrdinalIgnoreCase)))
-                    throw new PolicyException("Explicitly disable isolation before changing its account or target path.");
+                    throw new PolicyException("Explicitly disable isolation before changing its scope, account or target path.");
                 if (effective.Enabled && effective.Verification.StrictExit && (!next.Enabled || !next.Verification.StrictExit ||
                     (effective.Verification.CrossCheckUrl != null && next.Verification.CrossCheckUrl == null)))
                     throw new PolicyException("Explicitly disable strict protection before selecting a weaker policy.");
@@ -712,6 +715,8 @@ namespace MihomoAppGuard
             var ids = new List<byte[]>();
             var identities = new List<SelectedIdentity>(p.Applications);
             identities.Add(new SelectedIdentity { Path = p.ProtectedProxy.Executable });
+            if (p.Isolation != null && p.Isolation.DedicatedMachine)
+                identities.Add(new SelectedIdentity { Path = IsolationPolicy.VerifierPath });
             for (int i = 0; i < identities.Count; i++)
             {
                 SelectedIdentity identity = identities[i];
@@ -876,6 +881,8 @@ namespace MihomoAppGuard
                 : "Session-hosted rules. They end when the session host (tray) exits.";
             s["PolicyEnabled"] = p.Enabled;
             s["ServiceHostingSetting"] = p.ServiceHosting;
+            s["SupportsDedicatedMachine"] = hosting == Hosting.Persistent;
+            s["IsolationDedicatedMachine"] = p.Isolation != null && p.Isolation.DedicatedMachine;
             s["PolicyFingerprint"] = p.Enabled ? p.Fingerprint() : "";
             s["LastAppliedUtc"] = applied.HasValue ? applied.Value.ToString("u", CultureInfo.InvariantCulture) : "";
             s["LastError"] = err;
@@ -917,7 +924,7 @@ namespace MihomoAppGuard
                     var d = new Dictionary<string, object>();
                     if (packaged) d["PackageFamily"] = pi.PackageFamily;
                     else d["Path"] = pi.Path;
-                    d["Kind"] = packaged ? "Package" : pi.Kind == PlanIdentityKind.Selected ? pi.Role.ToString() : "ProtectedProxy";
+                    d["Kind"] = packaged ? "Package" : pi.Kind == PlanIdentityKind.Selected ? pi.Role.ToString() : pi.Kind.ToString();
                     bool present = packaged || options.PathFacts.FileExists(pi.Path);
                     if (!packaged) d["Present"] = present;
                     bool verified = false;

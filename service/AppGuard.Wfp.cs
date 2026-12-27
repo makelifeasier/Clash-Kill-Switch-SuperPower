@@ -69,6 +69,7 @@ namespace MihomoAppGuard
         private const uint ActionPermit = 0x1002;
         private const uint MatchEqual = 0;
         private const uint MatchFlagsAllSet = 6;
+        private const uint MatchFlagsNoneSet = 8;
         private const uint TypeUint8 = 1, TypeUint16 = 2, TypeUint32 = 3, TypeByteBlob = 12, TypeSid = 13, TypeSecurityDescriptor = 14;
         private const uint TypeV4AddrMask = 0x100, TypeV6AddrMask = 0x101;
         private const uint ConditionFlagIsLoopback = 1;
@@ -809,7 +810,11 @@ namespace MihomoAppGuard
                 filter.Action.Type != (expected.Action == PlanAction.Permit ? ActionPermit : ActionBlock) ||
                 (filter.Flags & (PersistentFlag | ClearActionRight | FilterFlagDisabled)) != flags ||
                 filter.ProviderKey == IntPtr.Zero || (Guid)Marshal.PtrToStructure(filter.ProviderKey, typeof(Guid)) != ProductKeys.PersistentProvider ||
-                filter.ConditionCount != expected.Conditions.Count || filter.Conditions == IntPtr.Zero) return false;
+                filter.ConditionCount != expected.Conditions.Count ||
+                (filter.ConditionCount != 0 && filter.Conditions == IntPtr.Zero)) return false;
+            if (filter.ConditionCount == 0)
+                return !temporary && expected.Action == PlanAction.Block &&
+                    (expected.Layer == PlanLayer.ConnectV4 || expected.Layer == PlanLayer.ConnectV6);
             int size = Marshal.SizeOf(typeof(Condition));
             var native = new List<IntPtr>();
             try
@@ -819,10 +824,10 @@ namespace MihomoAppGuard
                     PlanCondition target = expected.Conditions[i];
                     var c = (Condition)Marshal.PtrToStructure(IntPtr.Add(filter.Conditions, i * size), typeof(Condition));
                     if (c.Field != FieldKey(target.Field) || c.Value.Data == IntPtr.Zero) return false;
-                    if (target.Field == PlanField.AccountSid)
+                    if (target.Field == PlanField.AccountSid || target.Field == PlanField.VerifierSid)
                     {
                         if (c.Match != MatchEqual || c.Value.Type != TypeSecurityDescriptor ||
-                            !System.Linq.Enumerable.SequenceEqual(ReadBlob(c.Value.Data), IsolationPolicy.Descriptor(target.Tag))) return false;
+                            !System.Linq.Enumerable.SequenceEqual(ReadBlob(c.Value.Data), target.Field == PlanField.VerifierSid ? IsolationPolicy.VerifierDescriptor() : IsolationPolicy.Descriptor(target.Tag))) return false;
                         continue;
                     }
                     // ReadInstalledFilter also checks the identity, tag and DNS blobs.
@@ -1051,6 +1056,8 @@ namespace MihomoAppGuard
         {
             switch (c.Field)
             {
+                case PlanField.VerifierSid:
+                    return Cond(FieldUserId, MatchEqual, TypeSecurityDescriptor, AllocBlob(IsolationPolicy.VerifierDescriptor(), native));
                 case PlanField.AccountSid:
                     return Cond(FieldUserId, MatchEqual, TypeSecurityDescriptor, AllocBlob(IsolationPolicy.Descriptor(c.Tag), native));
                 case PlanField.PackageTag:
@@ -1070,6 +1077,8 @@ namespace MihomoAppGuard
                     byte[] id = appIds[c.IdentitySlot];
                     return Cond(FieldAppId, MatchEqual, TypeByteBlob, AllocBlob(id, native));
                 }
+                case PlanField.NonLoopbackFlag:
+                    return Cond(FieldFlags, MatchFlagsNoneSet, TypeUint32, new IntPtr(ConditionFlagIsLoopback));
                 case PlanField.LoopbackFlag:
                     return Cond(FieldFlags, MatchFlagsAllSet, TypeUint32, new IntPtr(ConditionFlagIsLoopback));
                 case PlanField.Protocol:
@@ -1128,8 +1137,10 @@ namespace MihomoAppGuard
                 case PlanField.AppId: return FieldAppId;
                 case PlanField.PackageSid: return FieldPackageId;
                 case PlanField.PackageTag:
+                case PlanField.VerifierSid:
                 case PlanField.AccountSid:
                 case PlanField.DnsClient: return FieldUserId;
+                case PlanField.NonLoopbackFlag:
                 case PlanField.LoopbackFlag: return FieldFlags;
                 case PlanField.Protocol: return FieldProtocol;
                 case PlanField.RemotePort: return FieldRemotePort;

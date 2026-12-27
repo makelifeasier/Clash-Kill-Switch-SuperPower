@@ -39,6 +39,7 @@ namespace MihomoAppGuard.Tests
                 Run("engine: block selected apps before proxy checks", EarlyBlockBeforeProxy);
                 Run("strict: settings and persistent rule scope", StrictPolicyAndScope);
                 Run("isolation: policy format and fingerprints", IsolationFormat);
+                Run("dedicated machine: explicit scope, shared brokers, verifier and invariant checks", DedicatedMachineRules);
                 Run("isolation: old settings cannot replace retained account filters", IsolationRestore);
                 Run("isolation: initial and persistent account blocks", IsolationBlocks);
                 Run("isolation: leased image and account intersection", IsolationLease);

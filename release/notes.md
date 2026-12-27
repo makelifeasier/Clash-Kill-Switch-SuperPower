@@ -1,6 +1,8 @@
 ### @TAG@ · 指定应用的专用账户隔离
 
-内部开发构建。可选的账户隔离会阻止该专用普通账户下的程序直接联网。只允许指定路径及账户在主程序 SHA-256 核对成功、严格核验有效时连接专用代理。关闭前请退出有关进程。虚拟网络隔离模块独立提供，未确认真实来宾流量。
+内部开发构建。可选的账户隔离会阻止该专用普通账户下的程序直接联网。只允许指定路径及账户在主程序 SHA-256 核对成功、严格核验有效时连接专用代理。关闭前请退出有关进程。专用虚拟机可额外启用跨账户阻断，对所有身份默认拒绝其他联网请求。此项会中断系统 DNS 和远程管理，仅应在能本地恢复的隔离客机使用。独立的宿主 Hyper-V 网络模块未确认真实来宾流量。
+
+The optional dedicated VM setting blocks other connections across accounts in the guest, including shared DNS and remote management. Use it only in an isolated guest with local console recovery. Host Hyper-V enforcement remains unverified.
 
 普通应用保护无需填写业务回显地址。启用可选的严格出口保护后，需要主观测站和业务域名下的 HTTPS 来源 IP 回显。两站须不同域名，连续两轮返回相同的预期 IP 才临时放行。旧配置须补填业务地址，否则保持隔离。核验只覆盖这两条请求，无法保证其他目标或两次核验之间的出口。整机保护不增加公网轮询。
 

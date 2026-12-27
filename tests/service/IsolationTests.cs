@@ -132,6 +132,53 @@ namespace MihomoAppGuard.Tests
             }
         }
 
+        private static void DedicatedMachineRules()
+        {
+            var p = IsolatedPolicy();
+            var old = p.Fingerprint();
+            True(!PolicyJson.Serialize(p).Contains("DedicatedMachine"), "preserve account only format");
+            p.Isolation.DedicatedMachine = true;
+            var json = PolicyJson.Serialize(p);
+            var copy = PolicyJson.Parse(json).Policy;
+            True(copy.Isolation.DedicatedMachine && copy.Fingerprint() != old && copy.Fingerprint() == p.Fingerprint(), "dedicated identity");
+            Throws<PolicyException>(() => PolicyJson.Parse(json.Replace("\"DedicatedMachine\":true", "\"DedicatedMachine\":1")), "scope cannot be numeric");
+            copy.ProtectSystemDns = true;
+            Throws<PolicyException>(() => RulePlanner.Build(copy, Hosting.Persistent), "no shared resolver");
+            var plan = RulePlanner.Build(p, Hosting.Persistent);
+            var initial = AppGuardEngine.TestInitialIsolation(plan);
+            foreach (var stage in new[] { initial, plan })
+            {
+                RulePlanner.AssertInvariants(stage);
+                Equal(4, stage.Filters.Count(f => RulePlanner.IsMachineBlock(stage, f)), "machine default denies");
+                foreach (string sid in new[] { null, IsolatedSid, OtherSid, IsolationPolicy.SystemSid, "S-1-5-20" })
+                {
+                    foreach (PlanLayer layer in new[] { PlanLayer.ConnectV4, PlanLayer.ConnectV6, PlanLayer.RecvAcceptV4, PlanLayer.RecvAcceptV6 })
+                    foreach (int proto in new[] { 6, 17, 1 })
+                        Equal(SimVerdict.Block, PlanSimulator.Classify(stage, new SimRequest { IdentitySlot = -1,
+                            AccountSid = sid, Layer = layer, Protocol = proto, RemotePort = 53 }), "unattributed service or broker");
+                    Equal(SimVerdict.Block, IsolatedProxy(stage, -1, sid), "broker cannot reuse local proxy");
+                }
+            }
+            Equal(SimVerdict.Block, IsolatedProxy(initial, 2, IsolationPolicy.SystemSid), "no initial verifier permit");
+            Equal(SimVerdict.Permit, IsolatedProxy(plan, 2, IsolationPolicy.SystemSid), "only verifier image and token");
+            Equal(SimVerdict.Block, IsolatedProxy(plan, 2, OtherSid), "verifier CLI under other account");
+            Equal(SimVerdict.Block, IsolatedProxy(plan, 2, IsolationPolicy.SystemSid, 17), "no verifier UDP");
+            Equal(SimVerdict.Block, IsolatedProxy(plan, 0, IsolatedSid), "no root until lease");
+            plan.Filters.AddRange(plan.LeasePermits);
+            Equal(SimVerdict.Permit, IsolatedProxy(plan, 0, IsolatedSid), "leased root");
+            Equal(SimVerdict.Block, IsolatedProxy(plan, 0, OtherSid), "broker cannot impersonate root");
+            Equal(SimVerdict.Block, IsolatedProxy(plan, -1, IsolationPolicy.SystemSid), "other system processes");
+            plan = RulePlanner.Build(p, Hosting.Persistent);
+            plan.Filters.Remove(plan.Filters.First(f => RulePlanner.IsMachineBlock(plan, f)));
+            Throws<InvalidOperationException>(() => RulePlanner.AssertInvariants(plan), "missing machine block");
+            plan = RulePlanner.Build(p, Hosting.Persistent);
+            plan.Filters.First(f => f.Conditions.Any(c => c.Field == PlanField.VerifierSid)).Conditions.RemoveAll(c => c.Field == PlanField.VerifierSid);
+            Throws<InvalidOperationException>(() => RulePlanner.AssertInvariants(plan), "no verifier permit without system");
+            plan = RulePlanner.Build(p, Hosting.Persistent);
+            plan.DedicatedMachine = false;
+            Throws<InvalidOperationException>(() => RulePlanner.AssertInvariants(plan), "no unrequested machine block");
+        }
+
         private static void IsolationBlocks()
         {
             var p = IsolatedPolicy();

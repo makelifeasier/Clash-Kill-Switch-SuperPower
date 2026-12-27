@@ -15,11 +15,16 @@ namespace MihomoAppGuard
     {
         public string AccountSid;
         public string ImageSha256;
+        // Dedicated guest: never infer a broker's original client from its socket.
+        public bool DedicatedMachine;
+        internal static string VerifierPath { get { return typeof(IsolationPolicy).Assembly.Location; } }
+        internal const string SystemSid = "S-1-5-18";
+        internal const int FenceSlot = ProductKeys.MaxSlots - 1;
 
         internal static bool IsFence(Guid key)
         {
-            for (int i = 0; i < 4; i++)
-                if (key == ProductKeys.FilterKey(Hosting.Persistent, PlanIdentityKind.Selected, ProductKeys.MaxSlots - 1, i))
+            for (int i = 0; i < 8; i++)
+                if (key == ProductKeys.FilterKey(Hosting.Persistent, PlanIdentityKind.Selected, FenceSlot, i))
                     return true;
             return false;
         }
@@ -48,6 +53,8 @@ namespace MihomoAppGuard
                 policy.Applications[0].Role != IdentityRole.Application ||
                 String.IsNullOrEmpty(policy.Applications[0].Path))
                 throw new PolicyException("Account isolation requires service hosting, two-site strict verification and one Win32 application.");
+            if (DedicatedMachine && policy.ProtectSystemDns)
+                throw new PolicyException("Dedicated machine isolation cannot use shared system DNS.");
             if (!ValidSid(AccountSid)) throw new PolicyException("Expected an explicit dedicated local account SID.");
             if (ImageSha256 == null || ImageSha256.Length != 64 || !Array.TrueForAll(ImageSha256.ToCharArray(), Uri.IsHexDigit))
                 throw new PolicyException("Expected a SHA-256 identity for the isolated image.");
@@ -57,6 +64,16 @@ namespace MihomoAppGuard
         internal static byte[] Descriptor(string sid)
         {
             if (!ValidSid(sid)) throw new PolicyException("Invalid account SID.");
+            return TrusteeDescriptor(sid);
+        }
+
+        internal static byte[] VerifierDescriptor()
+        {
+            return TrusteeDescriptor(SystemSid);
+        }
+
+        private static byte[] TrusteeDescriptor(string sid)
+        {
             var sd = new RawSecurityDescriptor("D:(A;;0x1;;;" + sid + ")");
             byte[] bytes = new byte[sd.BinaryLength];
             sd.GetBinaryForm(bytes, 0);

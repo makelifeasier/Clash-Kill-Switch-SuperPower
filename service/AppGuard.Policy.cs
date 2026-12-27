@@ -155,10 +155,12 @@ namespace MihomoAppGuard
             if (root.TryGetValue("Isolation", out isolation))
             {
                 var o = ReadObject(isolation, "Isolation");
-                AllowKeys(o, "Isolation", "AccountSid", "ImageSha256");
+                AllowKeys(o, "Isolation", "AccountSid", "ImageSha256", "DedicatedMachine");
+                object dedicated;
                 p.Isolation = new IsolationPolicy {
                     AccountSid = ReadString(Require(o, "AccountSid"), "AccountSid"),
-                    ImageSha256 = ReadString(Require(o, "ImageSha256"), "ImageSha256")
+                    ImageSha256 = ReadString(Require(o, "ImageSha256"), "ImageSha256"),
+                    DedicatedMachine = o.TryGetValue("DedicatedMachine", out dedicated) && ReadBool(dedicated, "DedicatedMachine")
                 };
             }
             object hosting;
@@ -266,9 +268,14 @@ namespace MihomoAppGuard
             root["SchemaVersion"] = AppPolicy.CurrentSchema;
             root["Enabled"] = p.Enabled;
             if (p.Isolation != null)
-                root["Isolation"] = new Dictionary<string, object> {
+            {
+                var isolation = new Dictionary<string, object> {
                     { "AccountSid", p.Isolation.AccountSid }, { "ImageSha256", p.Isolation.ImageSha256 }
                 };
+                // Preserve the original opt-in account policy fingerprint.
+                if (p.Isolation.DedicatedMachine) isolation["DedicatedMachine"] = true;
+                root["Isolation"] = isolation;
+            }
             root["ServiceHosting"] = p.ServiceHosting;
             if (p.ProtectSystemDns) root["ProtectSystemDns"] = true;
             var apps = new List<object>();

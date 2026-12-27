@@ -2,6 +2,8 @@
 
 **v2.0.0 开发版，仅供隔离环境评估。** 新增可选的专用账户隔离。在「应用保护」选中单个 Win32 主程序，启用服务托管和严格双站核验，展开「显示专用账户隔离设置」。必须使用单独的本地普通账户，并独立确认主程序 SHA-256。开启后该账户的其他进程不能直接联网，同一路径的主程序在其他账户下也会受限。关闭前请退出应用及后台进程。
 
+需要阻断其他身份代发的连接时，可在能从本地控制台恢复的专用 Windows 客机中额外启用整台虚拟机隔离。该选项默认关闭，会限制所有账户、DNS 和远程管理。不要在日常主机启用。详见[适用范围和解除操作](service/ISOLATION.zh-CN.md)。
+
 使用该专用账户运行 MihomoAppGuard.exe --launch-isolated，应用需自行配置指定的本机代理。程序文件在授权期间被锁定。不要把现用账户、共享助手、系统服务或 Claude 桌面专项保护纳入此功能。请先阅读[配置及升级说明](service/ISOLATION.zh-CN.md)。[虚拟网络隔离](virtual/README.zh-CN.md)是单独的源码模块，安装应用不会启用它。
 
 [English](README.md) · **简体中文** · [官网](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/) · [三步安装](#开始使用) · [v1.9.0 验收报告](docs/acceptance/v1.9.0.zh-CN.md) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com) · [留言板](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)
