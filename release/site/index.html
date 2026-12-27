@@ -93,6 +93,9 @@
         <p class="eyebrow">WINDOWS FILTERING PLATFORM · MIHOMO</p>
         <h2>Features and changes in @TAG@</h2>
         <dl>
+          <div><dt>When a proxy lacks UDP support</dt><dd>The updated Mihomo v1.19.35 companion core rejects UDP matched to that proxy or group before it can fall through to a later DIRECT rule. Explicit DIRECT matches still connect directly. Confirm the updated core is active after upgrading.</dd></div>
+          <div><dt>Why was traffic blocked?</dt><dd>Open Diagnostics → Block History for attributable Windows filtering events from the last 15 minutes, UDP fallback counts and strict access revocations. Some blocks leave no matching event.</dd></div>
+          <div><dt>Isolate a dedicated account</dt><dd>Optional isolation restricts all programs under the dedicated standard account. Cross-account blocking disrupts system DNS and remote administration. Use it only in a dedicated VM with local console recovery.</dd></div>
           <div id="update"><dt>One-click updates in @TAG@</dt><dd>On v1.8.0 or earlier, run Setup once. For future upgrades, choose <strong>Check for Updates</strong> in the tray or <strong>Check Updates</strong> in Diagnostics and confirm. The app verifies the signed manifest and installer, keeps settings and reopens the tray. Active protection defers installation. The download stays in memory for up to 30 minutes. If a file lock interrupts replacement, Setup attempts to restore the previous version.</dd></div>
           <div><dt>Always-on in Rule</dt><dd>With a matching core, Always-on can follow Rule and Global. It is opt-in and can keep the PC offline after a tray exit or reboot. Rule still allows DIRECT.</dd></div>
           <div><dt>The tunnel drops</dt><dd><strong>Global protection</strong> pins the proxy to a fixed upstream and uses packet filters to restrict direct connections through physical adapters. A stock core can work with a fixed node.</dd></div>
@@ -124,7 +127,7 @@
           <li><strong>Turn on protection in the tray.</strong> Protection starts off. On the Protection tab, choose Rule or Global to match Verge. Wait until it’s active before opening sensitive apps.</li>
         </ol>
         <p>The app matches supported cores automatically. It may ask to restart Verge the first time. Turn on Always-on separately for protection across reboots.</p>
-        <p>Already on v1.8.0 or earlier? Close sensitive apps and run Setup once. Follow its prompts and verify protection after upgrading. <a href="#update">How future updates work</a></p>
+        <p>Older strict policies stay isolated until you supply the business echo URL. Already on v1.8.0 or earlier? Close sensitive apps and run Setup once. Follow its prompts and verify protection after upgrading. <a href="#update">How future updates work</a></p>
         <details>
           <summary>Advanced · Verify the installer (SHA-256)</summary>
           <p>The Windows installer is unsigned. To check your download, open PowerShell in the download folder and run this command.</p>
@@ -144,7 +147,7 @@
         <h2>Claude Desktop Protection</h2>
         <p>Kill Switch controls outbound traffic for the PC. The companion protects Claude Desktop, its helpers, a dedicated route and an optional dedicated Firefox. Either app works alone. The two switches do different jobs.</p>
         <dl>
-          <div><dt>Open the companion from the tray</dt><dd>In Kill Switch, select <strong>Options → Show Claude protection (separate app)</strong>. On the Protection tab, choose Claude Protection to open its panel or get the download link. Showing this shortcut leaves integration off.</dd></div>
+          <div><dt>Open the companion from the tray</dt><dd>In Kill Switch, select <strong>Options → Show Claude shortcut and diagnostics (separate app)</strong>. On the Protection tab, choose Claude Protection to open its panel or get the download link. Read status on demand in Diagnostics → Block History → Claude. Showing this shortcut leaves integration off.</dd></div>
           <div><dt>Pause Claude while PC protection is unavailable</dt><dd>Wait for Rule or Global protection to be ready. In the companion’s route wizard (配置线路), open 持续校验 and select <strong>启用与 Clash Kill Switch 的联动</strong>. Save, enable protection and wait for verification before starting Claude or Firefox. Linking is off by default.</dd></div>
         </dl>
         <p class="muted">Requires Claude Desktop MSIX, ClaudeCage, a dedicated Mihomo instance and Node.js. Linking grants no direct exceptions and keeps your proxy choice. If Global blocks Cage’s first hop, select an existing upstream tunnel in the companion. The default Hysteria2 hop needs UDP. Stopping the relay manually cancels recovery. The integration never launches apps automatically.</p>

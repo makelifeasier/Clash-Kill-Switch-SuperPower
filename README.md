@@ -1,22 +1,24 @@
 # Clash Kill Switch for Windows 11
 
-**v2.0.0 engineering build for isolated evaluation.** Dedicated account isolation is optional. Select one Win32 executable in Application Protection, enable service hosting and strict verification on both sites, and open the dedicated account settings. Supply the SID of a separate local standard user and an independently verified SHA-256. The account's other programs lose direct network access. The selected path is also restricted for other users.
-
-Run MihomoAppGuard.exe --launch-isolated under that account. Configure the app to use its dedicated local proxy. The service holds a read lock during authorization. Exit all related processes before disabling. Keep shared accounts, system services and the independent Claude desktop protection separate. The virtual network module is a separate source component and is never automatically enabled.
-
-**English** · [简体中文](README.zh-CN.md) · [Website](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/) · [Quick start](#quick-start) · [v1.9.0 test report](docs/acceptance/v1.9.0.md) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com) · [Guestbook](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)
+**English** · [简体中文](README.zh-CN.md) · [Website](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/) · [Quick start](#quick-start) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com) · [Guestbook](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)
 
 **Protect the PC, verify individual app exits and control browser privacy from one Windows tray.** Keep split routing or use Global in Clash Verge Rev. Always-on works in both. During a switch, traffic stops until the original proxy, TUN and Windows Filtering Platform (WFP) rules are verified. Routine switches keep Verge and its core running.
 
-Among the [12 tools we compared](#compare-12-tools), Clash Kill Switch offers an unusually broad set of controls for Windows 11 and Clash Verge Rev. It combines offline standby across reboots, TUN recovery, first-hop and exit checks for selected apps, and privacy settings for four browsers.
+**Protect a single app separately.** In v2.0.0 you can isolate one Win32 app under a dedicated Windows account. Strict checks show the exit seen by two verification sites. If the upstream routes by destination, other sites may see a different IP. PC protection does not poll public exit sites.
 
 **Using Claude?** With [optional Claude Desktop Protection integration](#claude-desktop), the companion disconnects its relay if PC protection loses readiness. It rechecks the route before allowing reconnection. Either project also works on its own.
 
-The v2.0.0 download, checksum and source links apply once that release is published. The linked test report covers v1.9.0 only.
+The v2.0.0 download, checksum and source links apply once that release is published.
 
 **[Download v2.0.0 for Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe)** · [Release notes and source](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v2.0.0) · [Setup and recovery](installer/Recovery.md)
 
 Official builds are free under [GPLv3](LICENSE). The Windows installer is unsigned. Download it from this project. Bring your own proxy. **Rule honors DIRECT**, so matching sites may see your direct IP. For a fixed upstream, use Global with upstream IP pinning and packet filtering enabled.
+
+## Optional dedicated account isolation
+
+Dedicated account isolation is optional. Select one Win32 executable in Application Protection, enable service hosting and strict verification on both sites, and open the dedicated account settings. Supply the SID of a separate local standard user and an independently verified SHA-256. The account's other programs lose direct network access. The selected path is also restricted for other users.
+
+Run MihomoAppGuard.exe --launch-isolated under that account. Configure the app to use its dedicated local proxy. The service holds a read lock during authorization. Exit all related processes before disabling. Keep shared accounts, system services and the independent Claude desktop protection separate. The virtual network module is a separate source component and is never automatically enabled.
 
 ## Is this the right tool?
 
@@ -29,7 +31,7 @@ Official builds are free under [GPLv3](LICENSE). The Windows installer is unsign
 
 These are documented capabilities. There was no head-to-head benchmark. [Compare 12 implementations](#compare-12-tools)
 
-## One-click updates in v1.9.0
+## One-click updates
 
 - **First upgrade.** From v1.8.0 or earlier, download and run Setup once. Close sensitive apps first. Follow Setup’s prompts to stop mode protection or put Always-on in standby. Verify protection again after upgrading.
 - **Future upgrades.** Choose **Check for Updates** in the tray or Diagnostics and confirm. The app verifies the signed update manifest and installer, preserves settings and reopens the tray. You can see progress or cancel the download.
@@ -97,7 +99,7 @@ Whole-PC rules stay in force. Avoid managing the same app or port twice. If Glob
 
 ## Operating details
 
-### Local diagnosis and safe recovery in the development build
+### Local diagnosis and safe recovery
 
 In Diagnostics, select **Local Diagnosis** for a read-only report of mode protection, always-on, core, TUN, upstream policy, app scope, DNS, IPv6 routes and browser management records. Pause sensitive traffic when a required check is unknown. A route cannot establish public connectivity. Check effective browser policies separately. **Copy Diagnostics** refreshes the local report and adds the tray snapshot, omitting proxy names, addresses, credentials and raw errors. WFP validation and the public probe remain separate actions.
 

@@ -1,24 +1,26 @@
 # Clash Kill Switch · Windows 11 上的 Clash 断线保护
 
-**v2.0.0 开发版，仅供隔离环境评估。** 新增可选的专用账户隔离。在「应用保护」选中单个 Win32 主程序，启用服务托管和严格双站核验，展开「显示专用账户隔离设置」。必须使用单独的本地普通账户，并独立确认主程序 SHA-256。开启后该账户的其他进程不能直接联网，同一路径的主程序在其他账户下也会受限。关闭前请退出应用及后台进程。
-
-需要阻断其他身份代发的连接时，可在能从本地控制台恢复的专用 Windows 客机中额外启用整台虚拟机隔离。该选项默认关闭，会限制所有账户、DNS 和远程管理。不要在日常主机启用。详见[适用范围和解除操作](service/ISOLATION.zh-CN.md)。
-
-使用该专用账户运行 MihomoAppGuard.exe --launch-isolated，应用需自行配置指定的本机代理。程序文件在授权期间被锁定。不要把现用账户、共享助手、系统服务或 Claude 桌面专项保护纳入此功能。请先阅读[配置及升级说明](service/ISOLATION.zh-CN.md)。[虚拟网络隔离](virtual/README.zh-CN.md)是单独的源码模块，安装应用不会启用它。
-
-[English](README.md) · **简体中文** · [官网](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/) · [三步安装](#开始使用) · [v1.9.0 验收报告](docs/acceptance/v1.9.0.zh-CN.md) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com) · [留言板](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)
+[English](README.md) · **简体中文** · [官网](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/zh/) · [三步安装](#开始使用) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com) · [留言板](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)
 
 **Clash Verge Rev 的整机断线保护、应用出口核验和浏览器隐私控制，一套工具就能管理。** 规则分流与全局代理都能开启常驻保护。切换时先断流，确认原节点、TUN 和 Windows 筛选平台（WFP）规则就绪后再联网。配套核心就绪后，日常切换无需重启。
 
-在我们[对照的 12 款同类工具](#同类项目对比)中，Clash Kill Switch 是面向 Windows 11 和 Clash Verge Rev **功能覆盖较全的开源方案之一**。它把重启待命、TUN 故障恢复、指定应用的首跳与出口核验、四款浏览器的隐私设置放在同一个托盘里。
+**按需加强单个应用。** v2.0.0 支持用专用 Windows 账户隔离一个 Win32 程序。严格双站核验只反映两个核验站看到的出口。上游按目标分流时，业务网站可能看到不同的 IP。整机保护不轮询公网出口。
 
 **使用 Claude？** [与 Claude Desktop Protection 联动](#claude-专项保护联动)后，整机保护暂未就绪时，专项会断开中继，恢复并复核线路后才允许重连。两款工具也可各自独立使用。
 
-v2.0.0 的下载、校验和源码链接在该版本发布后可用。所附验收报告仅适用于 v1.9.0。
+v2.0.0 的下载、校验和源码链接在该版本发布后可用。
 
 **[下载 v2.0.0 · Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe)** · [更新说明与源码](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v2.0.0) · [安装与恢复](installer/使用与应急恢复.md)
 
 官方版本永久免费，按 [GPLv3](LICENSE) 开源。Windows 安装器暂未签名，请从本项目下载。你需要自己的代理线路。**规则模式会执行 DIRECT**，命中直连规则的目标可能看到你的直连 IP。希望所有公网流量只走指定上游，请用全局保护并保持上游 IP 锁定和包层拦截。
+
+## 专用账户隔离（可选）
+
+新增可选的专用账户隔离。在「应用保护」选中单个 Win32 主程序，启用服务托管和严格双站核验，展开「显示专用账户隔离设置」。必须使用单独的本地普通账户，并独立确认主程序 SHA-256。开启后该账户的其他进程不能直接联网，同一路径的主程序在其他账户下也会受限。关闭前请退出应用及后台进程。
+
+需要阻断其他身份代发的连接时，可在能从本地控制台恢复的专用 Windows 客机中额外启用整台虚拟机隔离。该选项默认关闭，会限制所有账户、DNS 和远程管理。不要在日常主机启用。详见[适用范围和解除操作](service/ISOLATION.zh-CN.md)。
+
+使用该专用账户运行 MihomoAppGuard.exe --launch-isolated，应用需自行配置指定的本机代理。程序文件在授权期间被锁定。不要把现用账户、共享助手、系统服务或 Claude 桌面专项保护纳入此功能。请先阅读[配置及升级说明](service/ISOLATION.zh-CN.md)。[虚拟网络隔离](virtual/README.zh-CN.md)是单独的源码模块，安装应用不会启用它。
 
 ## 适合我吗？
 
@@ -31,7 +33,7 @@ v2.0.0 的下载、校验和源码链接在该版本发布后可用。所附验�
 
 以上按项目文档比较使用场景，未做同环境性能排名。[另看 12 款工具的实现对比](#同类项目对比)
 
-## v1.9.0 新增一键更新
+## 一键更新
 
 - **首次升级。** v1.8.0 及更早版本需要手动下载安装包。先退出敏感应用，按安装器提示暂停模式保护，常驻用户请转入待命。完成后确认原保护已恢复。
 - **以后升级。** 托盘或「诊断」里点击「检查更新」并确认。程序自动核验项目签名清单和安装包，保留设置并重新打开托盘。下载时可查看进度或取消。
@@ -156,11 +158,11 @@ v2.0.0 内置 **Clash Verge Rev 2.6.0 / Mihomo v1.19.35** 的 Windows x64 稳定
 
 ## 如何读懂托盘
 
-### 本地开发版的只读诊断与安全恢复
+### 本地只读诊断与安全恢复
 
 在「诊断」选择「一键诊断」，只读检查本机。程序分别显示整机模式、常驻、核心、TUN、上游、应用、DNS、IPv6 和浏览器管理记录。缺少读数时请先暂停敏感应用。应用状态以标明的服务或托盘会话为准。路由存在不能证明公网可达，管理记录也不能证明浏览器已应用策略。「复制诊断信息」重新读取并复制固定字段与托盘快照，省略节点、地址、凭据和原始报错。「校验规则」和公网探活仍为单独操作。
 
-托盘无法启动时，在此开发版目录使用普通 Windows PowerShell 运行 `.\Clash-Kill-Switch.ps1 -Diagnose`，可加 `-Json`。此命令仅查应用服务，不接管独立的托盘会话。没有随附的服务程序时会查找默认安装目录。自定义客户端的核心状态可能显示未知。
+托盘无法启动时，在脚本所在目录使用普通 Windows PowerShell 运行 `.\Clash-Kill-Switch.ps1 -Diagnose`，可加 `-Json`。此命令仅查应用服务，不接管独立的托盘会话。没有随附的服务程序时会查找默认安装目录。自定义客户端的核心状态可能显示未知。
 
 「安全恢复 TUN」只处理配置仍要求 TUN、模式规则已就绪、配套核心可核验、系统路由未确认的情况。确认后先阻断外网，必要时重启 Clash Verge，重新核对原节点、模式、网卡和保护。失败可能保留阻断。要解除保护，请先停止敏感流量，再单独确认相应开关。解除可能暴露真实 IP，常驻、应用与其他软件的限制仍需分别核对。
 

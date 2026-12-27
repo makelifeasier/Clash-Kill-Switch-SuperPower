@@ -25,3 +25,10 @@ Clash Kill Switch checks local proxy mode, TUN, routes, selected proxies, proces
 Update checks and downloads contact GitHub or GitHub Pages. Ordinary requests may expose the source address, time, requested path and app version. A manual connectivity test contacts Cloudflare and can include an unprotected baseline. Optional application exit checks contact the configured HTTPS observer, repeatedly in strict mode. That service can see the address used for each check. The built-in browser test uses loopback. Proxy and DNS providers have their own policies. DIRECT routes can expose your direct address to a destination.
 
 Claude Desktop Protection is separate. Contact the project through [public issues](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/issues). Remove sensitive logs, usernames, addresses, subscriptions and credentials before posting.
+
+
+## Local diagnostics · 本机诊断
+
+When the optional Claude entry is enabled, opening or refreshing the protection history reads the independent companion status locally. This view does not start Claude or its relay. Companion status is excluded from copied reports.
+
+开启 Claude 入口后，打开或刷新拦截与保护记录会在本机读取独立专项的状态。查看时不会启动 Claude 或中继。复制脱敏报告时不包含专项状态。
