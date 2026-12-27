@@ -96,7 +96,7 @@ Get-FileHash .\Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe -Algorithm SHA256
 **切换场景**　Claude 正在走专项线路，你从规则保护切到全局保护。若专项检测到整机保护暂未就绪，它会关停中继并断开原连接。整机恢复就绪后，专项重新检查本地规则、原 Cage 进程和出口。通过后才允许重新连接。手动停止中继会取消等待，联动不会自动打开 Claude 或 Firefox。
 
 1. **分开安装。** [下载 Claude Desktop Protection](https://github.com/makelifeasier/claude-desktop-protection/releases/latest)。只需 Claude 保护可以单独装它。专项管理 Claude 桌面版、辅助进程和可选的专用 Firefox。按[安装指南](https://github.com/makelifeasier/claude-desktop-protection/blob/v1.0.8/docs/setup.md)准备 Claude Desktop MSIX、ClaudeCage、专用 Mihomo 和 Node.js，配置线路及预期出口。
-2. **从 Kill Switch 打开专项。** 在「防护选项」勾选「显示 Claude 专项入口（需单独安装）」，回到「保护」点「Claude 专项保护」。未安装时可前往下载。此开关只控制入口。
+2. **从 Kill Switch 打开专项。** 在「防护选项」勾选「显示 Claude 入口及按需诊断（需单独安装）」，回到「保护」点「Claude 专项保护」。未安装时可前往下载。打开「诊断 → 拦截与保护记录 → Claude」，查看整机阻断、专项中继、联动和出口核验情况。仅打开或刷新记录时通过专项的本机只读接口读取。页面是当时的快照，无法判断某次请求的去向。不会启动中继、启用联动或将专项信息加入复制报告。
 3. **让专项跟随整机状态。** 确认 Kill Switch 的规则或全局保护已经就绪。在专项的「配置线路 → 持续校验」勾选「启用与 Clash Kill Switch 的联动」，保存后启用专项，等出口核验通过再启动应用。两个开关默认都关闭。
 
 整机规则始终有效。请勿让「应用保护」重复接管相同程序或端口。若全局保护阻止 Cage 直接出站，可按[线路配置](https://github.com/makelifeasier/claude-desktop-protection/blob/v1.0.8/docs/setup.md)选择现有上游隧道网卡。默认 Hysteria2 首跳需要支持 UDP 的上游。联动不会自动换节点或增加直连例外。[联动条件与恢复行为](https://github.com/makelifeasier/claude-desktop-protection/blob/v1.0.8/docs/runtime.md#联动接口)

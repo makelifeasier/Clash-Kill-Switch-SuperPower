@@ -666,6 +666,98 @@ $history = @($current.Events)
     if (!$found) { T '暂无可用记录' 'No records available' }
 }
 
+function Format-DesktopDiagnostic($d, $mode) {
+    $status = switch -CaseSensitive ($d.State) {
+        'Absent' { T '未检测到专项组件' 'Component not detected' }
+        'Untrusted' { T '组件可信性未确认' 'Component trust unverified' }
+        'Unavailable' { T '无法读取状态' 'Status unavailable' }
+        'Ready' { T '专项核验就绪' 'Desktop checks ready' }
+        'Disabled' { T '未启用' 'Disabled' }
+        'NotRunning' { T '中继未运行' 'Relay stopped' }
+        'Checking' { T '正在核验' 'Checking' }
+        'Isolated' { T '已隔离' 'Isolated' }
+        'Fault' { T '故障' 'Fault' }
+        default { T '状态未知' 'Unknown' }
+    }
+    $layer = if (!$mode) { T '未知' 'Unknown' }
+    elseif ($mode.Held) { T '处于阻断状态' 'Traffic on hold' }
+    elseif ($mode.Mode -in 'rule','global') {
+        if ($mode.ProtectionReady) { T '已就绪' 'Ready' }
+        else { T '尚未确认就绪' 'Readiness unconfirmed' }
+    } elseif ($mode.Mode -eq 'off') {
+        if ($mode.Resident) { T '整机模式关闭，已配置常驻阻断' 'Mode off, always-on blocking configured' }
+        else { T '整机模式关闭' 'Mode off' }
+    } else { T '未知' 'Unknown' }
+
+    $reason = switch -CaseSensitive ([string]$d.Reason) {
+        'NotConfigured' { T '尚未配置' 'Not configured' }
+        'Disabled' { T '专项保护未启用' 'Desktop protection disabled' }
+        'RelayStopped' { T '未检测到专项中继监听' 'No desktop relay listener' }
+        'AwaitingVerification' { T '等待有效核验' 'Awaiting fresh verification' }
+        'Verified' { T '核验站检查通过' 'Probe site check passed' }
+        'ClashMissing' { T '未找到 Clash 组件' 'Clash component missing' }
+        'ClashNotReady' { T 'Clash 尚未就绪' 'Clash not ready' }
+        'ClashIsolated' { T 'Clash 已隔离' 'Clash isolated' }
+        'ClashClaudeConflict' { T 'Clash 与专项保护配置冲突' 'Clash and desktop protection conflict' }
+        'ClashPortConflict' { T 'Clash 端口冲突' 'Clash port conflict' }
+        'ClashUnavailable' { T 'Clash 不可用' 'Clash unavailable' }
+        'MigrationPending' { T '专项迁移未完成' 'Migration pending' }
+        'RelayOwnerUnknown' { T '无法核实中继归属' 'Relay owner unverified' }
+        'WrongUser' { T '当前用户与配置所有者不符' 'Configuration belongs to another user' }
+        'RulesMissing' { T '专项规则缺失' 'Desktop rules missing' }
+        'RuleReadbackFailed' { T '专项规则回读失败' 'Rule readback failed' }
+        'DesktopPolicyChanged' { T '桌面应用策略已变化' 'Desktop policy changed' }
+        'RepairRequired' { T '专项组件需要修复' 'Component repair required' }
+        'ApplicationUpdated' { T '应用已更新' 'Application updated' }
+        'DependencyChanged' { T '依赖已变化' 'Dependency changed' }
+        'ConfigurationMissing' { T '配置缺失' 'Configuration missing' }
+        'ConfigurationInvalid' { T '配置无效' 'Invalid configuration' }
+        'ConfigurationChanged' { T '配置已变化' 'Configuration changed' }
+        'FirefoxMissing' { T '未找到 Firefox' 'Firefox missing' }
+        'FirefoxNotVerified' { T 'Firefox 未通过核验' 'Firefox unverified' }
+        'FirefoxRecordInvalid' { T 'Firefox 记录无效' 'Invalid Firefox record' }
+        'FirefoxPolicyChanged' { T 'Firefox 策略已变化' 'Firefox policy changed' }
+        'RouteChanged' { T '路由已变化' 'Route changed' }
+        'RouteNotReady' { T '路由未就绪' 'Route not ready' }
+        'StandalonePortConflict' { T '独立模式端口冲突' 'Standalone port conflict' }
+        'StandaloneCoreFailed' { T '独立核心故障' 'Standalone core failure' }
+        'StandaloneRouteInvalid' { T '独立模式路由无效' 'Invalid standalone route' }
+        'Startup' { T '中继正在启动' 'Relay starting' }
+        'Expired' { T '核验已过期' 'Verification expired' }
+        'ProbeTimeout' { T '核验超时' 'Probe timed out' }
+        'AwaitingReview' { T '等待监控复核' 'Awaiting monitor review' }
+        'Recovering' { T '恢复核验中' 'Recovery checks in progress' }
+        'OwnerLost' { T '中继失去所属进程' 'Relay lost its owner process' }
+        'ExitMismatch' { T '核验站出口与要求不符' 'Probe site exit mismatch' }
+        'CageFailure' { T '专项上游连接失败' 'Desktop upstream failed' }
+        'InvalidResponse' { T '核验响应无效' 'Invalid probe response' }
+        default { T '原因未确认' 'Cause unconfirmed' }
+    }
+    $advice = switch ($d.State) {
+        'NotRunning' { T '如需连接，请在专项工具中启动中继，等核验通过再使用。' 'Start the relay in the companion if needed and wait for verification.' }
+        'Disabled' { T '请在独立专项工具中检查线路及启用状态。' 'Review routing and enablement in the companion.' }
+        'Ready' { T '保留现有防护。核验结果仅适用于核验站。' 'Keep protections in place. Probe results apply only to the probe site.' }
+        'Checking' { T '等待专项核验完成后刷新。' 'Refresh after desktop checks finish.' }
+        'Isolated' { T '保持隔离，在专项工具中复查路由和出口。' 'Keep isolation in place. Check routing and exit in the desktop tool.' }
+        'Untrusted' { T '请核对专项组件来源，勿运行未验证的副本。' 'Verify the component source before running any copy.' }
+        'Absent' { T '如需专项保护，请先核对独立组件的安装情况。' 'Check the separate installation if desktop protection is needed.' }
+        default { T '请在可信的专项工具中检查配置和运行状态，确认就绪后再使用。' 'Check settings and status in the trusted desktop tool. Wait for readiness before use.' }
+    }
+    $link = if ($d.Linked -isnot [bool]) { T '未确认' 'Unknown' }
+    elseif ($d.Linked) { T '已开启' 'On' } else { T '已关闭' 'Off' }
+    $ver = if ($d.Version -cmatch '\A1\.[0-9]{1,4}\.[0-9]{1,4}\z') { ' v' + $d.Version } else { '' }
+    $lines = @(
+        (T 'Claude 桌面专项' 'Claude Desktop protection') + ' · ' + $status + $ver
+        (T '自动联动' 'Automatic link') + ' · ' + $link
+        (T '整机保护' 'System protection') + ' · ' + $layer
+        (T '专项说明' 'Desktop details') + ' · ' + $reason
+        $advice
+        if ($mode.Held) { T '整机仍在阻断，专项就绪也无法解除阻断。请检查整机模式与 TUN。' 'System blocking still applies. Check the system mode and TUN.' }
+        T '两层状态独立，无法据此判断单次请求是否被拦截。' 'These independent statuses cannot establish whether a specific request was blocked.'
+    )
+    return ($lines -join [Environment]::NewLine)
+}
+
 function Format-BlockReport($snapshot, $trayState) {
     $nl = [Environment]::NewLine
     $groups = [ordered]@{}
@@ -788,7 +880,11 @@ function Format-BlockReport($snapshot, $trayState) {
     if ($snapshot.IPv6 -eq 2) { $notes += T '已选择 Windows 级 IPv6 限制。检查重启状态和 IPv4 可用性。' 'Windows IPv6 restriction selected. Check reboot state and IPv4 availability.' }
     $history = @(Get-ProtectionTimeline $current $s)
     $share += @('') + $notes + @('') + $history
-    return @{ Overview=($overview -join $nl); Details=($events -join $nl); Settings=($notes -join $nl)
+    $desktop = if ($snapshot.Desktop) {
+        $mode = if (!$trayState.ModeUnavailable) { $trayState.ModeProtection }
+        Format-DesktopDiagnostic $snapshot.Desktop $mode
+    }
+    return @{ Desktop=$desktop; Overview=($overview -join $nl); Details=($events -join $nl); Settings=($notes -join $nl)
         Timeline=($history -join $nl); Redacted=($share -join $nl); At=$snapshot.At }
 }
 
@@ -816,6 +912,7 @@ function New-BlockReportWindow($report) {
     $book.Dock = 'Fill'
     $names = @((T '拦截原因' 'Causes'), (T '事件明细' 'Events'), (T '当前限制' 'Settings'), (T '状态变化' 'History'))
     $fields = 'Overview','Details','Settings','Timeline'
+    if ($report.Desktop) { $names += 'Claude'; $fields += 'Desktop' }
     for ($i=0; $i -lt $fields.Count; $i++) {
         $page = [Windows.Forms.TabPage]::new($names[$i])
         $page.BackColor = $cardBg

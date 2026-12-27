@@ -9,7 +9,7 @@ foreach ($file in 'Tray.ps1','TrayView.ps1','Clash-Kill-Switch.ps1') {
     foreach ($fn in $ast.EndBlock.Statements) {
         if ($fn -is [Management.Automation.Language.FunctionDefinitionAst] -and $fn.Name -in
             'T','Set-SecondaryButtonStyle','New-BlockReportWindow','Get-StrictExplanation','Get-BlockReason',
-            'Format-BlockReport','Get-ProtectionTimeline','Get-CoreHelperFunctions','New-CoreHelperRunspace') {
+            'Format-DesktopDiagnostic','Format-BlockReport','Get-ProtectionTimeline','Get-CoreHelperFunctions','New-CoreHelperRunspace') {
             . ([scriptblock]::Create($fn.Extent.Text.Replace('$PSScriptRoot','$root')))
         }
     }
@@ -48,10 +48,16 @@ foreach ($script:IsZh in $true,$false) {
         $text=Get-BlockReason $code
         Check ($text -and $text -notmatch '未识别|Unrecognized' -and $report.Details.Contains($text)) $code
     }
+    Check (!$report.Desktop) 'no desktop status without opt-in'
+    $sample.Desktop=@{ State='Isolated'; Reason='ExitMismatch'; Linked=$true; Version='1.1.0' }
+    $report=Format-BlockReport $sample $tray
+    Check ($report.Desktop -match '核验站出口与要求不符|Probe site exit mismatch' -and $report.Desktop.Contains('1.1.0')) 'desktop independent detail'
+    Check ($report.Redacted -notmatch 'Claude|1\.1\.0') 'desktop details stay local'
+    $sample.Remove('Desktop')
     $win=New-BlockReportWindow $report
     try {
         $book=$win.Controls | Where-Object { $_ -is [Windows.Forms.TabControl] }
-        Check ($book.TabPages.Count -eq 4) 'tab count'
+        Check ($book.TabPages.Count -eq 5) 'tab count'
         foreach ($page in $book.TabPages) {
             Check ($page.Controls[0].ReadOnly -and $page.Controls[0].Text.Length -gt 0) 'accessible read-only details'
         }

@@ -50,7 +50,30 @@ try {
     Assert-Case ($source -notmatch '--relay|--safe-launch|--integration-status|Invoke-RestMethod|Windows.Forms.Timer') 'no relay, launch or polling from network tray'
     $pack=Get-Content (Join-Path $root 'installer\Build-Package.ps1') -Raw
     Assert-Case ($pack -notmatch 'Dispatcher|Firefox' -and $pack -match 'DesktopIntegration.ps1') 'standalone installation remains separate'
-    "PASS $script:count standalone shortcut checks"
+    $now=[DateTime]::UtcNow
+    $sample=[pscustomobject]@{ SchemaVersion=1; Product='ClaudeDesktopProtection'; Version='1.1.0'
+        State='Ready'; Reason='Verified'; Enabled=$true; Linked=$false; Ready=$true; ClashCompatible=$true
+        CheckedUtc=$now.ToString('o'); ValidUntilUtc=$now.AddSeconds(30).ToString('o'); RelayPort=17001; Extra='private' }
+    $valid=ConvertFrom-DesktopStatus $sample
+    Assert-Case ($valid.State -ceq 'Ready' -and !$valid.Linked -and !$valid.ContainsKey('RelayPort') -and !$valid.ContainsKey('Extra')) 'fresh and minimal independent snapshot'
+    foreach ($change in @(@{CheckedUtc=$now.AddSeconds(-31).ToString('o')},@{ValidUntilUtc=$now.AddSeconds(-1).ToString('o')},
+            @{CheckedUtc=$now.AddMinutes(1).ToString('o')},@{Linked='true'},@{Ready=$false},@{Enabled=$false},
+            @{Product='Other'},@{SchemaVersion=2},@{State='Fault'},@{ClashCompatible=$false},@{Reason='ExitMismatch'})) {
+        $bad=$sample.PSObject.Copy()
+        foreach ($key in $change.Keys) { $bad.$key=$change[$key] }
+        Assert-Case ((ConvertFrom-DesktopStatus $bad).State -ceq 'Unknown') ('invalid '+$key)
+    }
+    $sample.Ready=$false
+    $sample.State='Fault'
+    $sample.Reason='ClashPortConflict'
+    Assert-Case ((ConvertFrom-DesktopStatus $sample).Reason -ceq 'ClashPortConflict') 'port conflict'
+    $sample.Reason='PRIVATE:123'
+    Assert-Case (!(ConvertFrom-DesktopStatus $sample).Reason) 'discard unsafe reasons'
+    $script:state='Untrusted'
+    Assert-Case ((Get-DesktopDiagnostic).State -ceq 'Untrusted') 'untrusted status cannot run'
+    $script:state='Absent'
+    Assert-Case ((Get-DesktopDiagnostic).State -ceq 'Absent') 'missing status cannot run'
+    "PASS $script:count standalone shortcut and diagnostic checks"
 } finally {
     $networkPage.Dispose()
     $startupCard.Dispose()

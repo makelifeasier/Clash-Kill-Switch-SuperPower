@@ -1,4 +1,4 @@
-﻿# Optional shortcut to the independently managed desktop protection application.
+﻿# Optional shortcut and on-demand status to the independently managed desktop protection application.
 $script:companion = @{
     Exe = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'ClaudeDesktopProtection\ClaudeDesktopProtection.exe'
     Downloads = 'https://github.com/makelifeasier/claude-desktop-protection/releases/latest'
@@ -70,7 +70,7 @@ function Initialize-DesktopIntegration {
     $d.Entry.Add_Click({ Open-DesktopCompanion })
 
     $d.Option = [Windows.Forms.CheckBox]::new()
-    $d.Option.Text = T '显示 Claude 专项入口（需单独安装）' 'Show Claude protection (separate app)'
+    $d.Option.Text = T '显示 Claude 入口及按需诊断（需单独安装）' 'Show Claude shortcut and diagnostics (separate app)'
     $d.Option.SetBounds(14, 62, 514, 26)
     $d.Option.Checked = $d.Preference
     $startupCard.Controls.Add($d.Option)
@@ -89,4 +89,58 @@ function Initialize-DesktopIntegration {
         $d.Entry.Visible = $d.Preference
         Set-ProtectionRow $d.Preference
     })
+}
+
+# Consumes the independent product's v1 status schema. Never return its raw data
+# to the tray, clipboard or diagnostics logs.
+function ConvertFrom-DesktopStatus($s) {
+    $unknown = @{ State='Unknown' }
+    if ($s -isnot [pscustomobject] -or $s.SchemaVersion -isnot [int] -or $s.SchemaVersion -ne 1 -or
+        $s.Product -isnot [string] -or $s.Product -cne 'ClaudeDesktopProtection' -or
+        $s.Version -isnot [string] -or $s.Version -cnotmatch '\A1\.[0-9]{1,4}\.[0-9]{1,4}\z' -or
+        $s.State -isnot [string] -or $s.Reason -isnot [string] -or
+        $s.Ready -isnot [bool] -or $s.Enabled -isnot [bool] -or $s.Linked -isnot [bool]) { return $unknown }
+    if ($s.State -ceq 'Ready') {
+        if (!$s.Ready -or !$s.Enabled -or $s.Reason -cne 'Verified' -or
+            $s.ClashCompatible -isnot [bool] -or !$s.ClashCompatible) { return $unknown }
+        try {
+            $now = [DateTimeOffset]::UtcNow
+            $at = [DateTimeOffset]::ParseExact($s.CheckedUtc,'o',[Globalization.CultureInfo]::InvariantCulture)
+            $until = [DateTimeOffset]::ParseExact($s.ValidUntilUtc,'o',[Globalization.CultureInfo]::InvariantCulture)
+            if ($at -gt $now -or ($now-$at).TotalSeconds -gt 30 -or $until -le $now) { return $unknown }
+        } catch { return $unknown }
+    } elseif ($s.Ready -or $s.State -cnotin 'NotRunning','Checking','Isolated','Fault','Disabled' -or
+        ($s.State -eq 'Disabled' -and ($s.Enabled -or $s.Reason -cnotin 'Disabled','NotConfigured')) -or
+        ($s.State -eq 'NotRunning' -and $s.Reason -cne 'RelayStopped') -or
+        ($s.State -notin 'Disabled','Fault' -and !$s.Enabled)) { return $unknown }
+    $result = @{ State=$s.State; Version=$s.Version }
+    if ($s.State -ne 'Fault' -or $s.Enabled) { $result.Enabled=$s.Enabled; $result.Linked=$s.Linked }
+    if ($s.Reason -cmatch '\A[A-Za-z]{1,48}\z') { $result.Reason=$s.Reason }
+    return $result
+}
+
+function Get-DesktopDiagnostic {
+    $failed = @{ State='Unavailable' }
+    try {
+        $installation = Get-DesktopInstallation
+        if ($installation -ceq 'Absent') { return @{ State='Absent' } }
+        if ($installation -cne 'Installed') { return @{ State='Untrusted' } }
+        $dir = Split-Path -Parent $script:companion.Exe
+        $ps = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'
+        $si = [Diagnostics.ProcessStartInfo]::new($ps, ('-NoProfile -NonInteractive -File "' + (Join-Path $dir 'Status.ps1') + '"'))
+        $si.WorkingDirectory = $dir
+        $si.UseShellExecute = $false
+        $si.CreateNoWindow = $true
+        $si.RedirectStandardOutput = $true
+        $si.RedirectStandardError = $true
+        $child = [Diagnostics.Process]::Start($si)
+        try {
+            $out = $child.StandardOutput.ReadToEndAsync()
+            $err = $child.StandardError.ReadToEndAsync()
+            if (!$child.WaitForExit(12000)) { try { $child.Kill() } catch {}; return $failed }
+            if ($child.ExitCode -ne 0 -or !$out.Wait(500) -or !$err.Wait(500) -or $err.Result -or
+                !$out.Result -or $out.Result.Length -gt 4096) { return $failed }
+            return ConvertFrom-DesktopStatus (ConvertFrom-Json -InputObject $out.Result -ErrorAction Stop)
+        } finally { $child.Dispose() }
+    } catch { return $failed }
 }

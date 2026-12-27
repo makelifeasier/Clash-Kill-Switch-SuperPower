@@ -1683,8 +1683,17 @@ function Start-LocalRead([ValidateSet('Report','Copy','Repair','Blocks')][string
         $localRead.Pipeline = $pipe
         $pipe.Runspace = $localRead.Runspace
         $read = {
-            param($action, $session)
-            if ($action -eq 'Blocks') { return Get-GuardEvidence $session }
+            param($action, $session, $desktopScript)
+            if ($action -eq 'Blocks') {
+                $snapshot = Get-GuardEvidence $session
+                if ($desktopScript) {
+                    try {
+                        . $desktopScript
+                        $snapshot.Desktop = Get-DesktopDiagnostic
+                    } catch { $snapshot.Desktop = @{ State='Unavailable' } }
+                }
+                return $snapshot
+            }
             if ($action -ne 'Repair') {
                 return Format-LocalReport (Get-ProtectionDiagnosis $IsZh $session) $IsZh
             }
@@ -1696,7 +1705,10 @@ function Start-LocalRead([ValidateSet('Report','Copy','Repair','Blocks')][string
             }
             return @{ Snapshot=$view; Selection=$selection; CoreHash=$controller.Hash }
         }
-        [void]$pipe.AddScript($read.ToString(), $true).AddArgument($kind).AddArgument($appState.LastSource -eq 'session')
+        $desktopScript = if ($kind -eq 'Blocks' -and $script:companion.Preference) {
+            Join-Path $PSScriptRoot 'DesktopIntegration.ps1'
+        }
+        [void]$pipe.AddScript($read.ToString(), $true).AddArgument($kind).AddArgument($appState.LastSource -eq 'session').AddArgument($desktopScript)
         $localRead.Async = $pipe.BeginInvoke()
         $localTimer.Start()
         Update-TrayState
