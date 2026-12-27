@@ -4,7 +4,11 @@
 
 **Keep your routing rules. Block unintended direct connections.**
 
-For the breadth of leak protection it offers Clash users on Windows, **SuperPower is one of the strongest [open-source options we reviewed](#compare-12-tools).** Keep your everyday split routing in Clash Verge Rev and set stricter limits for sensitive apps. Manage the PC, individual apps and browser privacy from one tray.
+**For both breadth of coverage and protection during failures, we consider SuperPower one of the strongest open-source leak protection tools for Clash on Windows.**
+
+Keep your Clash Verge Rev routing rules and set tighter limits for sensitive apps. One tray controls always-on PC protection, app exit checks, WebRTC and browser DNS policies.
+
+[Compare 12 alternatives](#compare-12-tools) · [See the failure tests](#what-happens-when-something-breaks)
 
 - **Block first, then switch.** When you switch from Rule to Global, the companion core waits for Windows filtering to take effect. Traffic resumes after proxy and TUN checks. Optional Always-on keeps the PC offline across reboots until protection is ready.
 - **Stop unsupported UDP at the matched proxy.** The updated core rejects the request before a later direct rule can take over. Explicit DIRECT matches still work.
@@ -45,7 +49,14 @@ These are documented capabilities. There was no head-to-head benchmark. [Compare
 
 ## What happens when something breaks?
 
-### Windows 11 test results
+### v2.0.0 component tests
+
+- **Unsupported UDP.** With a TCP-only upstream, the v2.0.0 companion core recorded one UDP refusal while an HTTPS request through the same upstream returned 200. The local counter records the core’s decision. Confirming delivery requires a receiver log.
+- **Upstream outage.** On a separate public test route, the Claude Desktop Protection relay isolated traffic about 3.27 seconds after we blocked new upstream connections. The old connection closed and a new one was refused. About 6.30 seconds after we restored the route, verification passed and HTTPS returned 200 again.
+
+We used a separately running companion core, the unmodified Claude Desktop Protection v1.1.0 relay and temporary test ports, without signing in to Claude. Timings are from one run. In a separate test we interrupted the status reader. After it recovered, the relay restarted and passed verification.
+
+### Earlier Windows 11 results
 
 [Read the v1.9.0 report](docs/acceptance/v1.9.0.md) for cross-version upgrades, rollback with a locked file, public IPv4 and IPv6 controls, reboot standby and limitations.
 
@@ -156,7 +167,7 @@ Close sensitive apps before restoring ordinary connectivity. Use the tray to dis
 
 ## Compare 12 tools
 
-We compared v2.0.0 with the 12 tools below. Our assessment of coverage considers how each tool handles split routing, mode changes, startup blocking, app isolation, browser controls and diagnostics. The linked snapshots were reviewed on December 16, 2026. Platforms and defaults differ. Check each project for capabilities outside the table. We did not measure comparative leak rates.
+We compared v2.0.0 with the 12 tools below. We considered both the scope of protection across the PC, apps and browsers and what happens during a failure. We looked for blocking before changes, revocation of active permissions and verification before recovery. The linked snapshots were reviewed on December 16, 2026. Platforms and defaults differ. Check each project for capabilities outside the table. We did not measure comparative leak rates.
 
 | Project | Scope | Approach |
 | --- | --- | --- |

@@ -41,7 +41,7 @@
     </svg>Clash Kill Switch</a>
     <div>
       <a class="wide" href="#compare">如何选择</a>
-      <a class="wide" href="#results">实测</a>
+      <a class="wide" href="#component-tests">实测</a>
       <a class="wide" href="#protection">保护模式</a>
       <a class="wide" href="#setup">安装指南</a>
       <a class="nav-git" href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower">GitHub ↗</a>
@@ -54,7 +54,7 @@
         <p class="kicker">WINDOWS 11 x64　 /　 @TAG@</p>
         <h1>Clash Kill Switch <span>SuperPower</span></h1>
         <p class="lead"><span>按你的规则分流，</span><span>拦住意外直连。</span></p>
-        <p class="summary">论 Windows 上的 Clash 防泄漏覆盖面，<strong>SuperPower 是我们对比过的最强开源方案之一。</strong>保留日常分流，给敏感应用单独设限。整机、应用、浏览器，三层防护在同一个托盘里管理。</p>
+        <p class="summary"><strong>我们认为，无论是防护覆盖面，还是故障时的阻断能力，SuperPower 都是 Windows 上最强的开源 Clash 防泄漏方案之一。</strong> 保留 Clash Verge Rev 的日常分流，给敏感应用单独设限。</p>
         <div class="actions">
           <a class="cta" href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/@TAG@/Clash-Kill-Switch-@TAG@-win-x64-Setup.exe"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> 下载 Windows 安装包</a>
           <div class="action-links">
@@ -64,7 +64,7 @@
             <a href="#claude">Claude 联动</a>
           </div>
         </div>
-        <p class="basis"><a href="#compare">与 12 款工具对比防护范围 ↓</a></p>
+        <p class="basis"><a href="#compare">与 12 款工具对比</a> · <a href="#component-tests">看故障实测 ↓</a></p>
         <p class="case"><a href="#results">v1.9.0 重启待命实测</a>　44,766 次发送尝试，接收端记录 <span>0 个外发 IP 包。</span></p>
         <p class="safety">需自备代理线路。规则模式尊重明确的 DIRECT。免费开源，安装器暂未签名。</p>
       </div>
@@ -82,7 +82,8 @@
       <section class="compare" id="compare">
         <p class="eyebrow">使用场景 · 开源工具对比</p>
         <h2>SuperPower 强在哪里？</h2>
-        <p class="overview">开启常驻严格保护后，重启时可以断网待命。切换模式时先阻断，确认节点、TUN 和 Windows 过滤规则就绪后再联网。需要更细的控制时，还能给单个应用启用专用账户隔离和双站出口核验。</p>
+        <p class="overview">日常分流照旧，敏感应用单独设限。用一个托盘管理整机常驻保护、应用出口核验和浏览器的 WebRTC 与 DNS 策略。 切换模式先断流，代理不支持 UDP 就拒绝该请求，严格核验失败就撤销应用的临时放行。</p>
+        <p class="muted">这一判断基于与 12 款工具的公开资料对比，以及本项目的故障实测。各工具没有在同一环境下测量泄漏率。</p>
         <div class="choices">
             <article><h3>继续使用 Clash 分流</h3><p>选 <strong>Clash Kill Switch</strong>。规则、全局可切换，电脑重启后可保持断网待命。规则保护依赖配套核心，切换会断开旧连接。</p></article>
             <article><h3>核对出口或使用成套 VPN</h3><p>想在启用保护时核验出口国家或 IP，可看 <a href="https://github.com/tweetyluckless/clash-egress-guard">clash-egress-guard</a>。希望线路和断线保护由同一服务提供，可看 <a href="https://mullvad.net/en/help/using-mullvad-vpn-app">Mullvad VPN</a>。</p></article>
@@ -108,6 +109,15 @@
         </dl>
         <p class="muted">严格出口保护放行期间以每秒核验一轮为目标，许可有效 3 秒。须配置主站和不同域名的业务 HTTPS 来源 IP 回显，两站结果须一致。核验只反映该次请求的实际出口，两次检查之间仍有时间差。</p>
         <div class="meta"><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/README.zh-CN.md#同类项目对比">查看 12 款同类工具对比 ↗</a><a href="https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/blob/main/service/README.md">应用保护技术说明（英文）↗</a></div>
+      </section>
+      <section id="component-tests">
+        <p class="eyebrow">@TAG@ · 组件实测</p>
+        <h2>故障发生时，哪些连接会停下来？</h2>
+        <dl>
+          <div><dt>代理不支持 UDP</dt><dd>测试线路只支持 TCP 时，v2.0.0 配套核心拒绝了 1 次 UDP 请求。同一线路上的 HTTPS 请求仍返回 200。</dd></div>
+          <div><dt>Claude 专项线路中断</dt><dd>在独立公网测试链上，停止接受新的上游连接后，Claude Desktop Protection 中继约 3.27 秒进入隔离，旧连接关闭，新连接被拒绝。恢复上游后约 6.30 秒重新核验通过，HTTPS 再次返回 200。</dd></div>
+        </dl>
+        <p class="muted">独立测试链使用 v2.0.0 配套核心和 Claude Desktop Protection v1.1.0 原版中继，未登录 Claude。耗时为单次观测。UDP 数据来自本地核心计数，未取得远端收包日志。</p>
       </section>
       <section class="evidence" id="results">
         <div class="tally"><div class="metric">31<span>/</span>31</div><strong>个验收阶段通过（v1.9.0）</strong></div>
