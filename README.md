@@ -2,26 +2,24 @@
 
 **English** · [简体中文](README.zh-CN.md) · [Website](https://makelifeasier.github.io/Clash-Kill-Switch-SuperPower/) · [Quick start](#quick-start) · [mklfesr@outlook.com](mailto:mklfesr@outlook.com) · [Guestbook](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/discussions/1)
 
-**Keep your routing rules. Block unintended direct connections.**
+**Clash Kill Switch SuperPower** is an open-source leak protection tool for Clash Verge Rev on Windows 11. It blocks unintended direct connections at the Windows network layer. Keep your usual routing rules and require a specific proxy for sensitive apps.
 
-**For both breadth of coverage and protection during failures, we consider SuperPower one of the strongest open-source leak protection tools for Clash on Windows.**
-
-Keep your Clash Verge Rev routing rules and set tighter limits for sensitive apps. One tray controls always-on PC protection, app exit checks, WebRTC and browser DNS policies.
-
-[Compare 12 alternatives](#compare-12-tools) · [See the failure tests](#what-happens-when-something-breaks)
-
-- **Block first, then switch.** When you switch from Rule to Global, the companion core waits for Windows filtering to take effect. Traffic resumes after proxy and TUN checks. Optional Always-on keeps the PC offline across reboots until protection is ready.
-- **Stop unsupported UDP at the matched proxy.** The updated core rejects the request before a later direct rule can take over. Explicit DIRECT matches still work.
-- **Give sensitive apps their own limits.** Choose dedicated-account isolation and two-site exit checks. Temporary access requires both sites to see the expected exit. Whole-PC protection adds no public IP polling.
-- **Find out what was blocked.** Choose WebRTC and DNS restrictions, then open Diagnostics → Blocks and Protection History for recent attributable blocks and troubleshooting steps.
-
-**Using Claude Desktop?** [Claude Desktop Protection](#claude-desktop) can disconnect its relay when PC protection loses readiness and recheck the route before reconnecting. You can also use the read-only status view while keeping both tools independent.
-
-The v2.0.0 download, checksum and source links apply once that release is published.
+For example, your browser can still connect directly to local sites while a work app can only use the local proxy you chose. If that proxy goes offline, SuperPower blocks the app’s attempts to reconnect directly.
 
 **[Download v2.0.0 for Windows 11 x64](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/download/v2.0.0/Clash-Kill-Switch-v2.0.0-win-x64-Setup.exe)** · [Release notes and source](https://github.com/makelifeasier/Clash-Kill-Switch-SuperPower/releases/tag/v2.0.0) · [Setup and recovery](installer/Recovery.md)
 
-Official builds are free under [GPLv3](LICENSE). The Windows installer is unsigned. Download it from this project. Bring your own proxy. **Rule honors DIRECT**, so matching sites may see your direct IP. For a fixed upstream, use Global with upstream IP pinning and packet filtering enabled.
+## Keep your routing rules. Block unintended direct connections.
+
+- **Protect the whole PC.** When you switch between Rule and Global, the companion core waits for Windows to block traffic. Connections resume after proxy, TUN and filter checks. Always-on can keep the PC offline during startup.
+- **Set limits for sensitive apps.** Require two sites to confirm the expected exit before granting temporary access. For stronger isolation, run a single Win32 app under a dedicated account.
+- **Control browser and protocol leaks.** Choose WebRTC and DNS restrictions. If a video call matches a proxy without UDP support, the updated core rejects that UDP request before a later direct rule can take over.
+- **Investigate a failed connection.** If a site or call stops working, open Diagnostics → Blocks and Protection History for recent attributable blocks and troubleshooting steps.
+
+**Using Claude Desktop?** [Claude Desktop Protection](#claude-desktop) works independently. Enable linking to disconnect its relay when PC protection loses readiness and verify the route again before reconnecting. You can also use the read-only status view on its own.
+
+**For breadth of coverage and blocking during failures, SuperPower is one of the strongest open-source leak protection tools for Clash that we reviewed.** [Compare 12 alternatives](#compare-12-tools) · [See failure tests](#what-happens-when-something-breaks)
+
+Download links become available when v2.0.0 is published. Official builds are free under [GPLv3](LICENSE). The Windows installer is unsigned. Download it from this project. Bring your own proxy. **Rule honors DIRECT**, so matching sites may see your direct IP. For a fixed upstream, use Global with upstream IP pinning and packet filtering enabled.
 
 ## Optional dedicated account isolation
 
@@ -167,7 +165,7 @@ Close sensitive apps before restoring ordinary connectivity. Use the tray to dis
 
 ## Compare 12 tools
 
-We compared v2.0.0 with the 12 tools below. We considered both the scope of protection across the PC, apps and browsers and what happens during a failure. We looked for blocking before changes, revocation of active permissions and verification before recovery. The linked snapshots were reviewed on December 16, 2026. Platforms and defaults differ. Check each project for capabilities outside the table. We did not measure comparative leak rates.
+The table compares protection across the PC, apps and browsers, including how each tool handles outages, switching and recovery. Our entry covers v2.0.0. The other 12 entries reflect public documentation reviewed on December 16, 2026. We did not benchmark leak rates across products.
 
 | Project | Scope | Approach |
 | --- | --- | --- |

@@ -4,9 +4,9 @@
 
 ## v2.0.0
 
-按你的规则分流，拦住意外直连。 我们认为，无论是防护覆盖面，还是故障时的阻断能力，SuperPower 都是 Windows 上最强的开源 Clash 防泄漏方案之一。 [12 款工具对比](README.zh-CN.md#同类项目对比) · [故障实测](README.zh-CN.md#保护真正生效了吗)
+v2.0.0 新增专用账户隔离、UDP 防回落和拦截原因报告。你可以更精确地控制哪些程序能联网，也能在连接失败时查明原因。 [故障实测](README.zh-CN.md#保护真正生效了吗)
 
-Keep your routing rules. Block unintended direct connections. For both breadth of coverage and protection during failures, we consider SuperPower one of the strongest open-source leak protection tools for Clash on Windows. [Compare 12 alternatives](README.md#compare-12-tools) · [Failure tests](README.md#what-happens-when-something-breaks)
+Version 2.0.0 adds dedicated-account isolation, safeguards against direct UDP fallback and reports that explain blocked connections. You can control which programs get online and investigate failures from the tray. [Failure tests](README.md#what-happens-when-something-breaks)
 
 **Windows 11 x64 · Clash Verge Rev**　整机保护可保留规则分流，也可锁定全局代理上游。切换模式时先阻断流量，复核节点和 TUN 后再恢复。请自备代理线路。
 
