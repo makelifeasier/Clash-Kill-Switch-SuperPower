@@ -16,7 +16,7 @@ jobs:
       attestations: write
       artifact-metadata: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
@@ -24,11 +24,11 @@ jobs:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}\clashkill-dotnet
         with:
           dotnet-version: '10.0.301'
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.12'
           cache: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: MetaCubeX/mihomo
           ref: af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0
@@ -60,7 +60,7 @@ jobs:
           $exe = Copy-Item -LiteralPath $exe.FullName -Destination "dist/Clash-Kill-Switch-v$version-win-x64-Setup.exe" -PassThru
           $hash = (Get-FileHash $exe.FullName).Hash
           "$hash  $($exe.Name)" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: protection-verification
           path: assurance/
@@ -72,7 +72,7 @@ jobs:
           $core = Join-Path $env:RUNNER_TEMP 'core'
           & ./core/New-CorrespondingSource.ps1 -BuildDirectory $core -GoExe (Get-Command go.exe).Source -OutputDirectory ./source-dist
           & ./tools/Write-BuildRecord.ps1 -BuildDirectory $core -OfflineDirectory "$env:RUNNER_TEMP/verified" -SourceDirectory ./source-dist -OutputFile "$env:RUNNER_TEMP/build-record.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-record
           path: |
@@ -85,12 +85,12 @@ jobs:
           subject-path: |
             dist/*.exe
             source-dist/*.tar.gz
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-x64
           path: dist/
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: core-sources
           path: source-dist/
