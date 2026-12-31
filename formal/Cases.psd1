@@ -1,5 +1,5 @@
 @{
-    JarSha256 = '660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8'
+    JarSha256 = '649f217632db06cd5ae2f6e4fc82a0ea0872e6471f7b6b59fe19a3e02db5abdf'
     Models = @('ModeSwitch','Resident','CoreUpdate','AppProtection')
     # status 12 = invariant violation. status 13 = temporal property violation.
     # "tests" names the companion Verify-Offline groups. A control must also
